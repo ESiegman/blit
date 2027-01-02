@@ -1,6 +1,5 @@
 #include "archmodel.hpp"
 #include "codetext.hpp"
-#include "archcycles.hpp"
 #include "strutil.hpp"
 
 #include <sys/stat.h>
@@ -769,7 +768,7 @@ std::vector<ArchPair> arch_pairs(const std::vector<std::vector<std::string>>& co
     return out;
 }
 
-// ---------------------------------------------------------------- the matrix
+// ---------------------------------------------------------------- modules
 
 std::string arch_module(const std::string& path, int depth) {
     std::string out;
@@ -781,42 +780,6 @@ std::string arch_module(const std::string& path, int depth) {
         at = s + 1;
     }
     return out.empty() ? std::string(".") : out;
-}
-
-ArchDsm arch_dsm(const std::vector<ArchDep>& deps, int depth) {
-    ArchDsm m;
-    std::set<std::string> names;
-    std::map<std::pair<std::string, std::string>, std::vector<ArchDep>> by;
-    for (const ArchDep& d : deps) {
-        const std::string a = arch_module(d.from, depth), b = arch_module(d.to, depth);
-        names.insert(a), names.insert(b);
-        if (a != b) by[{a, b}].push_back(d);
-    }
-    std::vector<std::string> all(names.begin(), names.end());
-    const size_t n = all.size();
-    std::map<std::string, size_t> ix;
-    for (size_t i = 0; i < n; ++i) ix[all[i]] = i;
-    std::vector<std::vector<size_t>> out(n);
-    for (const auto& [ab, ds] : by) out[ix[ab.first]].push_back(ix[ab.second]);
-    int comps = 0;
-    const std::vector<int> comp = arch_components(out, &comps);  // (a ring of modules is a cycle)
-    // (Tarjan's numbers a component after those it depends on: lower first is what is depended on before what depends on it, so a cell above the diagonal is a cycle's.)
-    std::vector<size_t> order(n);
-    for (size_t i = 0; i < n; ++i) order[i] = i;
-    std::ranges::stable_sort(order, [&](size_t a, size_t b) { return comp[a] != comp[b] ? comp[a] < comp[b] : all[a] < all[b]; });
-    std::vector<int> size(static_cast<size_t>(comps), 0);
-    for (size_t i = 0; i < n; ++i) ++size[static_cast<size_t>(comp[i])];
-    m.names.resize(n), m.cycle.assign(n, -1), m.cells.assign(n, std::vector<u32>(n, 0)), m.why.resize(n * n);
-    std::vector<size_t> pos(n);
-    for (size_t k = 0; k < n; ++k) pos[order[k]] = k, m.names[k] = all[order[k]];
-    for (size_t k = 0; k < n; ++k)
-        if (size[static_cast<size_t>(comp[order[k]])] > 1) m.cycle[k] = comp[order[k]];
-    for (const auto& [ab, ds] : by) {
-        const size_t r = pos[ix[ab.first]], c = pos[ix[ab.second]];
-        m.cells[r][c] = static_cast<u32>(ds.size());
-        m.why[r * n + c] = ds;
-    }
-    return m;
 }
 
 // ---------------------------------------------------------------- reflexion
@@ -958,20 +921,19 @@ std::string arch_reflexion_mermaid(const ArchSketch& s, const ArchReflexion& r) 
     std::string out = "flowchart TD\n";
     int n = 0;
     std::vector<int> red, dotted;
-    for (const std::string& b : s.boxes) out += "    " + b + "\n";
+    for (const std::string& b : s.boxes) {
+        std::string label = b;
+        std::ranges::replace(label, '"', '\'');
+        out += "    " + s.id(b) + (s.ids.empty() ? "" : "[\"" + label + "\"]") + "\n";
+    }
+    auto arrow = [&](const std::pair<std::string, std::string>& e, const std::string& line) { out += "    " + s.id(e.first) + " " + line + " " + s.id(e.second) + "\n", ++n; };
+    auto counted = [](const std::vector<ArchDep>& ds) { return std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies"); };
     for (const auto& e : s.edges) {
-        if (r.absent.contains(e)) {
-            out += "    " + e.first + " -.->|absent| " + e.second + "\n";
-            dotted.push_back(n++);
-        } else {
-            out += "    " + e.first + " --> " + e.second + "\n";
-            ++n;
-        }
+        if (r.absent.contains(e)) dotted.push_back(n), arrow(e, "-.->|absent|");
+        else if (r.convergent.contains(e)) arrow(e, "-->");
     }
-    for (const auto& [e, ds] : r.divergent) {
-        out += "    " + e.first + " -->|" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + " not in the sketch| " + e.second + "\n";
-        red.push_back(n++);
-    }
+    for (const auto& [e, ds] : r.excepted) arrow(e, "-->|" + counted(ds) + " allowed as an exception|");
+    for (const auto& [e, ds] : r.divergent) red.push_back(n), arrow(e, "-->|" + counted(ds) + (s.ids.empty() ? " not in the sketch|" : " not allowed|"));
     auto list = [](const std::vector<int>& v) {
         std::string t;
         for (const int i : v) t += (t.empty() ? "" : ",") + std::to_string(i);

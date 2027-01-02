@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "moduleuse.hpp"
+#include "numberchange.hpp"
 #include "runfeed.hpp"
 #include "sourcestate.hpp"
 
@@ -86,9 +87,11 @@ struct FpgaTrend {
 
 // `history` as history_read gives it, `head` the commit checked out.
 FpgaTrend fpga_trend(const std::string& task, const std::vector<FpgaRun>& runs, const std::vector<HistoryCommit>& history, const std::string& head);
-// Whether `now` is worse than `before` by enough to say (2 in 100 and at
-// least 1 of a resource; 2 in 100 of a clock or the power; 0.05 ns of
-// slack, or slack that met timing and no longer does).
+// Whether `now` is another than `before` by enough to say, by the rule
+// every comparison by commit has (numberchange.hpp: 2 in 100 and at least 1
+// of a resource; 2 in 100 of a clock or the power; 0.05 ns of slack, or
+// slack that met timing and no longer does); and whether it is worse.
+NumberVerdict trend_verdict(const TrendMetric& m, double before, double now);
 bool trend_worse(const TrendMetric& m, double before, double now);
 // Which of its suspects changed the design (`files`: commits_files' for them).
 void trend_suspects(TrendStep* s, const std::vector<std::vector<std::string>>& files);

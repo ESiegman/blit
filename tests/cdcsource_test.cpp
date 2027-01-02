@@ -88,6 +88,8 @@ static void buses() {
     check("sv: a bus a bit at a time", sv(kD + two + "d1; v <= s1; end\n"), "!4 m.d1 -> m.s1: a bus through 2 flip-flops in a row, its bits free to arrive on different cycles");
     check("sv: Gray-coded by name", sv("logic [3:0] d_gray; always_ff @(posedge clk_a) d_gray <= d;\n" + two + "d_gray; v <= s1; end\n"), "4 m.d_gray -> m.s1: 2 flip-flops in a row, Gray-coded");
     check("sv: Gray-coded as it is made", sv("logic [3:0] n, p; always_ff @(posedge clk_a) begin n <= n + 1; p <= n ^ (n >> 1); end\n" + two + "p; v <= s1; end\n"), "4 m.p -> m.s1: 2 flip-flops in a row, Gray-coded");
+    check("sv: a sum with its half is not Gray-coded", sv("logic [3:0] n, p; always_ff @(posedge clk_a) begin n <= n + 1; p <= n + (n >> 1); end\n" + two + "p; v <= s1; end\n").find("Gray-coded") == std::string::npos ? "flagged" : "taken for Gray", "flagged");
+    check("sv: nor one shifted the other way", sv("logic [3:0] n, p; always_ff @(posedge clk_a) begin n <= n + 1; p <= n ^ (n << 1); end\n" + two + "p; v <= s1; end\n").find("Gray-coded") == std::string::npos ? "flagged" : "taken for Gray", "flagged");
     check("sv: and through a wire", sv("logic [3:0] n, p; wire [3:0] g = (n >> 1) ^ n; always_ff @(posedge clk_a) begin n <= n + 1; p <= g; end\n" + two + "p; v <= s1; end\n"), "4 m.p -> m.s1: 2 flip-flops in a row, Gray-coded");
     check("sv: a bus of one bit", sv("logic [W-4:0] x; always_ff @(posedge clk_a) x <= a;\nlogic [W-4:0] s1;\nalways_ff @(posedge clk_b) begin s1 <= x; q <= s1; end\n"), "4 m.x -> m.s1: 2 flip-flops in a row");
     const std::string sync = kA + kD + "logic [1:0] s;\nalways_ff @(posedge clk_b) s <= {s[0], a1};\n";

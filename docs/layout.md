@@ -131,6 +131,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
 - `failurecause.cpp, failurecause.hpp`: A failure's line made general, so that one cause is one group What many runs say when they fail differs in what says nothing of the cause
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
+- `filepast.cpp, filepast.hpp`: A file's past as one list by time
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
 - `filewrite.cpp, filewrite.hpp`: One file written for the user
@@ -162,6 +163,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `netlog.cpp, netlog.hpp`: Every request blit itself makes of the network, kept
 - `npy.cpp, npy.hpp`: NumPy's array files (.npy)
 - `nsysfind.hpp`: The sh lines that find Nsight Systems' nsys on a machine, on the PATH or where NVIDIA's packages put it
+- `numberchange.cpp, numberchange.hpp`: Whether a number measured at two commits has changed
 - `openmp.cpp, openmp.hpp`: OpenMP in a CPU profile
 - `openwhy.cpp, openwhy.hpp`: Why something opened
 - `overrides.cpp, overrides.hpp`: overrides.conf, beside init.lua

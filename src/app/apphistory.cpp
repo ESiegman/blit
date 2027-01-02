@@ -2,31 +2,39 @@
 // few minutes while it is being typed in, on a thread of its own (another
 // machine's too: kept here, by its whole ssh:// or docker:// path, from the
 // text here, so that the machine is never asked for it); "Show
-// the file's local history" lists what was kept, each tried out as a diff
-// against the text as it is now (in a tab beside it), and one chosen is
-// put back, as one edit (one undo takes it back).
+// the file's local history" lists the file's past by time (filepast.hpp:
+// what was kept, its undo states, its discarded recovered text), each tried
+// out as a diff against the text as it is now (in a tab beside it), and one
+// chosen is put back, as one edit (one undo takes it back). The docked
+// History (appright.cpp) draws the same list, kept up here.
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <condition_variable>
 #include <ctime>
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 
 #include "amount.hpp"
 #include "apphistory.hpp"
+#include "discarded.hpp"
 #include "doc.hpp"
+#include "filepast.hpp"
 #include "secretscan.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
 #include "history.hpp"
+#include "linediff.hpp"
 #include "remote.hpp"
 #include "threadstart.hpp"
 #include "throwaway.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -36,8 +44,12 @@ namespace {
 constexpr u64 kTypedEvery = 5ull * 60 * 1'000'000'000;  // a version kept while typing goes on, this often
 constexpr size_t kMost = 200;                           // versions kept of a file
 constexpr u64 kLargest = 16u << 20;                     // larger files are not kept
+constexpr u64 kHashedMost = 64u << 20;                  // undo states' text read to know it as a version's
+constexpr u64 kCountedAtOnce = 32u << 20;               // text whose lines one job counts (closing its tab waits for that job)
+constexpr u64 kListAfterNs = 400'000'000ull;            // the docked list made again once typing pauses this long
 
-i64 wall_ms() { return static_cast<i64>(std::time(nullptr)) * 1000 + static_cast<i64>((now_ns() / 1'000'000) % 1000); }
+// (The clock the undo states are stamped by, editor.cpp: the two are one list.)
+i64 wall_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
 }  // namespace
 
@@ -96,7 +108,26 @@ struct HistoryWork {
 
 struct HistoryView {
     u64 source = 0, tab = 0;  // the file's document, and the tab the diffs are shown in
-    std::vector<HistoryEntry> entries;
+    std::vector<PastText> entries;
+};
+
+// The docked History's list, and how up to date it is.
+struct HistoryDocked {
+    u64 doc = 0;
+    std::vector<PastText> rows;
+    u64 rev = 0, written = 0;         // the text, and written(), as the list was asked for
+    u64 seen = 0, change_ns = 0;      // the text last seen, and when it changed
+    bool asked = false, counting = false;
+    size_t from = 0, to = 0;          // the rows on show
+};
+
+// What a worker makes the list from, and counts lines in.
+struct PastWork {
+    std::vector<Editor::UndoState> states;
+    Editor::UndoTexts texts;
+    std::shared_ptr<void> hold;       // (the texts' bytes, until it lets go of them)
+    std::string dir;                  // the versions' folder ("": no file)
+    std::string discarded, path;      // the discarded texts' folder, and the file as they name it
 };
 
 // Under blit's data folder; or, for a run with no window (the tests, the
@@ -225,32 +256,197 @@ void diff_text(std::string_view was, std::string_view now, std::string* text, st
 
 namespace {
 
-std::string when_text(const HistoryEntry& e) {
-    const std::time_t t = static_cast<std::time_t>(e.when_ms / 1000);
-    std::tm tm{};
-    localtime_r(&t, &tm);
-    char clock[32];
-    std::strftime(clock, sizeof clock, "%a %e %b %H:%M", &tm);
-    return ago_text(static_cast<i64>(std::time(nullptr)) - e.when_ms / 1000) + "  \xC2\xB7 " + (e.saved ? "saved" : "while typing") + "  \xC2\xB7 " + clock;
+std::vector<PastText> list_of(PastWork& w) {
+    std::vector<DiscardedText> discarded;
+    if (!w.discarded.empty() && !w.path.empty())
+        for (DiscardedText& t : discarded_list(w.discarded, static_cast<i64>(std::time(nullptr))))
+            if (t.path == w.path) discarded.push_back(std::move(t));
+    const std::vector<HistoryEntry> versions = w.dir.empty() ? std::vector<HistoryEntry>() : history_list(w.dir);
+    const bool both = w.states.size() > 1 && !versions.empty();
+    return past_list(w.states, both ? past_hashes(w.texts, kHashedMost) : std::unordered_map<u64, u64>(), versions, discarded);
 }
 
+// The lines gone in and out since each of these.
+void count_rows(PastWork& w, std::vector<PastText>* rows, const std::stop_token& stop) {
+    const std::vector<u64> now = line_hashes(w.texts.now());
+    std::unordered_map<u64, PastText*> states;
+    for (PastText& t : *rows) {
+        if (stop.stop_requested()) return;
+        t.added = t.removed = PastText::kUnread, t.counted = true;
+        std::string text, why;
+        if (t.kind == PastText::kUndo) states[t.state] = &t;
+        else if (t.kind == PastText::kDiscarded ? discarded_read(w.discarded, t.file, &text, &why) : history_read(t.file, &text)) past_count(&t, line_hashes(text), now);
+    }
+    if (states.empty()) return;
+    w.texts.each([&](u64 id, std::span<const Piece> text) {
+        if (const auto it = states.find(id); it != states.end()) past_count(it->second, line_hashes(text), now), states.erase(it);
+        return !states.empty() && !stop.stop_requested();
+    });
+}
+
+std::string name_of(const Doc& d) { return d.ed.path.empty() ? "this tab" : base_name(d.ed.path); }
+
 }  // namespace
+
+std::shared_ptr<PastWork> HistoryFeature::past_work(Doc& d) const {
+    auto w = std::make_shared<PastWork>();
+    w->hold = d.ed.piece_readers.hold();
+    w->texts = d.ed.undo_texts();
+    if (d.has_own_text() && !d.read_only && !d.loading) w->states = d.ed.undo_states();
+    if (!d.ed.path.empty()) w->dir = folder(d);
+    w->discarded = discarded;
+    w->path = !d.given.empty() ? d.given : d.ed.path.empty() ? std::string() : full_path(d.ed.path);
+    return w;
+}
+
+std::vector<PastText> HistoryFeature::past(Doc& d) { return list_of(*past_work(d)); }
+
+bool HistoryFeature::past_read(const Doc& d, const PastText& t, std::string* text) const {
+    std::string why;
+    if (t.kind == PastText::kDiscarded) return discarded_read(discarded, t.file, text, &why);
+    if (t.kind != PastText::kUndo) return history_read(t.file, text);
+    // (Its number may be another state's by now: the file was opened again.)
+    return d.ed.undo_text(t.state, text) && (!t.hash || history_hash(*text) == t.hash);
+}
+
+// The lines of those of rows [from, to) not counted yet, as many as one job
+// takes, counted on a thread (none to count, or the text is too large: nothing).
+void HistoryFeature::past_counts(Doc& d, const std::vector<PastText>& rows, size_t from, size_t to, std::function<void(const std::vector<size_t>& which, std::vector<PastText> counted)> then) {
+    if (d.ed.buf.size() > kLargest) return;
+    const size_t most = static_cast<size_t>(std::clamp<u64>(kCountedAtOnce / std::max<u64>(d.ed.buf.size(), 1), 1, 500));
+    std::vector<size_t> which;
+    std::vector<PastText> some;
+    for (size_t i = from; i < std::min(to, rows.size()) && which.size() < most; ++i)
+        if (!rows[i].counted) which.push_back(i), some.push_back(rows[i]);
+    if (which.empty()) return;
+    tasks_.job([w = past_work(d), which = std::move(which), some = std::move(some), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
+        std::vector<PastText> counted = some;
+        count_rows(*w, &counted, stop);
+        w->hold.reset();
+        return [which, counted = std::move(counted), then] { then(which, counted); };
+    });
+}
 
 // "Show the file's local history".
 void HistoryFeature::show() {
     Doc& d = *docs_.front_doc();
-    if (d.ed.path.empty() || d.read_only) return status_.notify("The tab in front is not a saved file: its local history is of a file's saves");
-    std::vector<HistoryEntry> entries = history_list(folder(d));
-    if (entries.empty()) return status_.notify("No local history of " + std::string(base_name(d.ed.path)));
+    if (d.read_only) return status_.notify("The tab in front is not a file to edit: it has no local history");
+    std::vector<PastText> entries = past(d);
+    if (entries.empty()) return status_.notify(d.ed.path.empty() ? "Nothing has been changed in this tab yet" : "No local history of " + name_of(d));
     auto v = std::make_shared<HistoryView>();
     v->source = d.id;
     v->entries = std::move(entries);
     view_ = v;
     std::vector<std::string> rows;
-    for (const HistoryEntry& e : v->entries) rows.push_back(when_text(e));
-    status_.find_preview_item("Local history of " + std::string(base_name(d.ed.path)), std::move(rows), 0, [this](int i) { try_version(i); },
+    const i64 now = static_cast<i64>(std::time(nullptr));
+    // (In columns: what follows two spaces or more is drawn at its own column.)
+    auto column = [](std::string s, size_t wide) { return s.resize(std::max(wide, s.size()), ' '), s + "  "; };
+    for (const PastText& e : v->entries) {
+        const std::string clock = past_clock(e);
+        rows.push_back(clock.empty() ? past_what(e) : column(clock, 19) + column(past_what(e), 20) + ago_text(now - e.when_ms / 1000));
+    }
+    status_.find_preview_item("Local history of " + name_of(d), std::move(rows), 0, [this](int i) { try_version(i); },
                             [this](int i) { put_back(i); }, [this] { close_tab(); });
     try_version(0);
+    count_listed();
+}
+
+// The open list's rows counted, some at a time, each said at its right.
+void HistoryFeature::count_listed() {
+    const std::shared_ptr<HistoryView> v = view_;
+    Doc* const d = v ? docs_.find_doc(v->source) : nullptr;
+    if (!d) return;
+    past_counts(*d, v->entries, 0, v->entries.size(), [this, v](const std::vector<size_t>& which, std::vector<PastText> counted) {
+        if (view_ != v) return;  // (shut, or another's)
+        for (size_t k = 0; k < which.size(); ++k) v->entries[which[k]] = std::move(counted[k]);
+        std::vector<std::string> notes;
+        for (const PastText& e : v->entries) notes.push_back(past_change(e));
+        status_.find_notes(std::move(notes));
+        status_.redraw();
+        count_listed();
+    });
+}
+
+// ---------------------------------------------------------------- the docked list
+
+const std::vector<PastText>& HistoryFeature::docked() const {
+    static const std::vector<PastText> none;
+    return docked_ ? docked_->rows : none;
+}
+u64 HistoryFeature::docked_doc() const { return docked_ ? docked_->doc : 0; }
+u64 HistoryFeature::docked_serial() const { return docked_serial_; }
+
+void HistoryFeature::docked_tick(Doc* d) {
+    if (!d) {
+        if (docked_) docked_.reset(), ++docked_serial_, status_.redraw();
+        return;
+    }
+    const u64 rev = d->ed.revision(), written_now = written(), now = now_ns();
+    if (!docked_ || docked_->doc != d->id) {  // (another file: its list at once, not the last one's meanwhile)
+        docked_ = std::make_shared<HistoryDocked>();
+        docked_->doc = d->id, docked_->rev = docked_->seen = rev, docked_->written = written_now;
+        docked_->rows = past(*d);
+        ++docked_serial_;
+        return status_.redraw();
+    }
+    HistoryDocked& k = *docked_;
+    if (rev != k.seen) k.seen = rev, k.change_ns = now;
+    if (k.asked || (written_now == k.written && (rev == k.rev || now < k.change_ns + kListAfterNs))) return;
+    k.asked = true, k.rev = rev, k.written = written_now;  // (as it was before the folder is read: one written meanwhile is read next time)
+    tasks_.job([this, w = past_work(*d), at = std::weak_ptr(docked_)](std::stop_token) -> std::function<void()> {
+        std::vector<PastText> rows = list_of(*w);
+        w->hold.reset();
+        return [this, at, rows = std::move(rows)] {
+            const std::shared_ptr<HistoryDocked> to = at.lock();
+            if (!to) return;
+            // (What was counted stays on show until it is counted again.)
+            std::unordered_map<std::string, const PastText*> had;
+            for (const PastText& t : to->rows) had[past_key(t)] = &t;
+            std::vector<PastText> next = rows;
+            for (PastText& t : next)
+                if (const auto it = had.find(past_key(t)); it != had.end()) t.added = it->second->added, t.removed = it->second->removed;
+            to->rows = std::move(next);
+            to->asked = false;
+            ++docked_serial_;
+            status_.redraw();
+        };
+    });
+}
+
+void HistoryFeature::docked_shown(size_t from, size_t to) {
+    if (!docked_) return;
+    HistoryDocked& k = *docked_;
+    k.from = from, k.to = to;
+    Doc* const d = docs_.find_doc(k.doc);
+    if (k.asked || k.counting || !d || d->ed.revision() != k.rev) return;  // (the list is to be made again first)
+    k.counting = std::any_of(k.rows.begin() + static_cast<std::ptrdiff_t>(std::min(from, k.rows.size())), k.rows.begin() + static_cast<std::ptrdiff_t>(std::min(to, k.rows.size())), [](const PastText& t) { return !t.counted; }) && d->ed.buf.size() <= kLargest;
+    if (!k.counting) return;
+    past_counts(*d, k.rows, from, to, [this, at = std::weak_ptr(docked_), serial = docked_serial_](const std::vector<size_t>& which, std::vector<PastText> counted) {
+        const std::shared_ptr<HistoryDocked> on = at.lock();
+        if (!on) return;
+        on->counting = false;
+        if (serial == docked_serial_)
+            for (size_t i = 0; i < which.size(); ++i) on->rows[which[i]] = std::move(counted[i]);
+        status_.redraw();
+    });
+}
+
+int HistoryFeature::docked_wait_ms() const {
+    if (!docked_ || docked_->asked || docked_->seen == docked_->rev) return -1;
+    const u64 now = now_ns(), due = docked_->change_ns + kListAfterNs;
+    return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
+}
+
+// (The tests: the docked list, if it is on show, is of the text as it is now
+// and of every version written, the rows on show counted.)
+bool HistoryFeature::docked_settled() const {
+    if (!docked_) return true;
+    const HistoryDocked& k = *docked_;
+    const Doc* const d = docs_.find_doc(k.doc);
+    if (!d || k.asked || k.counting || k.rev != d->ed.revision() || k.written != written()) return !d;
+    for (size_t i = k.from; i < std::min(k.to, k.rows.size()); ++i)
+        if (!k.rows[i].counted && d->ed.buf.size() <= kLargest) return false;
+    return true;
 }
 
 // A version tried out: its diff against now, in the tab beside the file.
@@ -260,16 +456,16 @@ void HistoryFeature::try_version(int i) {
     Doc* src = docs_.find_doc(v.source);
     if (!src) return;
     std::string was;
-    if (!history_read(v.entries[static_cast<size_t>(i)].file, &was)) was.clear();
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
     i64 first = 0;
-    diff_text(was, src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);
+    if (past_read(*src, v.entries[static_cast<size_t>(i)], &was)) diff_text(was, src->ed.buf.text(0, src->ed.buf.size()), &text, &off, &style, &first);
+    else text = "(this text cannot be read, or is not kept any more)", off = {0}, style = {4};
     Doc* tab = v.tab ? docs_.find_doc(v.tab) : nullptr;
     if (!tab) {
         tab = layout_.new_doc_after(v.source);
-        tab->title = "History: " + std::string(base_name(src->ed.path));
+        tab->title = "History: " + name_of(*src);
         tab->read_only = true;
         v.tab = tab->id;
     }
@@ -281,7 +477,7 @@ void HistoryFeature::try_version(int i) {
 
 // From the docked History (appright.cpp): a version's diff in the tab beside
 // the file, or the version put back.
-void HistoryFeature::compare(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
+void HistoryFeature::compare(u64 doc, const std::vector<PastText>& entries, int i) {
     if (i < 0 || static_cast<size_t>(i) >= entries.size()) return;
     if (!view_ || view_->source != doc) {
         view_ = std::make_shared<HistoryView>();
@@ -291,7 +487,7 @@ void HistoryFeature::compare(u64 doc, const std::vector<HistoryEntry>& entries, 
     try_version(i);
 }
 
-void HistoryFeature::restore(u64 doc, const std::vector<HistoryEntry>& entries, int i) {
+void HistoryFeature::restore(u64 doc, const std::vector<PastText>& entries, int i) {
     if (i < 0 || static_cast<size_t>(i) >= entries.size()) return;
     if (!view_ || view_->source != doc) {
         view_ = std::make_shared<HistoryView>();
@@ -311,21 +507,29 @@ void HistoryFeature::close_tab() {
     status_.redraw();
 }
 
-// Enter: the version put back in the file, as one edit.
+// Enter: the text put back in the file, as one edit: one undo takes it back,
+// whichever store it came from (an undo state too: the steps between are not
+// undone one by one).
 void HistoryFeature::put_back(int i) {
     if (!view_ || i < 0 || static_cast<size_t>(i) >= view_->entries.size()) return close_tab();
     const u64 source = view_->source;
+    const Doc* const from = docs_.find_doc(source);
     std::string was;
-    const bool read = history_read(view_->entries[static_cast<size_t>(i)].file, &was);
+    const bool read = from && past_read(*from, view_->entries[static_cast<size_t>(i)], &was);
     close_tab();
     Doc* d = docs_.find_doc(source);
-    if (!d || !read) return;
-    if (d->read_only || !d->has_own_text()) return status_.notify(std::string(base_name(d->ed.path)) + " cannot be changed in this tab: no version was put back", 1);
+    if (!d) return;
+    if (!read) return status_.notify("That text of " + name_of(*d) + " cannot be read, or is not kept any more: nothing was put back", 1);
+    if (d->read_only || !d->has_own_text()) return status_.notify(name_of(*d) + " cannot be changed in this tab: no version was put back", 1);
     if (Pane* p = layout_.tab_split(source); p != input_.keys_split()) input_.keys_back(p);
-    if (workspace_.config().modal) docs_.vim_attach();
-    const u64 line = d->ed.buf.line_of(d->ed.cursor());
-    d->ed.replace(0, d->ed.buf.size(), was);
-    d->ed.move_to(d->ed.buf.line_start(std::min<u64>(line, d->ed.buf.line_count() - 1)), false);
+    if (workspace_.config().modal) {
+        docs_.vim_attach();
+        if (const int m = input_.vim_mode(); m == Vim::kInsert || m == Vim::kReplace) input_.vim_keys("<Esc>");  // (else it would be a part of what is being typed, undone with it)
+    }
+    if (d->ed.buf.size() == was.size() && d->ed.buf.text(0, was.size()) == was) return status_.notify(name_of(*d) + " has that text already");
+    d->ed.begin_group();
+    d->ed.become(was);
+    d->ed.end_group();
     docs_.cursor_shown();
     status_.redraw();
 }
@@ -333,7 +537,7 @@ void HistoryFeature::put_back(int i) {
 // For the tests: the versions kept of the file in front (saved or typed,
 // newest first), once what is being written has been.
 std::string HistoryFeature::dump() {
-    tasks_.settle_until([&] { return !work_ || work_->idle(); }, 10'000);
+    tasks_.settle_until([&] { return (!work_ || work_->idle()) && docked_settled(); }, 10'000);
     std::string out;
     for (const HistoryEntry& e : history_list(folder(*docs_.front_doc()))) out += e.saved ? "s" : "t";
     return out.empty() ? "none" : out;

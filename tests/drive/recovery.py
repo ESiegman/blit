@@ -96,6 +96,11 @@ def test_looked_over(t):
     b("command:Save all;frame")
     t.check("saved", (read(W + "/shapes.txt"), read(W + "/notes.txt")), ("circle\nsquare\nstrip\nring\ncube\ncone and a line\nlast\n", "notes and more\n"))
     # Had back: looked over against the file as it is now.
+    # Seen first: its diff against the file now, in a tab that goes with the list.
+    before = tabs(b)
+    t.check("seen before it is brought back", b.last("command:Bring back discarded text\u2026;frame;lsptext"), "@@ -1 +1 @@ /  circle / -square! / +square /  strip /  ring /  cube")
+    t.check("Esc: as it was", b.last("key:Escape;frame;dump"), before)
+    t.check("and with its tab closed: against the disk", b.last("open:%s/shapes.txt;frame;key:cmd+w;frame;command:Bring back discarded text\u2026;frame;lsptext;key:Escape;frame" % W), "@@ -1 +1 @@ /  circle / -square! / +square /  strip /  ring /  cube")
     got = b("command:Bring back discarded text\u2026;frame;key:Return;frame;recoverdump")
     t.check("the discarded text back to look over", shown(got[-1]), "1 change to look over in 1 recovered file | shapes.txt  discarded before |   [Accept]  [Discard]  line 2 |      2 - square |        + square!")
     b("key:y;frame")
