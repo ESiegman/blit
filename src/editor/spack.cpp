@@ -24,7 +24,7 @@ std::string spack_activate_sh(std::string_view name) {
     // which activates by itself. An environment printed as active though its
     // view is not there has nothing installed.)
     std::string sh = own ? "if [ -f spack.yaml ]; then " : "if true; then ";
-    sh += spack_find_sh() + "; if ! command spack --version >/dev/null 2>&1; then " + said(sh_quote("Spack was not found (on the PATH, by SPACK_ROOT, or in ~/spack), so " + shown + " is not used")) +
+    sh += spack_find_sh() + "; if ! command spack --version >/dev/null 2>&1; then " + said(sh_quote(std::string(kSpackMissing) + "not on the PATH, by SPACK_ROOT, or in ~/spack, so " + shown + " is not used")) +
           "elif blit_out=$(command spack env activate --sh " + which + " 2>/dev/null) && [ -n \"$blit_out\" ]; then eval \"$blit_out\"; "
           "if [ -z \"$SPACK_ENV_VIEW\" ] && [ ! -e \"$SPACK_ENV/.spack-env/view\" ]; then "
           "blit_out=$(command spack find -x --format '/{hash}' 2>/dev/null | grep '^/'); "

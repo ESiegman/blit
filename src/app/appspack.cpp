@@ -84,7 +84,8 @@ void SpackFeature::env_came() {
     const std::string root = workspace_.build_root();
     if (root.empty()) return;
     for (const std::string& words : project_env(root).said)
-        if (said_.insert(root + "\n" + words).second) status_.notify(words, 1);
+        if (said_.insert(root + "\n" + words).second)
+            status_.notify(words.starts_with(kSpackMissing) ? not_installed_for("spack", root) + ": " + words.substr(kSpackMissing.size()) : words, 1);
 }
 
 void SpackFeature::built(const std::string& cmd) {
