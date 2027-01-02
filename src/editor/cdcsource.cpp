@@ -731,12 +731,12 @@ struct Design {
         return !d.empty() && std::ranges::all_of(d, [&](u32 w) { return writes[w].kind == Write::kWire; }) && gray_made(r, depth);
     }
     static bool gray_value(const RtlExpr& v) {
-        if (v.op != Op::kOther || v.kids.size() != 2) return false;
+        if (v.op != Op::kOther || v.mark != "^" || v.kids.size() != 2) return false;
         for (const size_t i : {size_t(0), size_t(1)}) {
             const RtlExpr &a = bare(v.kids[i]), &b = bare(v.kids[1 - i]);
             if (a.op != Op::kSignal || b.kids.size() != 2) continue;
             const RtlExpr &x = bare(b.kids[0]), &y = bare(b.kids[1]);
-            if (b.op == Op::kOther && x.op == Op::kSignal && x.path == a.path && y.op == Op::kConst && y.one) return true;
+            if (b.op == Op::kOther && (b.mark == ">>" || b.mark == ">>>") && x.op == Op::kSignal && x.path == a.path && y.op == Op::kConst && y.one) return true;
             if (b.op == Op::kJoin && x.op == Op::kConst && y.op == Op::kSignal && y.path == a.path && !y.part.empty()) return true;
         }
         return false;
@@ -825,7 +825,7 @@ struct Design {
         // The synchronizers first: whose outputs say something of another clock's.
         struct Seen {
             Taken how;
-            bool gray = false;
+            CdcGray gray = CdcGray::kNo;
             bool safe = false;
         };
         std::map<std::pair<u32, u32>, Seen> pairs;
@@ -838,8 +838,8 @@ struct Design {
                 if (!how) how = taken(w);
                 Seen x;
                 x.how = *how;
-                x.gray = gray_name(writes[s.write].local) || gray_name(writes[w].local) || gray_made(writes[s.write].to, 0);
-                x.safe = s.straight && !s.select && how->stages >= 2 && how->early.empty() && (!how->many || x.gray);
+                x.gray = cdc_gray(writes[s.write].local, writes[w].local, [&] { return gray_made(writes[s.write].to, 0); });
+                x.safe = s.straight && !s.select && how->stages >= 2 && how->early.empty() && (!how->many || x.gray != CdcGray::kNo);
                 if (x.safe) {
                     told.insert({domain_of(s.write), domain_of(w)});
                     // (Every register of the row but the first; a shift register is one.)
@@ -877,6 +877,7 @@ struct Design {
                     continue;
                 }
                 const Seen& x = pairs.at({s.write, w});
+                f.gray = x.gray;
                 const std::string head = f.from + " (" + f.from_clock + ")", tail = f.to + " (" + f.to_clock + ")";
                 const std::string rows = std::to_string(x.how.stages) + (x.how.stages == 1 ? " flip-flop" : " flip-flops in a row");
                 const bool enabled = std::ranges::any_of(into[w], [&](const Source& y) {
@@ -1136,6 +1137,11 @@ std::string joined(const std::vector<std::string>& v) {
 }
 
 }  // namespace
+
+CdcGray cdc_gray(const std::string& from, const std::string& to, const std::function<bool()>& made) {
+    if (gray_name(from) || gray_name(to)) return CdcGray::kNamed;
+    return made() ? CdcGray::kMade : CdcGray::kNo;
+}
 
 static Modules modules_of(const std::vector<CdcSourceFile>& files) {
     Modules sources;

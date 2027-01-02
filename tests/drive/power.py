@@ -10,6 +10,7 @@ battery's life.
 
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -32,6 +33,12 @@ def setup(t, fake=True):
         t.env["BLIT_PPK2_PYTHON"] = py
     else:
         t.env.pop("BLIT_PPK2_PYTHON", None)
+
+
+def git_in(t, where, *args):
+    """git in the test's project, as somebody of its own."""
+    e = dict(os.environ, GIT_AUTHOR_NAME="A", GIT_AUTHOR_EMAIL="a@example.com", GIT_COMMITTER_NAME="A", GIT_COMMITTER_EMAIL="a@example.com", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return subprocess.run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", t.path(where)] + list(args), env=e, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()
 
 
 def asked(t):
@@ -115,6 +122,47 @@ def test_energy_per_region(t):
         t.check("back with one undo", (open(t.path("proj/p.csv")).read(), [f for f in os.listdir(t.path("proj")) if f.startswith(".blit-")]), ("mine\n", []))
     finally:
         b.close()
+
+
+def test_energy_by_commit(t):
+    # Joules a pass kept at the commit that was checked out as the PPK2
+    # recorded, not the one the page is asked for at: recorded at the first
+    # commit and worked out at the second, whose own recording (6 mA a pass,
+    # not 5) then takes more, in "What changed".
+    setup(t)
+    t.tool("git")
+    P = t.path("proj")
+    t.write("proj/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F411CEUx", "ppk2": { "D0": "radio send" } } } ] }\n')
+    git_in(t, "proj", "init", "-q", "-b", "main")
+    git_in(t, "proj", "add", "-A")
+    git_in(t, "proj", "commit", "-q", "-m", "one")
+    first = git_in(t, "proj", "rev-parse", "HEAD")[:10]
+    record = "workdir:%s;frame;command:Record the board's current with a PPK2\u2026;findwait;key:Return" % P
+    energy = "frame;settle;command:Show the energy per region (the PPK2's logic inputs);settle;docdump:30"
+    b = t.blit(size="1600x1000")
+    try:
+        b(record)
+        time.sleep(1.0)  # (deliberate: about ten of D0's passes, the stand-in's samples made as time goes)
+        text = "\n".join(b(energy))
+        t.check("still recording: kept at no commit yet", ("still recording" in text, "Kept at" in text), (True, False))
+        b("command:Stop recording the PPK2;settle")
+        git_in(t, "proj", "commit", "-q", "--allow-empty", "-m", "two")
+        second = git_in(t, "proj", "rev-parse", "HEAD")[:10]
+        t.check("worked out at the next commit: kept where it was recorded", re.findall(r"Kept at `(\w+)`", "\n".join(b(energy))), [first])
+    finally:
+        b.close()
+    t.env["FAKE_PPK2_HIGH"] = "6000"
+    b = t.blit(size="1600x1000")
+    try:
+        b(record)
+        time.sleep(1.0)  # (deliberate: as above)
+        b("command:Stop recording the PPK2;settle")
+        t.check("the next one's own", re.findall(r"Kept at `(\w+)`", "\n".join(b(energy))), [second])
+        md = b("command:What changed since the last commit;runswait;lsptext")[-1]
+    finally:
+        b.close()
+    t.check("What changed: the two commits", "`%s` against `%s`" % (second, first) in md, True)
+    t.check("What changed: each pass takes more", re.findall(r"\| energy a pass: radio send \|[^/]*", md), ["| energy a pass: radio send | 165 \u00b5J | 198 \u00b5J | +20.0% | worse | "])
 
 
 # The stand-in's current is known: 5 mA for 10 ms of every 100 ms and 1 mA

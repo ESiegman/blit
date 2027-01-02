@@ -209,10 +209,10 @@ It needs no other tool. What it finds unsafe is in the Problems tab under
 
 These are taken as safe: one bit through two or more flip-flops in a row
 (two registers, or one shifted), a bus that way if it is Gray-coded (by a
-name with `gray` in it, or made as `b ^ (b >> 1)`), a value taken in under
-an enable that came through such flip-flops from the same clock, a FIFO's
-memory whose pointers did, and a reset let go through flip-flops of the
-clock that uses it. The shapes are recognized, not proved.
+name with `gray`, `grey` or `gry` in it, or made as `b ^ (b >> 1)`), a
+value taken in under an enable that came through such flip-flops from the
+same clock, a FIFO's memory whose pointers did, and a reset let go through
+flip-flops of the clock that uses it. The shapes are recognized, not proved.
 
 Clocks made from one clock (divided, gated, inverted), or by one instance
 of a module the design has no source of (a PLL), count as one: a timing
@@ -929,7 +929,8 @@ with the synchronizer recognized there:
 
 - flip-flops in a row in the receiving domain, the first fed straight
   from the other domain and feeding only the next (one bit);
-- the same for a bus whose name says it is Gray-coded (`gray`, `gry`);
+- the same for a bus that is Gray-coded, by the rule Problems has for it
+  ([Clock domains](#clock-domains));
 - a bus taken in under an enable that comes through such a synchronizer
   (a handshake, or a mux that holds the data).
 
@@ -941,9 +942,10 @@ the domains each one resets, and whether its release goes through a
 reset synchronizer there (flip-flops it resets that are fed a constant,
 whose output resets the rest). The shapes are recognized, not proved,
 and run from source before synthesis, so Vivado's `report_cdc` (see
-*Vivado's reports*) is still the word after it. A crossing the project
-waives (see [Clock domains](#clock-domains)) is ticked, with its reason,
-and the report ends with everything waived. Where yosys isn't installed,
+*Vivado's reports*) is still the word after it. A crossing or a reset the
+project waives (see [Clock domains](#clock-domains)) is ticked, with its
+reason (a reset once it is waived in each clock it is flagged in), and the
+report ends with everything waived. Where yosys isn't installed,
 or can't read the design, the report is made from the sources alone, and
 says so.
 

@@ -63,7 +63,7 @@ void PyImportsFeature::show() {
             problems.push_back(std::move(b));
         }
         std::string say = std::to_string(g.modules.size()) + " Python modules, " + std::to_string(g.cycles.size()) + (g.cycles.size() == 1 ? " import cycle" : " import cycles");
-        if (!contracts.empty()) say += ", " + std::to_string(g.broken.size()) + (g.broken.size() == 1 ? " import breaks a contract" : " imports break contracts");
+        if (!contracts.empty()) say += ", " + std::to_string(g.broken.size()) + (g.broken.size() == 1 ? " import breaks a contract" : " imports break contracts") + (g.accepted.empty() ? "" : ", " + std::to_string(g.accepted.size()) + " accepted");
         return [this, page = py_graph_page(g, contracts, depth, root), problems = std::move(problems), say]() mutable {
             drawing_ = false;
             status_.unnotify(kReading);

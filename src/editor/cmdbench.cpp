@@ -7,19 +7,18 @@
 #include <cstdlib>
 #include <utility>
 
-#include "benchres.hpp"
 #include "json.hpp"
 #include "mdtext.hpp"
+#include "numberchange.hpp"
+#include "runfeed.hpp"
 
 namespace blit {
 
 namespace {
 
-constexpr double kMatters = 0.02;     // a difference smaller than this is not called one, however sure
 constexpr double kNoisy = 0.10;       // runs that differ by more than this part of their mean are noisy
 constexpr double kFar = 3.5;          // an outlier: this many robust standard deviations from the median
 constexpr double kFarLeast = 0.05;    // and at least this part of the median away
-constexpr size_t kEnough = 5;         // the runs a side needs for the test to say anything
 constexpr u32 kMostRuns = 1000;       // of a quick command, by itself
 constexpr size_t kMostCommits = 10;   // a command's earlier commits listed
 constexpr size_t kOutliersNamed = 6;  // in the page
@@ -32,22 +31,6 @@ std::string fixed(double v, int digits) {
 }
 
 std::string percent(double part) { return fixed(part * 100, part < 0.0995 ? 1 : 0) + "%"; }
-
-double median_of(std::vector<double> v) {
-    if (v.empty()) return 0;
-    std::ranges::sort(v);
-    const size_t n = v.size();
-    return n % 2 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
-}
-
-// The robust standard deviation, as a part of the median: the median distance
-// from it, 1.4826 of which is a normal spread's. A few far runs do not move it.
-double usual_spread(const std::vector<double>& times) {
-    const double m = median_of(times);
-    std::vector<double> away;
-    for (const double t : times) away.push_back(std::abs(t - m));
-    return m > 0 ? 1.4826 * median_of(std::move(away)) / m : 0;
-}
 
 // A command in one line of at most `most` bytes, a character never cut.
 std::string one_line(std::string_view s, size_t most) {
@@ -181,13 +164,18 @@ CmdAgainst cmdbench_against(const CmdTimes& a, const CmdTimes& other, bool toget
     CmdAgainst r;
     const double was = median_of(other.times);
     if (was > 0) r.ratio = median_of(a.times) / was;
-    r.few = a.times.size() < kEnough || other.times.size() < kEnough;
-    if (r.few) return r;
-    r.p = mann_whitney_p(a.times, other.times);
-    // (At another time the whole machine may be slower, all the runs with it, which the test takes for the command's doing.)
-    const double least = together ? kMatters : std::max({kMatters, 2 * usual_spread(a.times), 2 * usual_spread(other.times)});
-    if (r.p < 0.05 && std::abs(r.ratio - 1) >= least) r.verdict = r.ratio > 1 ? 1 : -1;
+    r.few = a.times.size() < kEnoughRuns || other.times.size() < kEnoughRuns;
+    if (r.few && together) return r;
+    const NumberChange c = number_change({was, -1, other.times}, {median_of(a.times), -1, a.times}, number_rule("bench: ", "s"), together);
+    if (c.p >= 0) r.p = c.p;
+    r.verdict = c.verdict == NumberVerdict::kWorse ? 1 : c.verdict == NumberVerdict::kBetter ? -1 : 0;
     return r;
+}
+
+std::vector<FeedMetric> cmdbench_metrics(const CmdBench& b) {
+    std::vector<FeedMetric> m;
+    for (const CmdTimes& c : b.commands) m.push_back({"bench: " + c.command, median_of(c.times), "s", -1, c.times});
+    return m;
 }
 
 std::vector<CmdRank> cmdbench_rank(const CmdBench& b) {

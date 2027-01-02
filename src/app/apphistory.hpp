@@ -1,8 +1,10 @@
 #pragma once
 // Local history (apphistory.cpp, over history.hpp): a file's text kept at each
-// save and while it is typed in, listed, tried out as a diff against the text
-// now and put back: a feature of its own, through the parts of AppCore it
-// takes.
+// save and while it is typed in; and the file's past as one list by time
+// (filepast.hpp: what was kept, its undo states and its discarded recovered
+// text), each tried out as a diff against the text now and put back: a
+// feature of its own, through the parts of AppCore it takes.
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,8 +21,10 @@
 
 namespace blit {
 
-struct HistoryEntry;
+struct HistoryDocked;
 struct HistoryWork;
+struct PastText;
+struct PastWork;
 struct HistoryView;
 
 class HistoryFeature {
@@ -40,11 +44,27 @@ public:
     void saved(Doc& d, bool by_itself = false);  // (a version kept; saved by itself, editor.autosave: as often as while typing)
     void tick();                             // (each frame: typed in for a while, a version kept)
     void show();                             // "Show the file's local history"
-    // From the docked History (appright.cpp): a version's diff in the tab
-    // beside the file, or the version put back.
-    void compare(u64 doc, const std::vector<HistoryEntry>& entries, int i);
-    void restore(u64 doc, const std::vector<HistoryEntry>& entries, int i);
-    std::string dump();  // (tests) the versions kept of the file in front
+    // A document's past, the newest first; and one of its texts (false: it
+    // cannot be read, or is not there any more).
+    std::vector<PastText> past(Doc& d);
+    bool past_read(const Doc& d, const PastText& t, std::string* text) const;
+
+    // The docked History (appright.cpp): its list follows a document while it
+    // is on show, each frame (null: it is not, or what is in front has no
+    // text of its own), made again on a thread a little after an edit and
+    // when a version is written. docked_serial() changes as the list does.
+    void docked_tick(Doc* d);
+    const std::vector<PastText>& docked() const;
+    u64 docked_doc() const;
+    u64 docked_serial() const;
+    void docked_shown(size_t from, size_t to);  // (the rows drawn: their lines are counted)
+    int docked_wait_ms() const;
+    // A row's diff in the tab beside the file, or its text put back.
+    void compare(u64 doc, const std::vector<PastText>& rows, int i);
+    void restore(u64 doc, const std::vector<PastText>& rows, int i);
+    std::string dump();  // (tests) the versions kept of the file in front, once the docked list has them too
+
+    std::string discarded;  // where discarded recovered texts are kept ("": nowhere)
 
 private:
     bool wanted(const Doc& d) const;
@@ -52,6 +72,10 @@ private:
     void try_version(int i);
     void close_tab();
     void put_back(int i);
+    std::shared_ptr<PastWork> past_work(Doc& d) const;
+    void past_counts(Doc& d, const std::vector<PastText>& rows, size_t from, size_t to, std::function<void(const std::vector<size_t>& which, std::vector<PastText> counted)> then);
+    void count_listed();
+    bool docked_settled() const;
 
     BufferAccess& docs_;
 
@@ -72,6 +96,8 @@ private:
     InputAccess& input_;
     std::shared_ptr<HistoryWork> work_;
     std::shared_ptr<HistoryView> view_;
+    std::shared_ptr<HistoryDocked> docked_;
+    u64 docked_serial_ = 0;
 };
 
 }  // namespace blit

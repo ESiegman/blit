@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "amount.hpp"
+#include "runfeed.hpp"
 
 namespace blit {
 
@@ -150,6 +151,18 @@ std::string rapl_markdown(const RaplMeasure& m, const std::string& name, const R
     if (before.seconds > 0) md += "\nThe last time each run took " + time_text(before.seconds * 1e9) + " (" + std::format("{:+.1f}%", 100 * (m.run.seconds - before.seconds) / before.seconds) + " now).\n";
     md += "\npkg is the whole CPU package (cores, caches, and the uncore); cores is within it; ram is the memory's, where the CPU counts it; psys is the whole SoC's. Another program running at the same time counts too.\n";
     return md;
+}
+
+std::vector<FeedMetric> rapl_metrics(const RaplMeasure& m, const std::string& name) {
+    std::vector<FeedMetric> out;
+    if (m.status || !rapl_why(m).empty()) return out;
+    for (const RaplCount& c : m.run.energy) {
+        std::string domain = short_name(c.event);
+        if (domain.starts_with("energy-")) domain.erase(0, 7);
+        // (perf's +- is the standard error of its runs' mean, in percent of it.)
+        if (c.value > 0) out.push_back({"energy: " + name + " (" + domain + ")", c.value, "J", c.spread > 0 ? c.value * c.spread / 100 : -1});
+    }
+    return out;
 }
 
 }  // namespace blit

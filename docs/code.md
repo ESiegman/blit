@@ -2103,12 +2103,16 @@ registers, a MATLAB model and its C port).
 ### The dependency structure matrix
 
 "Show the dependency structure
-matrix" (`\cqm`) counts the dependencies between folders: C and C++
-`#include`s of the project's own files, Python imports of its modules,
-MATLAB calls of its functions, and Verilog instances of its modules. The
-folders are ordered so that what is depended on comes before what depends
+matrix" (`\cqm`) counts the dependencies between the layers of
+[layers.toml](#rules-checked-as-you-type), or between folders where there
+are none: C and C++ `#include`s of the project's own files, Python imports of its modules,
+MATLAB calls of its functions, and Verilog instances of its modules. They
+are ordered so that what is depended on comes before what depends
 on it, so dependencies fall below the diagonal; one above it is part of
-a cycle, marked `↻`. A number links to the lines behind it.
+a cycle, marked `↻`. A number links to the lines behind it, and the `↻` by
+a name to [what to cut](#what-to-cut-to-break-a-cycle). `✓` marks what an
+`[[allow]]` lets be. The cycles are listed under it, the same ones that the
+sketch and the cut report have.
 
 ### The architecture against its sketch
 
@@ -2123,8 +2127,13 @@ code has a dependency the sketch does not allow (its lines listed, and
 in Problems), a dotted one where the sketch allows one the code never
 uses. It opens in a [diagram tab](files.md#diagram-tabs): a part chosen
 says what it may depend on and what it does that it may not, and its
-tables (`t`) list the lines of each dependency not in the sketch. With
-no sketch it writes one to start from, a part for each top folder.
+tables (`t`) list the lines of each dependency not in the sketch.
+
+A `layers.toml` that has layers is the sketch itself: its layers are the
+parts, and what each one `uses` is its arrows. A sketch in
+`docs/architecture.md` is not read then. Red is what breaks the rules, and the
+tables list the layers' cycles too (`Enter` on one: what to cut). With neither
+file it writes a sketch to start from, a part for each top folder.
 
 ### Rules checked as you type
 

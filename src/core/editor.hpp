@@ -3,6 +3,7 @@
 // Knows nothing about windows, pixels or the GPU.
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <span>
 #include <stop_token>
@@ -402,6 +403,12 @@ public:
     // branch point): false if there is none so named.
     bool undo_to(u64 id);
     size_t undo_branches() const { return branches_.size(); }
+    // The text in every state of the tree, with the document left as it is
+    // (UndoTexts, below): taken on the main thread, gone through on any; and
+    // one state's (false: there is none so named).
+    class UndoTexts;
+    UndoTexts undo_texts() const;
+    bool undo_text(u64 id, std::string* text) const;
     // The text taken through its states in the order they were made,
     // whatever branch each is on, as Vim's g-, g+, :earlier and :later
     // do: n back (n < 0) or on, counted in states (unit 0), in seconds
@@ -548,6 +555,26 @@ private:
     u64 group_cursor_ = ~0ull;  // begin_group()'s `from` (~0: none)
     u64 next_group_ = 1;
     int group_depth_ = 0;
+};
+
+// The undo tree's steps as they were when this was taken, and the text then:
+// what each state's text is made from. The bytes are the buffer's, so a
+// thread that goes through it holds the editor's piece_readers meanwhile.
+class Editor::UndoTexts {
+public:
+    // Each state by its id, its text as pieces (`nl` is not counted in them),
+    // from the one the text was in back to the first, then on, then the
+    // branches; until `see` says false.
+    void each(const std::function<bool(u64 id, std::span<const Piece> text)>& see) const;
+    // The text the document had.
+    std::span<const Piece> now() const { return now_; }
+
+private:
+    friend class Editor;
+    std::vector<Piece> now_;
+    std::vector<Edit> undo_, redo_;
+    std::vector<Branch> branches_;
+    u64 base_ = 0;
 };
 
 }  // namespace blit
