@@ -1343,6 +1343,7 @@ Step back out of the function (rr) -- Goes back to where the function was called
 Step into -- Goes into the function called on this line.
 Step out -- Runs until this function returns.
 Step over -- Runs this line and stops at the next one.
+Step through RISC-V assembly on a model core -- Runs the assembly in front an instruction at a time on a small simulated processor, with its registers, stack, memory and pipeline.
 Step through the compiler's passes… -- Shows the compiler's IR after each of its passes, one step at a time.
 Step to the next clock edge -- Runs the simulation to the next clock edge of the process it is stopped in.
 Stop a background job… -- Lists the work running in the background and stops one.
