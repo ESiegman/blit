@@ -522,6 +522,8 @@ so blit edits and saves it as text, git diffs it line by line, and it
 runs in MATLAB section by section as any script does here; MATLAB opens
 it in the Live Editor. Its name is asked for, `NAMELive.m` first: a
 `.m` of the same name as the `.mlx` would shadow it on MATLAB's path.
+Either way a `.m` of that name that is there is asked about first
+([a name that is taken](editing.md#a-name-that-is-taken)).
 Pictures, controls and the saved outputs are left out (MATLAB
 makes the outputs again when it runs it).
 

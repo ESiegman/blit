@@ -43,7 +43,6 @@ add_library(blit_core STATIC
   dumpimage.cpp
   dumpserver.cpp
   elf.cpp
-  elfdiff.cpp
   fault.cpp
   filewatch.cpp
   findmore.cpp
@@ -106,6 +105,7 @@ if(NOT WIN32)
     discarded.cpp
     filepast.cpp
     filetx.cpp
+    filewrite.cpp
     fsio.cpp
     package.cpp
     pyhelper.cpp

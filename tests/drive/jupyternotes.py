@@ -92,7 +92,7 @@ def test_a_note_given_out(t):
     t.check("what one gave, its picture in it", [sorted(o.get("data", {}) or [o.get("text")]) for o in cells[1]["outputs"]], [[["42\n"]], ["image/png", "text/plain"]])
     t.write("Notes/Own.ipynb", "{}")
     out = t.once("frame;mdwait;command:Export the note as a Jupyter notebook…;key:Return;docwait;frame;askeddefault;asked", note)
-    t.check("one there already: asked about", out[-2:], ["Cancel", "Own.ipynb is there already. Write over it?"])
+    t.check("one there already: asked about", out[-2:], ["Cancel", "Own.ipynb is there already, and blit has no record of writing it. Write over it?"])
 
 
 def test_what_cannot_be(t):

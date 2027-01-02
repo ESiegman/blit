@@ -17,6 +17,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -26,7 +27,7 @@ struct CompareConfig;  // (simcompare.hpp)
 
 class SimCompareFeature {
 public:
-    SimCompareFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, DebugAccess& debug, BoardAccess& board);
+    SimCompareFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, DebugAccess& debug, BoardAccess& board, WriteAccess& writes);
     ~SimCompareFeature();
     SimCompareFeature(const SimCompareFeature&) = delete;
     SimCompareFeature& operator=(const SimCompareFeature&) = delete;
@@ -62,6 +63,7 @@ private:
     DeviceAccess& devices_;
     DebugAccess& debug_;
     BoardAccess& board_;
+    WriteAccess& writes_;
     std::shared_ptr<Ui> ui_;
     u64 tab_ = 0;
     int working_ = 0;

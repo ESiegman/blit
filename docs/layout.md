@@ -129,11 +129,11 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `dwarf.cpp, dwarf.hpp`: DWARF (versions 2 to 5) read from its sections' bytes
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
-- `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
 - `filepast.cpp, filepast.hpp`: A file's past as one list by time
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
+- `filewrite.cpp, filewrite.hpp`: One file written for the user
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `finishedruns.cpp, finishedruns.hpp`: Work that is no task's (a sweep, an MPI run, a check, a profile) handed to the Recent Runs feed as it ends
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
@@ -333,12 +333,14 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `bincompare.cpp`: The binary inspector's Compare tab (bininspect.hpp)
 - `bincontents.cpp`: The binary inspector's Contents tab (bininspect.hpp)
 - `bindebug.cpp`: The binary inspector's Debug info tab (bininspect.hpp)
+- `bindiff.cpp, bindiff.hpp`: Two builds of a program, library, object file or archive compared (two of binfile.hpp's models, whatever their formats)
 - `binelf.cpp`: ELF files as the binary inspector's model (binfile.hpp), over elf.hpp's reader
 - `binfile.cpp, binfile.hpp`: A program, library, object file, archive, firmware image or linker map read into one model, whatever its format
 - `binhex.cpp`: The binary inspector's Hex tab (bininspect.hpp)
 - `binimage.cpp`: Firmware images (Intel HEX, S-records, UF2, an ESP32's app image, a raw .bin: fwimage.hpp) and linker maps (sizemap.hpp) as the binary inspector's model (bin...
 - `bininspect.cpp, bininspect.hpp`: The binary inspector
 - `binmacho.cpp`: Mach-O files (a Mac's, an iPhone's, bare Arm and RISC-V ones) as the binary inspector's model (binfile.hpp)
+- `binmoved.cpp, binmoved.hpp`: Whether a symbol is the same in two builds of a program (binfile.hpp's model, any format)
 - `binnested.cpp`: Files that hold others, for the binary inspector (binfile.hpp)
 - `binparts.cpp`: The binary inspector's Parts tab (bininspect.hpp)
 - `binsizes.cpp`: The binary inspector's Size tab (bininspect.hpp)
@@ -428,6 +430,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `codenotes.cpp, codenotes.hpp`: A comment in code put into a note
 - `codetokens.cpp, codetokens.hpp`: The words of a stretch of C or C++ code to walk through, with no compiler
 - `colourvalue.cpp, colourvalue.hpp`: Colours in code: the colours a line has, however a language or a library writes them (#ff8800, #f80, 0xFF8800, rgb(255 136 0 / 50%), hsl(), hwb(), oklab(), o...
+- `comparerun.cpp, comparerun.hpp`: Two versions (or more) of a project built and tested, each in a tree of its own that is thrown away (disposable.hpp)
 - `compdefs.cpp, compdefs.hpp`: Compiler definition files
 - `compdefs_gccmd.cpp`: GCC's machine descriptions (.md in a GCC tree: gcc/config/riscv/riscv.md) as compdefs.hpp has them
 - `compdefs_tablegen.cpp`: TableGen's definition files (.td: LLVM's, Clang's, MLIR's and those of projects built on them) as compdefs.hpp has them
@@ -490,6 +493,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `diagramtab.cpp, diagramtab.hpp`: A diagram tab's picture (appdiagramview.cpp shows it)
 - `dired.cpp, dired.hpp`: A folder as text (appdired.cpp)
 - `diskuse.cpp, diskuse.hpp`: The disk use of a folder ("Show the disk use")
+- `disposable.cpp, disposable.hpp`: Trees to throw away: a repository's sources as they are at a commit, or as the checkout has them now, in copies of their own, to be changed, built and run wi...
 - `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
 - `dochtml.cpp, dochtml.hpp`: A Markdown document as one HTML file (dochtml.cpp)
 - `docink.hpp`: The preview's inks as a document made of a text has them (docpdf.cpp, dochtml.cpp)
@@ -509,6 +513,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `dumpplace.cpp, dumpplace.hpp`: Where in its flash a board's firmware keeps the dump of its last crash (dumpflash.hpp), of what the project says the flash holds (flashlayout.hpp).
 - `dwarfwords.cpp, dwarfwords.hpp`: DWARF's numbers in words
 - `editorconfig.cpp, editorconfig.hpp`: .editorconfig (editorconfig.org's specification, 0.17)
+- `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
 - `embcheck.cpp, embcheck.hpp`: Embedded helpers that know no window (appemb.cpp draws them)
 - `energy.cpp, energy.hpp`: Energy per region (the research notes' B2, after Quanto, Fonseca et al., OSDI 2008)
 - `engine.cpp, engine.hpp`: Engines: programs blit drives for what it shows natively, run with no terminal tab (a probe picker's listing, the Boards view's, `openFPGALoader --scan-usb`,...
@@ -1292,6 +1297,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcommands_remote.cpp`: The commands of other machines
 - `appcommands_tests.cpp`: The tests' and the profiler's commands, and their side panel tabs.
 - `appcompare.cpp, appcompare.hpp`: "Compare two folders…" and git difftool -d's two folders
+- `appcomparerun.cpp, appcomparerun.hpp`: "Git: Build and test two versions in copies…" (appcomparerun.cpp, over comparerun.hpp and disposable.hpp)
 - `appcompdefs.cpp, appcompdefs.hpp`: Compiler definition files (compdefsask.hpp)
 - `appconcept.cpp, appconcept.hpp`: "Show why a concept or requires failed" (appconcept.cpp)
 - `appconfigsync.cpp, appconfigsync.hpp`: Whether blit's configuration is committed and pushed, in the status bar (appconfigsync.cpp; git.config_status)
@@ -1451,7 +1457,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appmessages.cpp, appmessages.hpp`: Binary messages read as a tree beside their bytes (appmessages.cpp)
 - `appmex.cpp, appmex.hpp`: "Debug the MEX file in MATLAB" (appmex.cpp)
 - `appminimap.cpp`: The minimap: down the right of a split wide enough for it, the file's lines at a couple of pixels each, each character a pixel in its colour (its syntax colo...
-- `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)" (appmisra.cpp)
+- `appmisra.cpp, appmisra.hpp`: "Check the code against MISRA C (cppcheck)", and the file in front alone (appmisra.cpp)
 - `appmlapp.cpp`: An App Designer app (.mlapp) in the editor (mlapp.hpp)
 - `appmltbx.cpp, appmltbx.hpp`: "Package the MATLAB toolbox (.mltbx)", "Show what the MATLAB function needs (files and toolboxes)" and "Generate C from the MATLAB function (MATLAB Coder)…"...
 - `appmpi.cpp, appmpi.hpp`: MPI programs (appmpi.cpp)
@@ -1678,6 +1684,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `wavefollow.cpp, wavefollow.hpp`: A run's waves kept at where its debugger has stopped (wavefollow.cpp)
 - `windowmake.cpp, windowmake.hpp`: A window of the desktop's, made.
 - `workspace.hpp`: Workspace: where blit is working.
+- `writeaccess.hpp`: WriteAccess: a file written for the user, whether under a name somebody typed (a "Save as") or one blit chose (a header made from a register map)
 
 ## src/agent
 

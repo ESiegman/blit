@@ -116,6 +116,15 @@ struct BinRef {
     std::string_view name;  // the symbol's ("": a section's)
 };
 
+// A place in a linked program that its loader writes, or that leads to one
+// (an import's stub): what is there once it runs, which its bytes do not say
+// or say in the loader's own way.
+struct BinSlot {
+    u64 at = 0;             // where, in memory
+    std::string_view name;  // the symbol it is for ("": an address in this file)
+    u64 to = 0;             // that address; with a name, what is added to the symbol's
+};
+
 struct BinFile {
     std::string format;   // "ELF", "Mach-O", "archive", "Intel HEX", "GNU ld map"
     std::string machine;  // "x86-64" ("" not known)
@@ -137,7 +146,8 @@ struct BinFile {
     std::vector<BinExtent> extents;       // ({}: its sections are not where its offsets say, as in an Intel HEX)
     std::string id;                       // what a build of it alone has: a build id, a uuid ("": none)
     std::function<std::vector<BinFix>()> fixes;  // an object file's, for its debug information (null: none)
-    std::function<std::vector<BinRef>()> refs;   // an object file's, of its code and data (null: none)
+    std::function<std::vector<BinRef>()> refs;   // an object file's or an archive's, of its code and data (null: none)
+    std::function<std::vector<BinSlot>()> slots;  // a linked program's (null: none)
     char prefix = 0;                      // what C's names have before them in it (0: nothing)
     CodeKind code;                      // its processor, to disassemble it (not known(): asked for)
     std::vector<std::string> objdumps;  // the programs that read this format, in order ({}: none does, its bytes are given to one)
@@ -154,6 +164,9 @@ struct BinFile {
 private:
     std::unordered_map<std::string, u32> place_index_;
 };
+
+// What a section is called among the file's ("main.o .text": an archive's).
+std::string bin_section_name(const BinFile& f, const BinSection& s);
 
 // What a reader may ask of the disk: a file's whole bytes (false: not
 // there). Null: nothing is asked (a file on another machine, a test).

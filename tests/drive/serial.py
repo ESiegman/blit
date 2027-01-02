@@ -959,6 +959,10 @@ def test_plotting_its_numbers(t):
         with open(t.path("proj/p.csv")) as f:
             csv = f.read().split("\n")
         t.check("saved as CSV: seconds, then a column a name", [csv[0], [l.split(",", 1)[1] for l in csv[1:3]]], ["seconds,value1,value2", ["1,2", "3,4"]])
+        t.write("proj/p.csv", "mine\n")
+        got = run(t, dev, o + ";" + plot + ";fake:say 1 2\\n;fake:say 3 4\\n;termwait:3 4;command:Save the plot's numbers as CSV…;key:ctrl+u;text:%s;key:Return;frame;asked;command:Undo the last change to files;settle;frame" % t.path("proj/p.csv"), lines=6)
+        with open(t.path("proj/p.csv")) as f:
+            t.check("its name taken: asked about, and back with one undo", ("p.csv is there already, and blit has no record of writing it. Write over it?" in got, f.read()), (True, "mine\n"))
         got = run(t, dev, o + ";" + plot + ";command:Stop plotting the tab's numbers")
         t.check("plotting stopped", got, "blit: No longer plotting ttyACM9 (the plot stays as it is)")
     finally:

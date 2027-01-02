@@ -10,6 +10,10 @@
 // "Show the cache lines the Profile tab's program's threads contend for"
 // (appcounters.cpp) gives the fields it found marks here too.
 //
+// The loops marked by the first command are in the Problems tab as well, so
+// that F8 goes from one to the next. (A build's own reports are there already:
+// appcpp.cpp lists its remarks.)
+//
 // The first two read the file as it is saved, and again each time it is, until they
 // are turned off. Marks past an edit are hidden until then.
 #include "appspeed.hpp"
@@ -31,6 +35,7 @@
 #include "appfilecompile.hpp"
 #include "asm.hpp"
 #include "binfile.hpp"
+#include "buildscan.hpp"
 #include "cacheshare.hpp"
 #include "config.hpp"
 #include "debuginfo.hpp"
@@ -50,6 +55,7 @@ namespace blit {
 
 namespace {
 
+constexpr u32 kPartly = 0x25D0, kNotAtAll = 0x25CB;  // a loop's sign, half a circle: some of its steps are done together; an empty one: none are
 constexpr size_t kFilesMost = 4000;  // nor all of a project with more C and C++ files
 
 std::string leaf(const std::string& path) { return std::string(path_base(path)); }
@@ -206,8 +212,8 @@ std::vector<const ShareFile*> read_files(SpeedStore& store, const std::string& f
 
 }  // namespace
 
-SpeedFeature::SpeedFeature(BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace, TaskRunner& tasks, ClangFeature& compile)
-    : docs_(docs), frame_(frame), status_(status), workspace_(workspace), tasks_(tasks), compile_(compile), store_(std::make_shared<SpeedStore>()) {}
+SpeedFeature::SpeedFeature(BufferAccess& docs, PanelHost& panels, FrameAccess& frame, Status& status, Workspace& workspace, TaskRunner& tasks, ClangFeature& compile)
+    : docs_(docs), panels_(panels), frame_(frame), status_(status), workspace_(workspace), tasks_(tasks), compile_(compile), store_(std::make_shared<SpeedStore>()) {}
 SpeedFeature::~SpeedFeature() = default;
 
 u32 SpeedFeature::cache_line() const {
@@ -229,6 +235,7 @@ bool SpeedFeature::shown(Kind k) {
 
 void SpeedFeature::off(const Key& key) {
     files_.erase(key);
+    list_loops();
     ++gen_;
     status_.redraw();
 }
@@ -356,6 +363,7 @@ void SpeedFeature::took(const Key& key, std::vector<Mark> marks, const std::stri
     if (!f) return;
     f->asking = false;
     f->marks = std::move(marks);
+    list_loops();
     ++gen_;
     status_.notify(said);
     status_.redraw();
@@ -370,6 +378,7 @@ void SpeedFeature::failed(const Key& key, const std::string& why) {
     if (!f) return;
     if (f->marks.empty()) return off(key);  // (else a slip in a file marked so far: they come back with the next save)
     f->marks.clear();
+    list_loops();
     ++gen_;
     status_.redraw();
     if (f->again) ask(*f, key.first);
@@ -381,17 +390,36 @@ std::vector<SpeedFeature::Mark> SpeedFeature::loop_marks(const std::vector<Sourc
     std::vector<Mark> out;
     for (const SourceLoop& l : loops) {
         const bool warn = loop_marked(l);
-        // (Half a circle: some of its steps are done together. An empty one: none are.)
-        const u32 sign = !warn ? 0 : l.vectorized ? 0x25D0 : 0x25CB;
+        const u32 sign = !warn ? 0 : l.vectorized ? kPartly : kNotAtAll;
         if (!out.empty() && out.back().line == l.line) {  // (several on one line)
             out.back().text += " | " + loop_words(l);
+            if (warn && !out.back().warn) out.back().col = l.col;
             out.back().warn = out.back().warn || warn;
             out.back().sign = std::max(out.back().sign, sign);
         } else {
-            out.push_back({l.line, loop_words(l), warn, sign});
+            out.push_back({l.line, loop_words(l), warn, sign, l.col});
         }
     }
     return out;
+}
+
+void SpeedFeature::list_loops() {
+    std::vector<Listed> now;
+    for (const auto& [key, f] : files_)
+        if (key.first == kLoops && f.ours)
+            for (const Mark& m : f.marks)
+                if (m.warn) now.push_back({f.path, m.text, m.line, m.col, static_cast<u8>(m.sign == kNotAtAll ? 2 : 3)});
+    if (now == listed_) return;  // (saved with the same loops in it: F8 goes on from where it was)
+    std::vector<BuildProblem> found;
+    for (const Listed& l : now) {
+        BuildProblem p;
+        p.path = l.path, p.line = l.line, p.col = l.col, p.severity = l.severity;
+        p.message = "Loop: " + l.text;
+        p.code = "slow-loop";
+        found.push_back(std::move(p));
+    }
+    listed_ = std::move(now);
+    panels_.problems(&problems_, "Slow loops", std::move(found));
 }
 
 void SpeedFeature::take_loops(std::map<std::string, std::vector<SourceLoop>> by, i64 made) {
@@ -438,7 +466,7 @@ void SpeedFeature::adopt() {
     for (const Doc* d : docs_.open_docs())
         if (code_doc(d)) open.emplace(full_path(d->ed.path), d);
         else if (d->loading) tabs_ = 0;  // (looked at again once it is read)
-    std::erase_if(files_, [&](const auto& f) { return f.second.ours && !open.contains(f.second.path); });
+    if (std::erase_if(files_, [&](const auto& f) { return f.second.ours && !open.contains(f.second.path); })) list_loops();
     for (auto& [key, f] : files_) {
         const auto it = open.find(f.path);
         const u64 now = it == open.end() ? 0 : it->second->id;
@@ -447,6 +475,7 @@ void SpeedFeature::adopt() {
         if (now) f.revision = it->second->ed.revision();
         if (now && (it->second->ed.modified() || file_stamp(f.path) != f.stamp)) f.marks.clear();
     }
+    list_loops();
     ++gen_;
 }
 

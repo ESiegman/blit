@@ -23,6 +23,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -34,9 +35,9 @@ struct TritonKernel;  // (triton.hpp)
 class AsmFeature {
 public:
     AsmFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, LspAccess& code,
-               DocsAccess& pages, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input)
+               DocsAccess& pages, PerfAccess& perf, FrameAccess& frame, LayoutAccess& layout, InputAccess& input, WriteAccess& writes)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), code_(code), pages_(pages), perf_(perf),
-          frame_(frame), layout_(layout), input_(input) {}
+          frame_(frame), layout_(layout), input_(input), writes_(writes) {}
     void compilers_compare();
     void compilers_add(const std::string& cc = {}, const std::string& options = {});  // a column more: a compiler, or one again with other options
     void compilers_remove();  // the column in front (or one chosen) taken out
@@ -161,6 +162,7 @@ private:
     FrameAccess& frame_;
     LayoutAccess& layout_;
     InputAccess& input_;
+    WriteAccess& writes_;
     std::shared_ptr<struct IsaUi> isa_;
     std::shared_ptr<struct GpuKitUi> gpukit_;
     bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)

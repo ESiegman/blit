@@ -12,13 +12,14 @@
 #include "hdlaccess.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
 class FpgaGenFeature {
 public:
-    FpgaGenFeature(BufferAccess& docs, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools)
-        : docs_(docs), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools) {}
+    FpgaGenFeature(BufferAccess& docs, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, WriteAccess& writes)
+        : docs_(docs), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), writes_(writes) {}
     void hdl_mark_debug();
     void hdl_ila_setup();
     void hdl_testbench();
@@ -38,6 +39,7 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     HdlAccess& hdl_tools_;
+    WriteAccess& writes_;
     std::shared_ptr<FpgaGenUi> fpgagen_;
 };
 

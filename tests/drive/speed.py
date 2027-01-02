@@ -8,6 +8,7 @@ answer as the real ones did (tests/speed, by its make.sh: GCC 16, Clang 22).
 import gzip
 import json
 import os
+import re
 import shutil
 
 LOOPS = "command:Explain the file's loops (on or off)"
@@ -96,6 +97,33 @@ def loops(t, by, name):
     marks(b, "save;frame")
     t.check("saved: asked again", len(called(t)) - had, 1)
     t.check("off", marks(b, LOOPS), ["speed: no marks"])
+
+
+def problems(b):
+    """The Problems tab: each set's name and count, each file, each problem; the one gone to marked ">"."""
+    return [l.strip() for l in b.last("frame;problemsdump").split(" | ")[1:]]
+
+
+def test_loops_in_problems(t):
+    # Each loop that is marked is in Problems, and F8 goes from one to the next.
+    d = setup(t, "clang")
+    b = blit(t, d, "loops.c", "blit.opt.editor.modal = true\n")
+    marks(b, LOOPS)
+    listed = problems(b)
+    slow = [m for m in KNOWN["clang"][1:] if " * " in m]
+    t.check("one for each loop that is marked", (listed[0].strip(">"), [re.sub(r"^>?W (\d+)(:\d+)? Loop: ", r"\1 * ", l) for l in listed if " Loop: " in l]), ("Slow loops %d" % len(slow), slow))
+    lines = [int(m.split()[0]) for m in slow]
+    step = lambda: int(b.last("key:F8;frame;lua:print((blit.cursor()))").removeprefix("blit: "))
+    t.check("F8 walks them, and round", [step() for _ in range(len(slow) + 1)], lines + lines[:1])
+    # Compiled again with the same loops in it: F8 goes on from where it was.
+    b("vim:Go// more<Esc>;save;settle;frame")
+    t.check("saved: on from there", step(), lines[1])
+    b(LOOPS + ";frame")
+    t.check("off: gone from there", [l for l in problems(b) if "Loop" in l or "loops" in l], [])
+    b(LOOPS + ";settle;frame;speed;frame")
+    t.check("on again", len([l for l in problems(b) if " Loop: " in l]), len(slow))
+    b("open:%s/share.cpp;frame;open:%s/loops.c;frame;command:Close the tab;frame;frame" % (d, d))
+    t.check("its tab closed: gone too", [l for l in problems(b) if "Loop" in l or "loops" in l], [])
 
 
 def test_a_build_that_does_not_optimise(t):

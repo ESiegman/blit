@@ -36,7 +36,8 @@ std::string typecheck_find() {
                     "in_table() { grep -qF -e \"[$2]\" -e \"[$2.\" \"$1\" 2>/dev/null; }\n"
                     // (Files named in the checker's own table: "[mypy]", "[tool.mypy]".)
                     "own_files() { n=$1; shift; cat \"$@\" pyproject.toml setup.cfg 2>/dev/null | awk -v n=\"$n\" '/^\\[/ { on = ($0 == \"[\" n \"]\" || $0 == \"[tool.\" n \"]\") } on && /^(files|packages|modules)[ =]/ { f = 1 } END { print f + 0 }'; }\n"
-                    "say() { p=$(at \"$1\"); printf '%s\\t%s\\t%s\\n' \"$1\" \"$p\" \"$(own_files \"$@\")\"; exit 0; }\n";
+                    // (A checker is said once: its file and its table may both be there.)
+                    "said=\nsay() { [ \"$said\" = \"$1\" ] && return; said=$1; p=$(at \"$1\"); printf '%s\\t%s\\t%s\\n' \"$1\" \"$p\" \"$(own_files \"$@\")\"; }\n";
     for (const TypeChecker& c : checkers()) {
         std::string say = "say " + std::string(c.name);
         for (const std::string_view f : c.files) say += " " + std::string(f);
@@ -44,15 +45,22 @@ std::string typecheck_find() {
         s += "in_table pyproject.toml " + std::string(c.table) + " && " + say + "\n";
         if (!c.section.empty()) s += "in_table setup.cfg " + std::string(c.section) + " && " + say + "\n";
     }
-    for (const TypeChecker& c : checkers()) s += "[ -n \"$(at " + std::string(c.name) + ")\" ] && say " + std::string(c.name) + "\n";
+    s += "[ -n \"$said\" ] && exit 0\n";
+    for (const TypeChecker& c : checkers()) s += "[ -n \"$(at " + std::string(c.name) + ")\" ] && say " + std::string(c.name) + " && exit 0\n";
     return s + "exit 0\n";
 }
 
-TypecheckFound typecheck_found(std::string_view said) {
-    const std::string_view line = said.substr(0, said.find('\n'));
-    const size_t a = line.find('\t'), b = a == std::string_view::npos ? a : line.find('\t', a + 1);
-    if (b == std::string_view::npos || std::ranges::none_of(checkers(), [&](const TypeChecker& c) { return c.name == line.substr(0, a); })) return {};
-    return {std::string(line.substr(0, a)), std::string(line.substr(a + 1, b - a - 1)), line.substr(b + 1) == "1"};
+std::vector<TypecheckFound> typecheck_found(std::string_view said) {
+    std::vector<TypecheckFound> out;
+    for (size_t at = 0; at < said.size();) {
+        const size_t nl = std::min(said.find('\n', at), said.size());
+        const std::string_view line = said.substr(at, nl - at);
+        at = nl + 1;
+        const size_t a = line.find('\t'), b = a == std::string_view::npos ? a : line.find('\t', a + 1);
+        if (b == std::string_view::npos || std::ranges::none_of(checkers(), [&](const TypeChecker& c) { return c.name == line.substr(0, a); })) continue;
+        out.push_back({std::string(line.substr(0, a)), std::string(line.substr(a + 1, b - a - 1)), line.substr(b + 1) == "1"});
+    }
+    return out;
 }
 
 std::string typecheck_command(const TypecheckFound& found, const std::string& python) {
@@ -63,6 +71,13 @@ std::string typecheck_command(const TypecheckFound& found, const std::string& py
         return sh_word(found.program) + " " + args + (found.own_files || c.everything.empty() ? "" : " " + std::string(c.everything));
     }
     return {};
+}
+
+std::string typecheck_commands(const std::vector<TypecheckFound>& found, const std::string& python) {
+    if (found.size() == 1) return typecheck_command(found[0], python);
+    std::string script = "bad=0";
+    for (const TypecheckFound& f : found) script += "; echo " + f.name + ":; " + typecheck_command(f, python) + " || bad=$?";
+    return script + "; exit $bad";
 }
 
 }  // namespace blit

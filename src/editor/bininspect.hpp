@@ -230,7 +230,6 @@ const char* bin_use(BinSection::Use u);              // "code", "zeroed"
 const char* bin_kind(BinSymbol::Kind k);
 const char* bin_bind(const BinSymbol& s);
 std::string bin_spark(const std::vector<u8>& heat, size_t cells);  // the heat as a row of block characters
-std::string bin_section_name(const BinFile& f, const BinSection& s);  // (an archive's: "main.o .text")
 // Its sections with bytes or room as the page's strip, over three lines.
 void bin_strip(const BinFile& f, BinPage* p, u32 chosen);
 // What a strip says with the mouse on a block, `along` it (0 to 1): what it

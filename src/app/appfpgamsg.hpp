@@ -11,14 +11,15 @@
 #include "sessionaccess.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
 class FpgaMsgFeature {
 public:
     FpgaMsgFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools,
-                   SessionAccess& session)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), session_(session) {}
+                   SessionAccess& session, WriteAccess& writes)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), session_(session), writes_(writes) {}
     void lint_waive();  // "Waive the Verilator warning…": in the source or in the waiver file
     u32 hide(std::vector<BuildProblem>* found);
     void explain(bool all);
@@ -38,6 +39,7 @@ private:
     BuildAccess& build_;
     HdlAccess& hdl_tools_;
     SessionAccess& session_;
+    WriteAccess& writes_;
     u64 msg_tab_ = 0;
     std::shared_ptr<Said> said_;
 };

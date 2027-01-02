@@ -1977,7 +1977,7 @@ bool goes_out(const std::vector<std::string>& args) {
 }  // namespace
 #endif
 
-GitRan git_ran(const std::string& root, const std::vector<std::string>& args, std::string_view input, std::stop_token stop) {
+GitRan git_ran(const std::string& root, const std::vector<std::string>& args, std::string_view input, std::stop_token stop, const std::vector<std::string>& env) {
 #if !defined(_WIN32)
     Child child;
     const std::stop_callback ends(stop, [&] { child.stop(); });
@@ -1987,10 +1987,10 @@ GitRan git_ran(const std::string& root, const std::vector<std::string>& args, st
     std::string in = root;
     if (!exists(root + "/.git"))
         if (std::string kept = jj_git_dir(root); !kept.empty()) in = std::move(kept);
-    Ran r = run_git(child, git, in, args, input);
+    Ran r = run_git(child, git, in, args, input, true, env);
     return {r.code, std::move(r.out), std::move(r.err)};
 #else
-    return (void)root, (void)args, (void)input, (void)stop, GitRan{};
+    return (void)root, (void)args, (void)input, (void)stop, (void)env, GitRan{};
 #endif
 }
 

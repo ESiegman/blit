@@ -59,6 +59,8 @@ u64 BinFile::loaded() const {
     return n;
 }
 
+std::string bin_section_name(const BinFile& f, const BinSection& s) { return s.part < f.parts.size() ? f.parts[s.part].name + " " + s.name : s.name; }
+
 float bin_entropy(std::string_view bytes) {
     if (bytes.empty()) return 0;
     std::array<u64, 256> count{};

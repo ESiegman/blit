@@ -35,6 +35,7 @@
 #include "compute.hpp"
 #include "config.hpp"
 #include "datafile.hpp"
+#include "filewrite.hpp"
 #include "fsio.hpp"
 #include "matfile.hpp"
 #include "ncureport.hpp"
@@ -297,6 +298,7 @@ struct TableDone {
     DataKind data = DataKind::kNone;       // (what its first bytes say it is, where its name said another)
     bool reset = false;                    // (kTrouble: of putting the rows in order, which are in their own again)
     bool stored = false;                   // (an array's numbers as they are kept)
+    std::shared_ptr<FileWrite> saved;      // (kSaved: the file, written; null: it was not)
     std::string text;                      // (kCopied; kSaved: what is said of it; else: this file is to be opened as text)
 };
 
@@ -1755,19 +1757,19 @@ struct TableTabs::Impl {
         std::string name(path_base(v.path.empty() ? v.name : v.path));
         if (const size_t dot = name.find_last_of('.'); dot != std::string::npos && dot) name.resize(dot);
         if (!v.table.empty()) name += "-" + v.table;
-        host.ask_save(v.doc, "Save the rows shown as (.csv, .tsv)", v.path, name + "-shown.csv", [this](TableView& t, const std::string& path) {
-            once_ordered(t, [this, &t, path] { save_to(t, path); });
+        host.ask_save(v.doc, "Save the rows shown as (.csv, .tsv)", v.path, name + "-shown.csv", [this](TableView& t, std::shared_ptr<FileWrite> to) {
+            once_ordered(t, [this, &t, to = std::move(to)] { save_to(t, to); });
             host.redraw();
         });
     }
 
-    void save_to(TableView& v, const std::string& path) {
+    void save_to(TableView& v, const std::shared_ptr<FileWrite>& to) {
         if (!v.src || v.cols.empty()) return say(v, "There is no table to save", true);
         const u64 total = v.src->total();  // (the file's; what is left out is said)
-        job(v, "saving", [held = v.src, cols = v.cols, hidden = v.hidden, all = v.all, order = v.all ? std::vector<u32>() : v.order, n = v.shown(), total, path](std::stop_token stop, TableDone& d) {
+        job(v, "saving", [held = v.src, cols = v.cols, hidden = v.hidden, all = v.all, order = v.all ? std::vector<u32>() : v.order, n = v.shown(), total, to](std::stop_token stop, TableDone& d) {
             constexpr size_t kSaveMost = size_t{2} << 30;
             const std::shared_ptr<TableSource> src = every_cell(held, stop);
-            const bool tabs = path.ends_with(".tsv");
+            const bool tabs = to->path.ends_with(".tsv");
             std::string out;
             const auto line = [&](const auto& cell_of) {
                 bool first = true;
@@ -1779,7 +1781,7 @@ struct TableTabs::Impl {
                 }
                 out += '\n';
             };
-            d.kind = TableDone::kSaved, d.table = path;
+            d.kind = TableDone::kSaved;
             line([&](u32 c) { return cols[c].name; });
             std::vector<std::string> cells;
             for (u64 r = 0; r < n; ++r) {
@@ -1792,8 +1794,9 @@ struct TableTabs::Impl {
             d.kind = TableDone::kSaved;
             if (!d.why.empty()) return void(d.why = "Not saved: " + d.why);
             std::string why;
-            if (!fs_write(path, out, &why)) return void(d.why = "Not saved: " + (why.empty() ? "it could not be written" : why));
-            d.text = "Saved " + std::string(path_base(path)) + ": " + commas(n) + (n == 1 && n == total ? " row" : n == total ? " rows" : " of " + commas(total) + " rows");
+            if (!to->put(std::move(out), &why)) return void(d.why = "Not saved: " + why);
+            d.saved = to;
+            d.text = "Saved " + std::string(path_base(to->path)) + ": " + commas(n) + (n == 1 && n == total ? " row" : n == total ? " rows" : " of " + commas(total) + " rows");
         });
     }
 
@@ -2155,7 +2158,7 @@ std::shared_ptr<TableView> TableTabs::open_feed(TableFeed feed, u64 doc) {
     v->gpu = &impl_->gpu;
     v->reading = false;
     v->given = v->base = feed.rows;
-    impl_->show(*v, feed.rows, 0);
+    impl_->show(*v, feed.rows, feed.rows->rows() ? std::min(feed.at, feed.rows->rows() - 1) : 0);
     impl_->fed(*v, std::move(feed));
     return v;
 }
@@ -2386,7 +2389,7 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 m.copy(v, std::move(d.text), d.table);
             } else if (d.kind == TableDone::kSaved) {
                 m.say(v, d.why.empty() ? d.text : d.why, !d.why.empty());
-                m.host.saved(d.why.empty() ? d.text : d.why, d.why.empty() ? d.table : std::string());
+                m.host.saved(d.why.empty() ? d.text : d.why, std::move(d.saved));
             } else if (d.kind == TableDone::kTrouble) {  // (the rows as they were)
                 if (d.reset) v.all = v.in_order = true, v.order.clear(), v.sort.clear(), v.filters.clear(), v.stats.reset(), ++v.rows_gen;
                 m.say(v, d.why, true);
@@ -2558,7 +2561,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     const CellTone tone = v.src->tone(sr, c);
                     const bool null = null_cell(s);
                     const bool number = v.cols[c].type != ColType::kText && !null;
-                    const std::string shown = fit(trimmed(s), wd);
+                    const std::string shown = fit(v.src->keeps_indent(c) ? std::string_view(s) : trimmed(s), wd);
                     const u32 sw = width_of(shown);
                     u32 ink = null || tone == CellTone::kQuiet ? kInkMuted : tone == CellTone::kBad ? kInkDiagnostic : tone == CellTone::kWarning ? kInkAccent : number ? kInkNumber : 0;
                     if (!v.inks.empty())

@@ -16,6 +16,7 @@
 
 #include "amount.hpp"
 #include "binbreak.hpp"
+#include "bindiff.hpp"
 #include "bininspect.hpp"
 #include "debuginfo.hpp"
 #include "elf.hpp"
@@ -195,7 +196,7 @@ public:
         const SizeTree& t = *w.tree;
         if (map_ != 2) p.tree = w.tree, p.node = w.zoom;
         p.tree_whole = map_ == 1;
-        if (w.memory) p.tree_from = other_.path.empty() ? 55 : 66;  // (the numbers, and enough of the names after them)
+        if (w.memory) p.tree_from = other_.path.empty() ? 55 : 68;  // (the numbers, and enough of the names after them)
         const std::string against = by_ == 0 ? s_.compared : other_.path.empty() ? std::string() : other_.name;
         const bool cmp = !against.empty();
         std::string head;
@@ -209,7 +210,7 @@ public:
         else if (head.empty()) head = all(t) + "memory";
         p.line_of(head, kBinName);
         p.line_of((w.memory ? "by " + std::string(kBy[by_]) : "from " + (s_.from.empty() ? v_.name : s_.from) + " (" + t.from + ")") + (cmp ? ", compared with " + against : "") + (filter_.empty() ? "" : " \xC2\xB7 \"" + filter_ + "\"") + (by_name_ ? " \xC2\xB7 by name" : ""), kBinMuted);
-        if (w.memory) p.line_of(bin_right("File", 10) + bin_right("", 7) + bin_right("Memory", 10) + (cmp ? bin_right("Change", 11) : ""), kBinName);
+        if (w.memory) p.line_of(bin_right("File", 10) + bin_right("", 7) + bin_right("Memory", 10) + (cmp ? bin_right("Change", 13) : ""), kBinName);
         // (Under a filter: the nodes whose name has it, and those above them, open.)
         const RowFilter filter = row_filter(filter_);
         std::vector<char> shown = matches(t, filter);
@@ -239,7 +240,7 @@ public:
                     p.add(bin_right(x.size ? share(x.size, t.nodes[0].size) : "", 7), kBinMuted);
                     p.add(bin_right(memory ? size_text(memory) : "", 10), kBinMuted);
                     const i64 by = grown ? grown : cmp ? growth(*w.memory, k) : 0;
-                    if (cmp) p.add(bin_right(by ? bin_change(by) : "", 11), kBinAccent);
+                    if (cmp) p.add(bin_right(by ? bin_change(by) : w.is_edited(k) ? "other bytes" : "", 13), kBinAccent);
                     p.add("  " + name, st);
                     if (cmp && by) p.add(news(x, w.memory->nodes[k]), kBinAccent);
                 } else {
@@ -333,6 +334,9 @@ private:
     struct Way {
         std::shared_ptr<const SizeTree> tree, memory;  // (memory: null for the regions', which is that)
         std::vector<u32> symbol;                       // (by node; those of another build have none)
+        std::set<u32> edited;                          // the symbols of the other build's size, with other bytes (bindiff.hpp)
+        // Whether a node is one of those.
+        bool is_edited(u32 node) const { return node < symbol.size() && edited.contains(symbol[node]); }
         std::string failed;
         bool asked = false;
         std::set<u32> open;
@@ -368,6 +372,10 @@ private:
     void sort(Way& w, bool own) const {
         auto sorted = std::make_shared<SizeTree>(*w.tree);  // (its own copy: a linker map's tree is the file's, the page has the last)
         size_sort(sorted.get(), by_name_, own ? !other_.path.empty() : !s_.compared.empty());
+        // (Those edited at one size come before those that are the same.)
+        if (own && !by_name_ && !w.edited.empty())
+            for (SizeNode& n : sorted->nodes)
+                std::ranges::stable_sort(n.kids, {}, [&](u32 k) { return growth(*sorted, k) ? 0 : w.is_edited(k) ? 1 : 2; });
         w.tree = std::move(sorted);
     }
 
@@ -419,6 +427,8 @@ private:
                     if (!other_spans) other_spans = spans_of(other.path, *other.file, bin_debug_info(other.path, other.file, &apart, &no, stop).get(), stop);
                     const BinTotals was = bin_totals(*other.file, *other_spans, static_cast<BinBy>(by));
                     size_compare(t.file.get(), *was.file), size_compare(t.memory.get(), *was.memory);
+                    for (const BinChange& c : bin_diff(*other.file, *file, stop).changes)
+                        if (c.of == BinChange::kSymbol && c.how == BinChange::kBytes) done->edited.insert(c.at);
                 }
                 done->tree = t.file, done->memory = t.memory, done->symbol = std::move(t.symbol);
             }

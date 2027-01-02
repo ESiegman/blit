@@ -132,7 +132,7 @@ bool message_hidden(const std::vector<MessageRule>& rules, std::string_view id, 
 }
 
 std::string message_rules_tcl(const std::vector<MessageRule>& rules) {
-    std::string s = "# The messages this project hides (blit's .blit/messages.txt), as Vivado's own rules.\n";
+    std::string s = "# Written by blit from .blit/messages.txt: the messages this project hides, as Vivado's own rules.\n";
     auto brace = [](const std::string& w) { return "{" + w + "}"; };
     for (const MessageRule& r : rules) s += "set_msg_config -id " + brace(r.id) + (r.words.empty() ? "" : " -string " + brace(r.words)) + " -suppress\n";
     return s;

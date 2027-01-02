@@ -103,7 +103,7 @@ std::vector<BinRef> refs_of(const std::string& bytes, const std::vector<Relocate
     for (const Relocated& s : relocations) {
         const BinSection& in = sections[s.section];
         BinBytes own{in.bytes, little};
-        u64 minus = 0;
+        u64 minus = 0, aside = 0;
         bool taken = false;
         for (u64 i = 0; i < s.count && from.ok; ++i) {
             const u64 where = from.at(s.at + 8 * i, 4), info = from.at(s.at + 8 * i + 4, 4);
@@ -114,7 +114,10 @@ std::vector<BinRef> refs_of(const std::string& bytes, const std::vector<Relocate
             const u8 kind = static_cast<u8>(little ? info >> 28 : info & 15);
             const auto k = std::ranges::find_if(kReferences, [&](const Reference& x) { return x.cputype == cputype && x.kind == kind; });
             const bool known = k != std::end(kReferences);
-            if (known && k->how == Reference::kAside) continue;
+            if (known && k->how == Reference::kAside) {
+                aside = (number ^ 0x800000) - 0x800000;
+                continue;
+            }
             BinRef r;
             r.section = s.section, r.at = in.addr + where, r.bytes = static_cast<u8>(1u << length);
             u64 value = 0;
@@ -134,7 +137,7 @@ std::vector<BinRef> refs_of(const std::string& bytes, const std::vector<Relocate
             }
             const bool near = known && k->how == Reference::kNear;
             if (kind && !near) {
-                r.how = BinRef::kCode, r.value = value;
+                r.how = BinRef::kCode, r.value = value + std::exchange(aside, 0);
                 out.push_back(r);
                 taken = false;
                 continue;
@@ -150,6 +153,61 @@ std::vector<BinRef> refs_of(const std::string& bytes, const std::vector<Relocate
         }
     }
     return out;
+}
+
+// What the loader writes (Apple's mach-o/fixup-chains.h): each page's words
+// to write are a chain, every one saying how far the next is, and each
+// either an address here or an import by its number.
+struct Chained {
+    u16 format;
+    u8 stride;
+    bool from_start;  // (its addresses are counted from the file's first)
+    bool arm64e;
+};
+constexpr Chained kChained[] = {{1, 8, false, true}, {2, 4, false, false}, {6, 4, true, false}, {7, 4, true, true}, {9, 8, true, true}, {12, 8, true, true}};
+
+void chained_slots(BinBytes b, u64 start, const std::vector<BinSegment>& segments, std::vector<BinSlot>* out) {
+    const u64 imports = b.at(8, 4), names = b.at(12, 4), count = b.at(16, 4), kind = b.at(20, 4), at = b.at(4, 4);
+    if (b.at(24, 4) || kind < 1 || kind > 3) return;  // (its names packed)
+    const u64 each = kind == 1 ? 4 : kind == 2 ? 8 : 16;
+    const auto import = [&](u64 number, u64 more) {
+        BinSlot s;
+        if (number >= count) return s;
+        const u64 x = b.at(imports + number * each, kind == 3 ? 8 : 4);
+        s.name = b.text(names + (kind == 3 ? x >> 32 : x >> 9));
+        s.to = more + (kind == 1 ? 0 : kind == 2 ? static_cast<u64>(static_cast<i64>(static_cast<i32>(b.at(imports + number * each + 4, 4)))) : b.at(imports + number * each + 8, 8));
+        return s;
+    };
+    const u64 of = b.at(at, 4);
+    for (u64 g = 0; g < of && b.ok; ++g) {
+        const u64 to = b.at(at + 4 + 4 * g, 4);
+        if (!to) continue;
+        const u64 p = at + to, page = b.at(p + 4, 2), format = b.at(p + 6, 2), from = start + b.at(p + 8, 8), pages = b.at(p + 20, 2);
+        const auto c = std::ranges::find(kChained, format, &Chained::format);
+        const auto in = std::ranges::find_if(segments, [&](const BinSegment& s) { return s.addr == from && !s.bytes.empty(); });
+        if (c == std::end(kChained) || in == segments.end()) continue;
+        BinBytes words{in->bytes, b.little};
+        for (u64 i = 0; i < pages && b.ok; ++i) {
+            u64 o = b.at(p + 22 + 2 * i, 2);
+            if (o == 0xffff) continue;
+            for (o += i * page; o < (i + 1) * page;) {
+                const u64 w = words.at(o, 8);
+                if (!words.ok) return;
+                const bool bind = c->arm64e ? w >> 62 & 1 : w >> 63;
+                BinSlot s;
+                if (bind && c->arm64e) s = import(w & (format == 12 ? 0xffffff : 0xffff), w >> 63 ? 0 : ((w >> 32 & 0x7ffff) ^ 0x40000) - 0x40000);
+                else if (bind) s = import(w & 0xffffff, w >> 24 & 0xff);
+                else if (!c->arm64e) s.to = (w & 0xfffffffff) + (c->from_start ? start : 0);
+                else if (w >> 63) s.to = (w & 0xffffffff) + start;
+                else s.to = (w & 0x7ffffffffff) + (c->from_start ? start : 0);
+                s.at = from + o;
+                out->push_back(s);
+                const u64 next = c->arm64e ? w >> 51 & 0x7ff : w >> 51 & 0xfff;
+                if (!next) break;
+                o += next * c->stride;
+            }
+        }
+    }
 }
 
 }  // namespace
@@ -179,6 +237,11 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
     SymbolTable table;
     std::vector<Relocated> relocations;  // (an object's, of its debug information)
     std::vector<Relocated> others;       // (and of its code and data)
+    struct Indirect {
+        u64 at, count, each, first;
+    };
+    std::vector<Indirect> indirect;  // (its stubs and pointers to others' symbols: each one's symbol is in a table)
+    u64 indirect_at = 0, indirect_count = 0, chains = 0, chains_size = 0;
     std::vector<std::string> libraries;  // (by their ordinal, from 1)
     const auto room = [&](const char* name, u64 from, u64 size) {
         if (from && size) f->extents.push_back({name, from, size, ~0u});
@@ -223,6 +286,7 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
                     if (o.loaded) o.flags = prot;
                     o.use = debug ? BinSection::kDebug : zero ? BinSection::kZeroed : code ? BinSection::kCode : prot.find('W') != std::string::npos ? BinSection::kData : BinSection::kReadOnly;
                     if (!zero && o.offset) o.bytes = b.cut(o.offset, o.size);  // (at 0: a .dSYM's, whose program has it)
+                    if (const u64 each_one = t == 8 ? b.at(q + 24, 4) : t == 6 || t == 7 ? word : 0; each_one) indirect.push_back({o.addr, o.size / each_one, each_one, b.at(q + 20, 4)});
                     if (type == 1) (debug && segment == "__DWARF" ? relocations : others).push_back({static_cast<u32>(f->sections.size()), static_cast<u32>(b.at(q + 8, 4)), static_cast<u32>(b.at(q + 12, 4))});
                     f->sections.push_back(std::move(o));
                 }
@@ -265,7 +329,10 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
                 f->notes.emplace_back("signed", size_text(b.at(at + 12, 4)) + " of signature");
                 room("signature", b.at(at + 8, 4), b.at(at + 12, 4));
                 break;
-            case 0xb: room("table of indirect symbols", b.at(at + 56, 4), b.at(at + 60, 4) * 4); break;  // LC_DYSYMTAB
+            case 0xb:  // LC_DYSYMTAB
+                indirect_at = b.at(at + 56, 4), indirect_count = b.at(at + 60, 4);
+                room("table of indirect symbols", indirect_at, indirect_count * 4);
+                break;
             case 0x22:  // LC_DYLD_INFO
                 for (const auto& [k, name] : {std::pair{8u, "rebasing"}, {16u, "binding"}, {24u, "weak binding"}, {32u, "lazy binding"}, {40u, "exports"}}) room(name, b.at(at + k, 4), b.at(at + k + 4, 4));
                 break;
@@ -273,7 +340,10 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
             case 0x26: room("where functions start", b.at(at + 8, 4), b.at(at + 12, 4)); break;
             case 0x29: room("data in code", b.at(at + 8, 4), b.at(at + 12, 4)); break;
             case 0x33: room("exports", b.at(at + 8, 4), b.at(at + 12, 4)); break;
-            case 0x34: room("fixups", b.at(at + 8, 4), b.at(at + 12, 4)); break;
+            case 0x34:
+                chains = b.at(at + 8, 4), chains_size = b.at(at + 12, 4);
+                room("fixups", chains, chains_size);
+                break;
             case 0x21: case 0x2c:  // LC_ENCRYPTION_INFO
                 if (b.at(at + 16, 4)) f->notes.emplace_back("encrypted", size_text(b.at(at + 12, 4)) + " of it");
                 break;
@@ -306,6 +376,22 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
     if (type == 1)
         f->refs = [bytes = in.bytes, others, table, wide, little, cputype, sections = f->sections] {
             return refs_of(*bytes, others, table, sections, wide, little, cputype);
+        };
+    else
+        f->slots = [bytes = in.bytes, held = f->segments, indirect, indirect_at, indirect_count, chains, chains_size, table, wide, little, text] {
+            std::vector<BinSlot> out;
+            BinBytes from{*bytes, little};
+            const BinBytes names{from.cut(table.strings, table.strings_size)};
+            if (chains) chained_slots({from.cut(chains, chains_size), little}, text, held, &out);
+            const size_t known = out.size();  // (those the loader's chains have said)
+            std::ranges::sort(out, {}, &BinSlot::at);
+            for (const Indirect& s : indirect)
+                for (u64 i = 0; i < s.count && s.first + i < indirect_count && out.size() - known < indirect_count && from.ok; ++i) {
+                    const u64 number = from.at(indirect_at + 4 * (s.first + i), 4), place = s.at + i * s.each;
+                    if (number >= table.count || std::ranges::binary_search(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(known), place, {}, &BinSlot::at)) continue;  // (one in this file is so marked)
+                    out.push_back({place, names.text(from.at(table.symbols + number * (wide ? 16 : 12), 4)), 0});
+                }
+            return out;
         };
 
     // The symbols. Among them, the linker's notes (stabs) of the objects it

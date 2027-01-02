@@ -59,6 +59,7 @@ target_sources(blit PRIVATE
   bincompare.cpp
   bincontents.cpp
   bindebug.cpp
+  bindiff.cpp
   binelf.cpp
   binfile.cpp
   bookmarks.cpp
@@ -66,6 +67,7 @@ target_sources(blit PRIVATE
   binimage.cpp
   bininspect.cpp
   binmacho.cpp
+  binmoved.cpp
   binnested.cpp
   binparts.cpp
   binsizes.cpp
@@ -211,6 +213,8 @@ target_sources(blit PRIVATE
   hwtests.cpp
   signalchain.cpp
   stressrun.cpp
+  disposable.cpp
+  comparerun.cpp
   propcase.cpp
   fixturegraph.cpp
   luaapi_hardware.cpp
@@ -237,6 +241,7 @@ target_sources(blit PRIVATE
   docstub.cpp
   dwarfwords.cpp
   editorconfig.cpp
+  elfdiff.cpp
   embcheck.cpp
   energy.cpp
   powerlife.cpp

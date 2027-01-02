@@ -36,7 +36,7 @@ import sys
 IFACE = """bufferaccess panelhost taskrunner status workspace buildaccess gitaccess forgeaccess forgeserver
 debugaccess boardaccess hdlaccess lspaccess pythonaccess notebookaccess matlabaccess scriptaccess
 docsaccess testaccess perfaccess termaccess frameaccess layoutaccess inputaccess sessionaccess
-viewaccess refactoraccess deviceaccess""".split()
+viewaccess refactoraccess deviceaccess writeaccess""".split()
 
 # App's own files in src/app: App itself (app.hpp, its methods in the files
 # that include it), AppCore and its Lent, the commands and the side panel's
@@ -112,7 +112,7 @@ DOMAINS = {
     "binary": """linecontend binfile binelf binmacho binarchive binimage binnested bininspect bintabs binhex binsymbols binsizes bincode
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
         objcode coroframe vtables excost cxxobject appcxxlayout
-        bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts fwtree
+        bindiff binmoved elfdiff hexdiff bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts fwtree
         checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
     "fpga": """hdllint axicompose appaxicompose vivadoproj hdlblocks hdlexpr hdlgen hdlgenamaranth hdlgenspinal hdlgenveryl hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
@@ -163,9 +163,9 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneldata kerneldatapy kerneldatar kernelsql shellkernel celltalk cellsplit celloutline nativekernel luakernel luacells kerneltable cellcost celldebug pyarrays appnotebook appcelldebug",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
-    "tests": "tests testresults testrows testtally cargotests gotests bazeltests jstests checkfail littests dejagnutests testmatch unittests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
-    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail revisions rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
-        appgit appgithunk appgitmore appgitabsorb appgitclone appgitremotes appgitmail apprevision apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets secretlook
+    "tests": "tests testresults testrows testtally cargotests gotests bazeltests jstests checkfail littests dejagnutests testmatch unittests testpick mutation hwtests goldenfiles stressrun comparerun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
+    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail revisions rangediff sourcestate disposable gitpanel patchfiles syntaxdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
+        appgit appgithunk appgitmore appgitabsorb appgitclone appgitremotes appgitmail apprevision apprangediff appcomparerun apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets secretlook
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
     "forge": "forgeread forgetab giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex

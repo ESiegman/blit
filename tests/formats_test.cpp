@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "elfdiff.hpp"
 #include "entities.hpp"
 #include "fnv.hpp"
 #include "inflate.hpp"
@@ -186,7 +185,6 @@ int main() {
     json_comments();
     npy();
     hashes();
-    check("a symbol's key", symbol_key("init", "") + ", " + symbol_key("init", "uart.c"), "init, init (uart.c)");
     if (!failed) std::printf("formats: all passed\n");
     return failed != 0;
 }

@@ -46,6 +46,13 @@ std::string joined(const std::vector<std::string>& v, const char* between) {
     return out;
 }
 
+// What an engine is told to look at: the project's folder, or the one file,
+// from that folder too (a rule's own paths are held against it).
+std::string looked_at(const RuleRun& in) {
+    if (in.only.empty()) return " .";
+    return " " + sh_word(in.only.starts_with(in.root + "/") ? "./" + in.only.substr(in.root.size() + 1) : in.only);
+}
+
 // ------------------------------------------------ the little YAML asked of a rule file
 
 // A plain value: its quotes and a comment after it taken off.
@@ -130,8 +137,9 @@ std::string semgrep_script(const RuleRun& in) {
     std::string c = sh_word(in.program) + " scan";
     if (in.program_name == "semgrep") c += " --metrics=off";
     c += " --disable-version-check --no-rewrite-rule-ids --json --jobs " + std::to_string(std::max(1, in.jobs)) + " --config " + sh_word(in.rules);
-    for (const std::string& s : in.skip) c += " --exclude " + sh_word("/" + s);
-    return "echo " + sh_word(in.program_name) + "\n" + c + " . > " + q + "/semgrep.json\n";
+    if (in.only.empty())
+        for (const std::string& s : in.skip) c += " --exclude " + sh_word("/" + s);
+    return "echo " + sh_word(in.program_name) + "\n" + c + looked_at(in) + " > " + q + "/semgrep.json\n";
 }
 
 void semgrep_read(const RuleRun& in, const RuleOutput& out, RuleReport* r);
@@ -144,8 +152,9 @@ std::string ast_grep_script(const RuleRun& in) {
     std::string out = "echo ast-grep\n: > " + q + "/ast-grep.json\n: > " + q + "/ast-grep.err\n";
     auto run = [&](const std::string& config) {
         out += sh_word(in.program) + " scan --config " + sh_word(config) + " --json=stream";
-        for (const std::string& s : in.skip) out += " --globs " + sh_word("!" + s + "/**");
-        out += " . >> " + q + "/ast-grep.json 2>> " + q + "/ast-grep.err\n";
+        if (in.only.empty())
+            for (const std::string& s : in.skip) out += " --globs " + sh_word("!" + s + "/**");
+        out += looked_at(in) + " >> " + q + "/ast-grep.json 2>> " + q + "/ast-grep.err\n";
     };
     if (!in.rules.empty()) run(in.rules + "/sgconfig.yml");
     if (!in.config.empty()) run(in.config);
