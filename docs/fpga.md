@@ -261,7 +261,8 @@ What made it worse
   several are, they are listed, and a build of one between narrows it.
 - A change counts as worse from 2% (and at least one) of a resource, 2% of a
   clock or the power, or 0.05 ns of slack, and always when timing was met
-  and no longer is.
+  and no longer is: [the rule](build-and-test.md#when-a-number-has-changed)
+  "What changed since the last commit" has too.
 - Builds of commits on other branches are left out, and so are builds of
   changes that were never committed as they were. The tab says how many.
 

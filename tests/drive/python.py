@@ -1294,8 +1294,16 @@ def test_python_import_graph(t):
     t.check("a diagram tab, painted", "tab Python imports" in j and "diagram painted" in j, True)
     t.check("the cycle's modules, said", "shop.db: imports 2, imported by 1 \u00b7 in a cycle" in j and "shop.domain: imports 1, imported by 2 \u00b7 in a cycle" in j, True)
     t.check("the cycle in its tables (t)", "shop.db, shop.domain" in j, True)
+    t.check("what to cut in it", "cut shop.db → shop.domain at shop/db.py:2" in j, True)
     t.check("the contract, broken", "Layered (layers): broken by 1" in j, True)
     t.check("in Problems", "contract \"Layered\" forbids" in j or "shop.db imports shop.domain" in j, True)
+    # The import the team accepted: shown so, and no error.
+    with open(t.path("g/.importlinter"), "a") as f:
+        f.write("ignore_imports =\n    shop.db -> shop.domain\n")
+    got = t.once("workdir:%s;frame;command:Show the Python import graph;settle;frame;diagramwait;diagramtab;key:t;settle;frame;docdump:40;problemsdump;statusdump" % t.path("g"), t.path("g/shop/api.py"))
+    j = re.sub(r"\s+", " ", " / ".join(got))
+    t.check("ignore_imports: accepted", "0 imports break contracts, 1 accepted" in j and "Layered (layers): kept, 1 accepted" in j and "accepted (ignore_imports): shop.db imports shop.domain" in j, True)
+    t.check("and not in Problems", "\"Layered\" forbids" in j, False)
 
 
 def test_regex_tester(t):

@@ -531,7 +531,7 @@ are show.
 | Git: Clone a repository… | `\f+` |  |  | Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it. |
 | Pin this file (or unpin it) | `\fP` | `Option+0` | `Alt+0` | Pins the file to the short list that has keys of its own, or takes it off. |
 | Edit the pinned files | `\fb` |  |  | Opens the list of pinned files as text, to reorder or remove them. |
-| Show the file's local history | `\fh` |  |  | Lists the earlier versions blit kept of the file, to compare or restore one. |
+| Show the file's local history | `\fh` |  |  | Lists the file's past by time (saved versions, undo states, discarded text), to compare or restore one. |
 | Show the undo tree | `\fu` |  |  | Shows every state the file has been in as a tree, to go back to any of them. |
 | Open the file as hex | `\fX` |  |  | Shows the file's bytes as hex. |
 | Open a file as audio… | `\fG` |  |  | Reads any file's bytes as sound samples and draws its wave and spectrogram. |
@@ -548,7 +548,7 @@ are show.
 | Accept every recovered change | `\f'a` |  |  | Keeps every recovered change left in the files' tabs. |
 | Discard every recovered change | `\f'd` |  |  | Leaves out every recovered change left, and goes back to the files' own text. |
 | Undo the last recovered change | `\f'u` |  |  | Takes back the last accept or discard. |
-| Bring back discarded text… | `\f'b` |  |  | Lists the recovered text discarded in the last 30 days, to look over again. |
+| Bring back discarded text… | `\f'b` |  |  | Lists the recovered text discarded in the last 30 days, each shown against its file, to look over again. |
 | Refresh the document a script provides | `\fZ` |  |  | Has the script that wrote the document in front write it again. |
 | Edit the folder as text | `\fe` |  |  | Opens a folder's listing as text, where editing a line renames, moves or deletes a file. |
 | Open init.lua | `\fc` |  |  | Opens your configuration file, and makes it from a template the first time. |
@@ -948,8 +948,8 @@ are show.
 | Write a steps file for this specification | `\c!m` |  |  | Begins a NAME.steps.toml, which says what in a recorded run is each step of the specification in front. |
 | Stop the specification's check | `\c!x` |  |  | Stops the checker that is running. |
 | Show the files that change together | `\cqc` |  |  | Lists the files that are often committed together, those with no dependency between them first. |
-| Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each folder has on each other one, as a table. |
-| Check the architecture against its sketch | `\cqa` |  |  | Checks that the project's dependencies follow the diagram in its architecture document. |
+| Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each layer (or folder) has on each other one, as a table. |
+| Check the architecture against its sketch | `\cqa` |  |  | Checks that the project's dependencies follow its layers.toml, or the diagram in its architecture document. |
 | Show the architecture's rules | `\cqr` |  |  | Lists what breaks the rules of layers.toml, what each layer uses, and the files in no layer. |
 | Save the architecture's baseline | `\cqb` |  |  | Saves the breaks of the rules there are now, so that only new ones are reported. |
 | Show what to cut to break the cycles | `\cqx` |  |  | Lists the fewest lines to change so that no layers or files depend on each other in a ring. |

@@ -553,6 +553,7 @@ bool DiagramViewFeature::tables_key(const SDL_KeyboardEvent& k) {
                 const u64 l = d->ed.buf.line_of(d->ed.cursor());
                 const std::string url = l < links.size() ? links[l] : std::string();
                 const size_t hash = url.rfind("#L");
+                if (url.starts_with("blit-arch:")) return perf_.arch_link(url), true;  // (the architecture's sketch: what is behind an arrow, what to cut)
                 if (url.empty() || url[0] != '/') return false;
                 const std::string file = percent_decoded(hash == std::string::npos ? url : url.substr(0, hash));  // (as md_line_link wrote it)
                 const u32 line = hash == std::string::npos ? 1 : static_cast<u32>(std::max(1, std::atoi(url.c_str() + hash + 2)));

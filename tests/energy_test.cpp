@@ -4,6 +4,7 @@
 #include <string>
 
 #include "energy.hpp"
+#include "runfeed.hpp"
 
 using namespace blit;
 
@@ -31,6 +32,23 @@ int main() {
         for (size_t at = 0; at < vcd.size(); at += piece) r.feed(std::string_view(vcd).substr(at, piece));
         check("in pieces of " + std::to_string(piece), energy_markdown(r.report(), ""), whole);
     }
+    // As numbers of a commit: joules a pass, with how far their mean may be off.
+    const auto kept = [](const EnergyReport& r) {
+        std::string s;
+        for (const FeedMetric& f : energy_metrics(r)) {
+            char v[96];
+            std::snprintf(v, sizeof v, " %.1f u%s +- %.1f; ", f.value * 1e6, f.unit.c_str(), f.error < 0 ? -1.0 : f.error * 1e6);
+            s += f.name + v;
+        }
+        return s;
+    };
+    check("kept: two passes alike", kept(energy_regions(vcd, 3300, {"radio"})), "energy a pass: radio 150.0 uJ +- 0.0; ");
+    // 3 V: 1 mA for 10 ms (30 uJ), then 3 mA for 10 ms (90): 60, and 30 either way; the third, still high, left out.
+    const std::string start = "$comment blit ppk2 mode=ampere mv=3000 $end\n$timescale 1us $end\n$var real 64 a current_uA $end\n$var wire 1 d D0 $end\n$enddefinitions $end\n";
+    const std::string three = start + "#0\n1d\n#10000\nr1000 a\n0d\n#20000\nr0 a\n1d\n#30000\nr3000 a\n0d\n#40000\nr0 a\n1d\n#50000\nr9000 a\n";
+    check("kept: how the passes differ, not the one under way", kept(energy_regions(three, 3300, {"radio"})), "energy a pass: radio 60.0 uJ +- 30.0; ");
+    check("kept: no region, the board's mean power", kept(energy_regions(start + "#0\n0d\n#10000\nr1000 a\n#20000\nr1000 a\n", 3300, {})), "power: the board 3000.0 uW +- -1.0; ");
+    check("kept: nothing of what is no recording", kept(energy_regions("$enddefinitions $end\n", 3300, {})), "");
     EnergyReader other(3300, {});
     check("no more wanted of what is not a recording", other.feed("$var wire 1 ! clk $end\n$enddefinitions $end\n#0\n") ? "more" : other.report().why, "not a PPK2 recording (no current_uA in it)");
     // As CSV: a line each time, an input that changes between two samples a

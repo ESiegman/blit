@@ -180,9 +180,7 @@ bool CmdBenchFeature::ended(const std::string& dir, const std::string& name, con
         if (!read) return [this] { status_.notify("The benchmark's results could not be read", 1); };
         if (!VariantFeature::bench_store(g.root, "Benchmark commands", text, ".json", g.at, {}, &kept_as, &err)) return [this, err] { status_.notify(err, 1); };
         // (Its numbers kept at the commit too, for "What changed since the last commit".)
-        std::vector<FeedMetric> numbers;
-        for (const CmdTimes& c : b.commands) numbers.push_back({"bench: " + c.command, cmdbench_stats(c.times).median, "s"});
-        feed_keep_metrics(g.root, numbers);
+        feed_keep_metrics(g.root, cmdbench_metrics(b));
         return [this, dir = g.root, s = newest_shown(g.root)] {
             show(dir, s.page);
             status_.notify(s.said, s.slower ? 1 : 0);

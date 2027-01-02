@@ -25,9 +25,79 @@ struct FlopBit {
     i64 clk = 0, d = 0, q = 0, arst = 0;  // (arst 0: none)
 };
 
+// "sync.meta[0].valid" is of sync.meta, as a netlist has it.
+std::string whole_signal(const std::string& name) {
+    const size_t dot = name.find('.');
+    return name.substr(0, dot == std::string::npos ? dot : name.find_first_of(".[(", dot + 1));
+}
+std::string whole_clock(const std::string& name) { return name.ends_with("]") || name.ends_with(")") ? name.substr(0, name.find_last_of("[(")) : name; }
+
+// What the sources say, found by a netlist's names.
+class SourceNames {
+public:
+    SourceNames(const HdlIndex* ix, std::string top, const CdcSources* sources) : ix_(ix), top_(std::move(top)) {
+        if (!sources) return;
+        for (const CdcFound& f : sources->found) by_from_[{f.reset, whole_signal(f.from)}].push_back(&f);
+    }
+    // A name in the flattened design as a waiver has it: u_rx.meta is sync.meta.
+    std::string of_module(const std::string& name) const {
+        std::string signal;
+        const HdlModule* m = ix_ ? hdl_path_signal(*ix_, top_ + "." + name, &signal) : nullptr;
+        return m ? m->name + "." + signal : name;
+    }
+    std::vector<std::string> of_module(std::vector<std::string> names) const {
+        for (std::string& n : names) n = of_module(n);
+        return names;
+    }
+    // A crossing (or a reset in a clock) as they have it: one, or one for each field of a struct.
+    std::vector<const CdcFound*> found(bool reset, const std::vector<std::string>& from, const std::vector<std::string>& to) const {
+        std::vector<const CdcFound*> out;
+        for (const std::string& a : from)
+            if (const auto it = by_from_.find({reset, whole_signal(a)}); it != by_from_.end())
+                for (const CdcFound* f : it->second)
+                    if (std::ranges::find(out, f) == out.end() && std::ranges::any_of(to, [&](const std::string& b) { return reset ? whole_clock(b) == whole_clock(f->to) : whole_signal(b) == whole_signal(f->to); })) out.push_back(f);
+        return out;
+    }
+
+private:
+    const HdlIndex* ix_;
+    std::string top_;
+    std::map<std::pair<bool, std::string>, std::vector<const CdcFound*>> by_from_;
+};
+
+// What is to be accepted: each problem the sources have of it, else it by any of its names.
+std::vector<CdcNames> problems_of(const std::vector<const CdcFound*>& found, const std::vector<std::string>& from, const std::vector<std::string>& to) {
+    std::vector<CdcNames> out;
+    for (const CdcFound* f : found)
+        if (f->flagged) out.push_back({{f->from, f->to}});
+    if (!out.empty()) return out;
+    CdcNames any;
+    for (const std::string& a : from)
+        for (const std::string& b : to) any.emplace_back(a, b);
+    return {std::move(any)};
+}
+
 }  // namespace
 
-CdcReport cdc_report(const Netlist& nl) {
+AcceptedFinding cdc_finding(bool reset, const std::string& from, const std::string& to) { return {reset ? Accepted::kReset : Accepted::kCrossing, from, to, {}, 0}; }
+
+const Accepted* cdc_accepted_by(const AcceptedStore& store, bool reset, const CdcNames& names) {
+    for (const auto& [from, to] : names)
+        if (const Accepted* a = store.find(cdc_finding(reset, from, to))) return a;
+    return nullptr;
+}
+
+std::vector<const Accepted*> cdc_accepted_by(const AcceptedStore& store, bool reset, const std::vector<CdcNames>& problems) {
+    std::vector<const Accepted*> out;
+    for (const CdcNames& p : problems) {
+        const Accepted* a = cdc_accepted_by(store, reset, p);
+        if (!a) return {};
+        if (std::ranges::find(out, a) == out.end()) out.push_back(a);
+    }
+    return out;
+}
+
+CdcReport cdc_report(const Netlist& nl, const HdlIndex* ix, const CdcSources* from_sources) {
     CdcReport r;
     const NlModule* top = nullptr;
     for (const NlModule& m : nl.modules)
@@ -43,6 +113,19 @@ CdcReport cdc_report(const Netlist& nl) {
     auto net_name = [&](i64 bit) {
         const NlNet* n = bit >= 2 ? nets.of(bit) : nullptr;
         return n ? n->name : bit == kBit0 ? std::string("0") : bit == kBit1 ? std::string("1") : "bit " + std::to_string(bit);
+    };
+    const SourceNames said(ix, m.name, from_sources);
+    std::unordered_map<i64, std::vector<const NlNet*>> nets_of;  // (every name of a bit, yosys's own aside)
+    for (const NlNet& n : m.nets)
+        if (!n.hidden)
+            for (const i64 b : n.bits)
+                if (auto& all = nets_of[b]; b >= 2 && (all.empty() || all.back() != &n)) all.push_back(&n);
+    auto names_of = [&](i64 bit) {
+        std::vector<std::string> out;
+        if (const auto it = nets_of.find(bit); it != nets_of.end())
+            for (const NlNet* n : it->second) out.push_back(n->name);
+        if (out.empty()) out.push_back(net_name(bit));
+        return out;
     };
     // Flip-flops, a bit each; what drives each bit; what reads each bit.
     std::vector<FlopBit> flops;
@@ -90,6 +173,22 @@ CdcReport cdc_report(const Netlist& nl) {
     }
     auto domain = [&](const FlopBit& f) -> const std::string& { return clocks.at(f.clk); };
     auto reg = [&](const FlopBit& f) { return net_name(f.q); };
+    // A clock's or a reset's names, those before an inverter too: the sources name it there.
+    auto names_behind = [&](i64 bit) {
+        std::vector<std::string> out = names_of(bit);
+        for (int n = 0; n < 64; ++n) {
+            const auto c = comb_driver.find(bit);
+            if (c == comb_driver.end()) break;
+            const NlCell& cell = m.cells[c->second];
+            const NlConn *a = pin(cell, "A"), *y = pin(cell, "Y");
+            if (!a || !y || (cell.type != "$not" && cell.type != "$logic_not" && cell.type != "$pos" && cell.type != "$buf")) break;
+            const size_t at = cell.type == "$logic_not" ? 0 : static_cast<size_t>(std::ranges::find(y->bits, bit) - y->bits.begin());
+            if (at >= a->bits.size() || (cell.type == "$logic_not" && a->bits.size() != 1)) break;
+            bit = a->bits[at];
+            for (std::string& name : names_of(bit)) out.push_back(std::move(name));
+        }
+        return out;
+    };
     // Domains.
     std::map<std::string, size_t> dom_at;
     for (const FlopBit& f : flops) {
@@ -193,7 +292,12 @@ CdcReport cdc_report(const Netlist& nl) {
         u32 stages = 1;
         size_t at = x.to_bits.front(), next = 0;
         while (stages < 6 && feeds_only_flop(flops[at], &next)) ++stages, at = next;
-        const bool gray = str_lower(c.from_reg).find("gray") != std::string::npos || str_lower(c.from_reg).find("gry") != std::string::npos || str_lower(c.to_reg).find("gray") != std::string::npos;
+        // What the sources say of it, by their rule; where they have no such crossing, its names by the same.
+        const std::vector<std::string> from_names = said.of_module(names_of(flops[from_bit].q)), to_names = said.of_module(names_of(to.q));
+        const std::vector<const CdcFound*> same = said.found(false, from_names, to_names);
+        auto own = [](const std::string& name) { return name.substr(name.rfind('.') + 1); };
+        CdcGray gray = same.empty() ? cdc_gray(own(c.from_reg), own(c.to_reg), [] { return false; }) : same[0]->gray;
+        if (std::ranges::any_of(same, [](const CdcFound* f) { return f->gray == CdcGray::kNo; })) gray = CdcGray::kNo;
         // An enable synchronized into this domain: a select on its way in from a synchronizer's output.
         std::string enable;
         for (const size_t b : x.to_bits)
@@ -202,9 +306,9 @@ CdcReport cdc_report(const Netlist& nl) {
         if (x.all_direct && stages >= 2 && c.bits == 1) {
             c.kind = CdcCrossing::kTwoFlop, c.stages = stages;
             c.what = std::to_string(stages) + "-flop synchronizer";
-        } else if (x.all_direct && stages >= 2 && gray) {
+        } else if (x.all_direct && stages >= 2 && gray != CdcGray::kNo) {
             c.kind = CdcCrossing::kGray, c.stages = stages;
-            c.what = "Gray-coded (by its name), through " + std::to_string(stages) + "-flop synchronizers";
+            c.what = std::string("Gray-coded (") + (gray == CdcGray::kMade ? "as it is made" : "by its name") + "), through " + std::to_string(stages) + "-flop synchronizers";
         } else if (!enable.empty()) {
             c.kind = CdcCrossing::kEnable;
             c.what = "taken in under an enable synchronized into this domain (" + enable + "): a handshake, or a mux that holds it";
@@ -215,6 +319,7 @@ CdcReport cdc_report(const Netlist& nl) {
         } else {
             c.what = "no synchronizer recognized" + std::string(c.logic ? ", and logic between the domains" : "");
         }
+        if (c.kind == CdcCrossing::kNone) c.problems = problems_of(same, from_names, to_names);
         r.crossings.push_back(std::move(c));
     }
     std::ranges::sort(r.crossings, [](const CdcCrossing& a, const CdcCrossing& b) {
@@ -266,7 +371,13 @@ CdcReport cdc_report(const Netlist& nl) {
         if (!bare.empty()) {
             x.flagged = true;
             std::string s;
-            for (const std::string& d : bare) s += (s.empty() ? "" : ", ") + d;
+            const std::vector<std::string> names = said.of_module(names_behind(net));
+            for (const std::string& d : bare) {
+                s += (s.empty() ? "" : ", ") + d;
+                const auto user = std::ranges::find_if(users, [&](size_t k) { return domain(flops[k]) == d; });
+                const std::vector<std::string> clock = names_behind(flops[*user].clk);
+                x.bare.push_back({d, problems_of(said.found(true, names, clock), names, clock)});
+            }
             x.what += "; released asynchronously in " + s + " (no reset synchronizer there): flip-flops can leave reset on different cycles";
         }
         r.resets.push_back(std::move(x));

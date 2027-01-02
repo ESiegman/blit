@@ -1,7 +1,8 @@
 """A stand-in for IRNAS's ppk2-api (power.py's): a PPK2 that is not there,
 with the same calls blit's helper makes. Its current is 1000 uA, and 5000
 uA for the first 10 ms of every 100 ms, while D0 is high; what it is asked
-is written to FAKE_PPK2_LOG. FAKE_PPK2_NONE: no PPK2 is plugged in.
+is written to FAKE_PPK2_LOG. FAKE_PPK2_HIGH: the current while D0 is high,
+in uA, if not 5000. FAKE_PPK2_NONE: no PPK2 is plugged in.
 FAKE_PPK2_FAILS: "start", "stop" or both: that call fails, as with the PPK2
 pulled out."""
 
@@ -65,9 +66,10 @@ class PPK2_API:
 
     def get_samples(self, buf):
         start, k = int.from_bytes(buf[:8], "little"), int.from_bytes(buf[8:16], "little")
+        high = float(os.environ.get("FAKE_PPK2_HIGH", "5000"))
         samples, bits = [], []
         for i in range(start, start + k):
             on = i % 10000 < 1000
-            samples.append(5000.0 if on else 1000.0)
+            samples.append(high if on else 1000.0)
             bits.append(1 if on else 0)
         return samples, bits

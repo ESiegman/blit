@@ -4,12 +4,17 @@
 
 #include <algorithm>
 #include <ctime>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "amount.hpp"
 #include "bufferaccess.hpp"
 #include "config.hpp"
 #include "discarded.hpp"
 #include "doc.hpp"
+#include "encoding.hpp"
 #include "frameaccess.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -28,9 +33,13 @@
 
 namespace blit {
 
+void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);  // (apphistory.cpp)
+
 namespace {
 
 constexpr const char* kKeys = "+ the text blit kept   - the file without it\ny: accept   n: discard   Y N: all of them   u: undo\n] [: next, previous   Enter: go there   c: the whole file, side by side";
+
+constexpr u64 kShownMost = 16u << 20;  // a discarded text, or its file, larger than this is not compared as it is passed over
 
 constexpr const char* kSaid = "Text blit kept";
 
@@ -422,6 +431,37 @@ bool RecoveryFeature::key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
+// A discarded text shown before it is brought back, in a tab of its own: its
+// diff against the file's text now, as the local history shows a version's.
+// A file that cannot be compared with here: the text itself.
+void RecoveryFeature::try_discarded(const DiscardedText& t, u64* tab) {
+    Doc* const open = tab_of(t.path, false);
+    std::string was, why, now, text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    i64 first = 0;
+    bool there = open != nullptr;
+    if (open) {
+        now = text_of(*open);
+    } else if (!is_remote(t.path)) {
+        std::string bytes;
+        const int kind = fs_kind(t.path, &why);
+        if (kind == 0) there = why.empty();  // (gone: all of the text is what it has not)
+        else if (kind == 1 && fs_read(t.path, &bytes, kShownMost + 1) && bytes.size() <= kShownMost) now = encoding_text(bytes), there = now.find('\0') == std::string::npos;
+    }
+    if (t.size > kShownMost) text = "(" + size_text(t.size) + ": too large to show here)", off = {0}, style = {4};
+    else if (!discarded_read(folder, t.name, &was, &why)) text = "(it cannot be read: " + why + ")", off = {0}, style = {4};
+    else if (there) diff_text(was, now, &text, &off, &style, &first);
+    else text = "(no text of the file to compare with here: the discarded text itself)\n", off = {0, static_cast<u32>(text.size())}, style = {4, 0}, text += was;
+    Doc* d = panels_.view_open(tab, "Discarded text");
+    d->title = "Discarded: " + std::string(base_name(t.path));
+    d->style_bits[1] = kInkAdded << kCellInkShift;
+    d->style_bits[2] = kInkDiagnostic << kCellInkShift;
+    panels_.view_fill(*tab, std::move(text), std::move(off), std::move(style), std::max<i64>(0, first), 0);
+    frame_.theme_pick();
+    status_.redraw();
+}
+
 // The texts discarded lately, one chosen to be looked over again.
 void RecoveryFeature::bring_back() {
     const i64 now = std::time(nullptr);
@@ -430,7 +470,16 @@ void RecoveryFeature::bring_back() {
     const std::string* root = workspace_.open_folder();
     std::vector<std::string> names, notes;
     for (const DiscardedText& t : all) names.push_back(short_path(t.path, root)), notes.push_back(ago_text(now - t.when) + ", " + size_text(t.size));
-    status_.choose("Bring back discarded text", std::move(names), [this, all](int n) {
+    const auto tab = std::make_shared<u64>(0);
+    const auto shut = [this, tab, front = docs_.front_id()] {
+        if (const u64 id = std::exchange(*tab, 0)) docs_.close_tab(id);
+        layout_.tab_revealed(front);
+        status_.redraw();
+    };
+    status_.find_preview_item("Bring back discarded text", std::move(names), 0, [this, all, tab](int n) {
+        if (n >= 0 && static_cast<size_t>(n) < all.size()) try_discarded(all[static_cast<size_t>(n)], tab.get());
+    }, [this, all, shut](int n) {
+        shut();
         if (n < 0 || static_cast<size_t>(n) >= all.size()) return;
         const DiscardedText& t = all[static_cast<size_t>(n)];
         const std::string name = base_name(t.path);
@@ -453,8 +502,9 @@ void RecoveryFeature::bring_back() {
         hold(*d, was, std::move(text), "discarded before");
         items_.back().kept = t.name, items_.back().stored = true;
         review();
-    });
+    }, shut);
     status_.find_notes(std::move(notes));
+    try_discarded(all.front(), tab.get());
 }
 
 // For the tests: the tab's lines, " | " between them.
