@@ -87,6 +87,8 @@ def test_an_arm_probe(t):
         b = t.blit(P + "/cm.c", size="2200x900", env=env, cwd=P)
         b("workdir:%s;frame;command:Open the board's serial monitor;serialstate:open;command:Start or continue debugging;debugwait:stopped" % P)
         t.check("a debug session and a serial monitor on one probe", desk(b("desk")), ["debug: debugging fw | port: the serial monitor on ttyACM9"])
+        out = b("command:Choose the probe;probewait;findnotes;findfoot;key:Escape;frame")
+        t.check("the probe the debugger holds, said where one is chosen", (out[-2].startswith("in use: debugging fw · the serial"), "Lent to a flash or a debug session" in out[-1]) if len(out) > 1 else out, (True, True))
         t.check("(flashed for it with the port let go of, then served)", told(t), "probe-rs download: port opened | probe-rs download: done | probe-rs gdb: serving")
         t.write("log", "")
         b("command:Flash anyway;flashwait;buildwait;debugwait:stopped;serialstate:open")
@@ -228,6 +230,23 @@ def test_the_list(t):
         t.check("an instrument", row(got, "Instrument"), "Instrument · DS1000Z Series · DS1ZA0001 · free")
         t.check("a board whose probe is not plugged in", row(got, "motor"), "Board · jlink · 801005 · not plugged in · motor (nRF52840_xxAA)")
         t.check("a keyboard is none of them", [l for l in got if "Keyboard" in l], [])
+        # An instrument's row: its traces and its rails, the address there already.
+        at = "command:Go to line…;text:%d;key:Return;frame;key:Return;frame;" % (next(i for i, l in enumerate(got) if "Instrument" in l))
+        out = b(at + "text:Capture its traces;key:Return;frame;findprompt;finddump;key:Escape")
+        t.check("an oscilloscope's capture asked for, its address filled in", ("Oscilloscope" in out[-2], "USB0::0x1AB1::0x04CE::DS1ZA0001::INSTR" in out[-1]), (True, True))
+        out = b(at + "text:supply rails;key:Return;settle;messagewait:The project has no .blit/rails.csv;frame;toastclick;settle;frame")
+        t.check("its supply rails: the table made on it", "# 3V3,USB0::0x1AB1::0x04CE::DS1ZA0001::INSTR,1,3.3,0.5,\n" in open(t.path("proj/.blit/rails.csv")).read() or out, True)
+        t.write("proj/.blit/rails.csv", "rail,instrument,volts\nA,127.0.0.1:1,5\n")
+        rails = "command:Close the tab;command:Show the devices;frame;" + at + "text:supply rails;key:Return;settle;messagewait:No rail of .blit/rails.csv is on USB0;frame;toastclick;settle;frame;"
+        out = b(rails)
+        t.check("a table without it: a row added, in its columns", open(t.path("proj/.blit/rails.csv")).read(), "rail,instrument,volts\nA,127.0.0.1:1,5\n# NAME,USB0::0x1AB1::0x04CE::DS1ZA0001::INSTR,3.3\n")
+        # Open as text with changes not saved: the row goes there, the file left alone.
+        t.write("proj/.blit/rails.csv", "rail,instrument,volts\nA,127.0.0.1:1,5\n")
+        b("command:Close the tab;open:.blit/rails.csv;settle;frame;command:Show the CSV or TSV file as a table, or as text;settle;frame;key:cmd+a;text:rail,instrument,volts;key:Return;text:B,127.0.0.1:2,4;key:Return;frame")
+        out = b(rails.replace("command:Close the tab;", "") + "docdump:20")
+        t.check("open with changes of the user's: put after them, for them to save", ("B,127.0.0.1:2,4" in " ".join(out) and "# NAME,USB0::0x1AB1::0x04CE::DS1ZA0001::INSTR,3.3" in " ".join(out) or out, open(t.path("proj/.blit/rails.csv")).read()), (True, "rail,instrument,volts\nA,127.0.0.1:1,5\n"))
+        b("command:Undo;command:Undo")
+        b("command:Close the tab;command:Close the tab;command:Show the devices;frame;command:Go to line…;text:%d;key:Return;frame" % (next(i for i, l in enumerate(got) if "ST-LINK" in l)))
         # The serial monitor of its port, from the list; then let go of with x, and opened again.
         b("key:Return;frame;text:Serial monitor;key:Return;serialstate:open")
         got = page(t, b, "command:Show the devices")
@@ -252,6 +271,84 @@ def test_the_list(t):
     finally:
         if holder:
             holder.kill()
+        dev.stop()
+
+
+def test_why_not(t):
+    # Why a device may not be had, where it is chosen: a probe a debug session
+    # has, and one that is not this user's to open (its node's mode), each said
+    # in "Choose the probe" and on the Devices tab, whose row leads to the fix.
+    if os.geteuid() == 0:
+        return t.skip("root may open everything")
+    dev = Port(t, "0483", "374e", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734", "01")
+    dev.start()
+    t.init(INIT)
+    probes.dev(t, dev.usb, "1-7", "1366", "1015", "00", "SEGGER", "J-Link", "000801234567")
+    t.write(dev.usb + "/1-7/busnum", "1\n")
+    t.write(dev.usb + "/1-7/devnum", "9\n")
+    t.write("dev/bus/usb/001/009", "")
+    os.chmod(t.path("dev/bus/usb/001/009"), 0o400)
+    probes.dev(t, dev.usb, "1-8", "0403", "6014", "00", "Digilent", "Digilent USB Device", "210249")
+    os.makedirs(t.path("there"))
+    t.write("bin/openFPGALoader", "#!/bin/sh\nexit 0\n", 0o755)
+    t.write("proj/a.c", "int a;\n")
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "fw", "program": "build/fw.elf", "board": {%s, "serial": {"port": "%s"}}}]}\n' % (STLINK, dev.port))
+    P = t.path("proj")
+    env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "BLIT_USB_ROOT": dev.usb, "BLIT_USB_DEV": dev.dev, "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
+    try:
+        b = t.blit(P + "/a.c", size="2200x900", env=env, cwd=P)
+        pick = "command:Choose the probe;probewait;text:%s;findnotes;findfoot"
+        b("workdir:%s;frame;command:Open the board's serial monitor;serialstate:open" % P)
+        out = b(pick % "V3E")
+        t.check("held: by whom, beside the probe", out[-2].startswith("in use: the serial monitor on ttyACM9") or out, True)
+        t.check("and that it is lent", "Lent to a flash or a debug session" in out[-1] or out, True)
+        out = b("key:Escape;" + pick % "J-Link")
+        t.check("one that is not the user's to open", out[-2].split(" | ")[0], "not yours to open")
+        t.check("and where the fix is", '"Check the probe and serial port permissions" says how' in out[-1] or out, True)
+        out = b("key:Escape;" + pick % "Digilent")
+        # (The first row's: letters of a temporary folder's name can match too, further down.)
+        t.check("a free one: nothing", out[-2].split(" | ")[0], "")
+        got = page(t, b, "key:Escape;command:Show the devices")
+        t.check("on its row of the Devices tab", row(got, "J-Link"), "Probe · J-Link · 000801234567 · not yours to open")
+        # Enter on it: the fix first (the Permissions tab on Linux; a Mac needs none, and says so).
+        out = b("command:Go to line…;text:%d;key:Return;frame;key:Return;frame;finddump" % (next(i for i, l in enumerate(got) if "J-Link" in l)))
+        t.check("what it can do: how to open it, first", ">Not yours to open: how to change that…" in out[-1] or out, True)
+        out = b("key:Return;settle;frame;docdump:40;toastdump")
+        t.check("which leads there", ("Permissions" if sys.platform.startswith("linux") else "need no udev rules or groups here") in " ".join(out) or out, True)
+        # Another machine's: what to run there, as the command is about this one.
+        got = page(t, b, "command:Show the devices;key:a;frame;text:box;key:Return;frame")
+        at = got.index("box") if "box" in got else 0
+        t.check("another machine's, on its row", at > 0 and row(got[at:], "J-Link"), "Probe · J-Link · 000801234567 · not yours to open")
+        out = b("command:Go to line…;text:%d;key:Return;frame;key:Return;frame;key:Return;messagewait:Not yours to open on box;toastdump" % (at + next(i for i, l in enumerate(got[at:]) if "J-Link" in l)))
+        t.check("and what to do there", 'ATTRS{idVendor}=="1366"' in " ".join(out) or out, True)
+        # Theirs again: free, by itself.
+        os.chmod(t.path("dev/bus/usb/001/009"), 0o600)
+        t.check("opened up: free", row(page(t, b, "key:r"), "J-Link"), "Probe · J-Link · 000801234567 · free")
+        b.close()
+    finally:
+        dev.stop()
+
+
+def test_which_of_several(t):
+    # Flash with a board that names no probe, and two that fit: who has each is
+    # said in that list too.
+    dev = Port(t, "0483", "374e", "STMicroelectronics", "STLINK-V3", "004D00283133510F37363734", "01")
+    dev.start()
+    t.init(INIT)
+    probes.dev(t, dev.usb, "1-7", "0483", "374b", "00", "STMicroelectronics", "STM32 STLink", "0670FF")
+    t.write("proj/a.c", "int a;\n")
+    t.write("proj/fw.elf", "x")
+    t.write("bin/probe-rs", "#!/bin/sh\nexit 1\n", 0o755)
+    t.write("proj/.blit/run.json", '{"configurations": [{"name": "fw", "program": "fw.elf", "board": {"chip": "STM32F411CEUx", "flash": "probe-rs", "serial": {"port": "%s"}}}]}\n' % dev.port)
+    P = t.path("proj")
+    env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "BLIT_USB_ROOT": dev.usb, "BLIT_USB_DEV": dev.dev}
+    try:
+        b = t.blit(P + "/a.c", size="2200x900", env=env, cwd=P)
+        out = b("workdir:%s;frame;command:Open the board's serial monitor;serialstate:open;command:Flash the board;probewait;frame;findprompt;findnotes;key:Escape" % P)
+        t.check("asked which", out[-2], "Which probe is the board's?")
+        t.check("who has each", sorted(re.sub(r" · .*", "", n) for n in out[-1].split(" | ")), ["", "in use: the serial monitor on ttyACM9"])
+        b.close()
+    finally:
         dev.stop()
 
 

@@ -40,10 +40,12 @@ OscilloscopeFeature::~OscilloscopeFeature() = default;
 
 bool OscilloscopeFeature::busy() const { return job_ != nullptr; }
 
-void OscilloscopeFeature::capture() {
+void OscilloscopeFeature::capture(const std::string& address) {
     if (!status_.hardware_armed("capture an oscilloscope's traces")) return;
     if (job_) return status_.notify_act("The oscilloscope is being read" + (job_->ask.single ? std::string(" (its trigger is waited for)") : std::string()), 0, "Stop", [this] { stop(); });
-    status_.ask("Oscilloscope (its address, then what is wanted: single, channels 1,3, points=50000)", last_, [this](const std::string& typed) { start(typed); });
+    // (What was last asked of that one, if it was the last.)
+    const std::string from = address.empty() || last_ == address || last_.starts_with(address + " ") ? last_ : address;
+    status_.ask("Oscilloscope (its address, then what is wanted: single, channels 1,3, points=50000)", from, [this](const std::string& typed) { start(typed); });
 }
 
 void OscilloscopeFeature::stop() {

@@ -127,24 +127,10 @@ std::vector<ContainerRow> nix_read(std::string_view out) {
     return all;
 }
 
-// The folder's flake.nix, and its shell.nix (or default.nix), or the nearest
-// folder's above it that has one; and the shells the flake has for this
-// system (nothing built, nothing written).
-constexpr const char* kNixList =
-    "d=$1; [ -n \"$d\" ] || exit 0; "
-    "while :; do found=; [ -f \"$d/flake.nix\" ] && found=1; for f in shell.nix default.nix; do [ -f \"$d/$f\" ] && { found=1; echo \"file $d/$f\"; break; }; done; "
-    "[ -n \"$found\" ] && break; case \"$d\" in /|.|\"\") exit 0;; esac; d=$(dirname \"$d\"); done; "
-    "[ -f \"$d/flake.nix\" ] || exit 0; echo \"flake $d\"; "
-    "e=$(mktemp) || exit 0; "
-    "if s=$(\"$p\" eval --extra-experimental-features 'nix-command flakes' --no-write-lock-file --impure --json \"$d#devShells\" "
-    "--apply 's: builtins.attrNames (s.${builtins.currentSystem} or {})' 2>\"$e\"); then echo \"shells $s\"; "
-    "else w=$(grep 'error:' \"$e\" | tail -n 1); case \"$w\" in *'does not provide attribute'*) ;; *) echo \"why $w\";; esac; fi; rm -f \"$e\"";
-
 constexpr LocalEnvKind kKinds[] = {
     {.scheme = "distrobox",
      .title = "Distrobox",
      .tool = "Distrobox",
-     .list = "exec \"$p\" list --no-color",
      .read = distrobox_read,
      .enters_stopped = true,
      .shell = [](const std::string& n) { return Words{"enter", "--name", n}; },
@@ -154,7 +140,6 @@ constexpr LocalEnvKind kKinds[] = {
     {.scheme = "lima",
      .title = "Lima virtual machines",
      .tool = "Lima",
-     .list = "exec \"$p\" list --json",
      .read = lima_read,
      .shell = [](const std::string& n) { return Words{"shell", n}; },
      .start = [](const std::string& n) { return Words{"start", "--tty=false", n}; },
@@ -164,7 +149,6 @@ constexpr LocalEnvKind kKinds[] = {
     {.scheme = "orbstack",
      .title = "OrbStack machines",
      .tool = "OrbStack",
-     .list = "exec \"$p\" list --format json",
      .read = orbstack_read,
      .shell = [](const std::string& n) { return Words{"run", "-m", n}; },
      .start = [](const std::string& n) { return Words{"start", n}; },
@@ -174,7 +158,6 @@ constexpr LocalEnvKind kKinds[] = {
     {.scheme = "nix",
      .title = "Nix shells of the folder",
      .tool = "Nix",
-     .list = kNixList,
      .read = nix_read,
      .enters_stopped = true,
      .shell = [](const std::string& n) {
@@ -197,13 +180,12 @@ const LocalEnvKind* local_env_kind(std::string_view scheme) {
 
 std::vector<std::string> local_env_list(const LocalEnvKind& kind, const std::string& folder) {
     const HopKind* hop = hop_kind(std::string(kind.scheme) + ":x");
-    const std::string p = hop ? hop_program(*hop) : std::string("\"\"");
-    return {"/bin/sh", "-c", "p=" + p + "; command -v \"$p\" >/dev/null 2>&1 || { echo BLIT-MISSING; exit 0; }; " + kind.list, "sh", folder};
+    return hop ? hop_list(*hop, folder) : std::vector<std::string>{};
 }
 
 LocalEnvs local_envs_read(const LocalEnvKind& kind, int code, std::string_view out, std::string_view err) {
     LocalEnvs e;
-    if (out.starts_with("BLIT-MISSING")) return e.missing = true, e;
+    if (out.starts_with(kHopNone)) return e.missing = true, e;
     if (code != 0) {
         each_line(err.empty() ? out : err, [&](std::string_view l) {
             if (e.why.empty()) e.why = trimmed(l);

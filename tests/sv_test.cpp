@@ -282,6 +282,7 @@ static void regress() {
     v = regress_judge("UVVM: ***  ERROR #1  ***\nUVVM:            10 ns   RX\nUVVM:                    check_value(bool, true) => Failed. 'x'\n", 0);
     check("uvvm's", v.passed ? "passed" : v.error, "ERROR: check_value(bool, true) => Failed. 'x'");
     check("a cause with times and paths", regress_cause("** Error: /home/x/tb.sv(12): @ 50 ns: value 8'hff at 120ns"), "** Error: <path>(<n>): @ <t>: value <h> at <t>");
+    check("words in quotes are no literals", regress_cause("got 'bad', not 'dead' or 'h1f at 4'b10x0"), "got 'bad', not 'dead' or <h> at <h>");
 
     std::vector<RegressJob> js2(4);
     js2[0].state = js2[1].state = js2[3].state = JobState::kFailed;

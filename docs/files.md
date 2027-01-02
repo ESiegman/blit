@@ -1953,8 +1953,10 @@ the same, and ask that environment's own tool; Enter is a shell in it, as
 
 ### The machine
 
-"Show the machine" opens a tab of this machine, or of a host blit is
-connected to (asked which, when there is one): its CPU in all and each
+"Show the machine" opens a tab of this machine, or of the one a tab or the
+folder is on, whatever kind it is (a host, a container, a pod, a job's node, a
+WSL distribution): asked which when there is one, that of the tab in front
+first. The tab is named after it, and shows its CPU in all and each
 core's, the load, memory used and cached, swap, the free space where the
 project is, the last ten minutes of CPU and memory as a strip, and the
 twelve processes using most CPU and most memory (pid, user, CPU, memory,

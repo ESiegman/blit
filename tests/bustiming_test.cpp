@@ -282,6 +282,94 @@ static void test_ask() {
     has("too little said", solved("STM32 bxCAN", TimedBus::kCan, "42M 500k pre=6").why, "say pre=, seg1= and seg2=");
 }
 
+// A divider said to be 0 is not one left out: 0 is kept where the peripheral
+// has it, refused with why where not, and never given a worked out value.
+static std::string outcome(const TimingUnit& u, std::string_view ask, std::string_view registers) {
+    const TimingAnswer a = timing_solve(u, asked(ask));
+    if (a.ways.empty()) return a.why;
+    std::string out = std::to_string(a.ways.size()) + (a.ways.size() == 1 ? " way" : " ways");
+    while (!registers.empty()) {
+        const size_t sp = std::min(registers.find(' '), registers.size());
+        out += " " + std::string(registers.substr(0, sp)) + "=" + reg(a.ways.front(), registers.substr(0, sp));
+        registers.remove_prefix(std::min(sp + 1, registers.size()));
+    }
+    return out;
+}
+
+static void test_zero_said() {
+    struct Row {
+        const char *ask, *want;
+    };
+    const auto rows = [](const TimingUnit& u, const char* registers, const std::vector<Row>& all) {
+        for (const Row& r : all) check(u.name + ", " + r.ask, outcome(u, r.ask, registers), r.want);
+    };
+    // I2C with one count, where 0 is a value of it: 16 clocks a period.
+    const TimingUnit& twi = unit("ATmega", TimedBus::kI2c);
+    rows(twi, "TWBR TWPS", {{"16M 400k", "6 ways TWBR=13 TWPS=0"},
+                            {"16M 400k n=0", "1 way TWBR=0 TWPS=0"},
+                            {"16M 400k pre=1 n=0", "1 way TWBR=0 TWPS=0"},
+                            {"16M 400k pre=4 n=0", "1 way TWBR=0 TWPS=1"},
+                            {"16M 400k pre=1 n=72", "1 way TWBR=72 TWPS=0"},
+                            {"16M 400k pre=0 n=72", "pre = 0 is none it can be (1 to 64, not all)"},
+                            {"16M 400k pre=0", "pre = 0 is none it can be (1 to 64, not all)"},
+                            {"16M 400k pre=1", "to check its dividers, say n= and pre="}});
+    const TimingAnswer zero = timing_solve(twi, asked("16M 400k pre=1 n=0"));
+    check("its rate", timing_hz(first(zero, "TWBR 0").rate), "1 MHz");
+    std::string page;
+    for (const TimingLine& l : timing_page(twi, asked("16M 400k pre=1 n=0"), zero, 0, 0)) page += l.text + "\n";
+    has("the page's register", page, "  TWBR  0\n");
+    has("and what is wrong with it", page, "! faster than fast mode's 400 kHz");
+    rows(unit("STM32 I2C with CCR", TimedBus::kI2c), "CCR", {{"8M 100k n=0", "n = 0 is none it can be (4 to 4095 with \"standard mode\")"}, {"8M 100k n=40", "1 way CCR=40"}});
+
+    // A UART's and SPI's count, which the clock is divided by.
+    rows(unit("ATmega", TimedBus::kUart), "UBRRn", {{"16M 115200", "2 ways UBRRn=16"},
+                                                    {"16M 115200 n=0", "n = 0 is none it can be (1 to 4096 with \"U2X = 0\")"},
+                                                    {"16M 115200 pre=1 n=0", "n = 0 is none it can be (1 to 4096 with \"U2X = 0\")"},
+                                                    {"16M 115200 pre=0 n=72", "pre = 0 is none it can be (only 1 with \"U2X = 0\")"},
+                                                    {"16M 115200 pre=1 n=72", "2 ways UBRRn=71"}});
+    rows(unit("RP2040", TimedBus::kSpi), "SSPCPSR SCR", {{"125M 1M", "8 ways SSPCPSR=2 SCR=62"},
+                                                         {"125M 1M n=0", "n = 0 is none it can be (1 to 256)"},
+                                                         {"125M 1M pre=2 n=0", "n = 0 is none it can be (1 to 256)"},
+                                                         {"125M 1M pre=0 n=72", "pre = 0 is none it can be (2 to 254, in steps of 2)"},
+                                                         {"125M 1M pre=2 n=72", "1 way SSPCPSR=2 SCR=71"}});
+    // I2C's two counts.
+    rows(unit("STM32 I2C with TIMINGR", TimedBus::kI2c), "PRESC SCLL SCLH", {{"48M 100k pre=12 low=0 high=16", "low = 0 is none it can be (1 to 256)"},
+                                                                             {"48M 100k pre=12 low=20 high=0", "high = 0 is none it can be (1 to 256)"},
+                                                                             {"48M 100k low=0", "low = 0 is none it can be (1 to 256)"},
+                                                                             {"48M 100k pre=0 low=20 high=16", "pre = 0 is none it can be (1 to 16)"},
+                                                                             {"48M 100k n=0", "to check its dividers, say pre=, low= and high="},
+                                                                             {"48M 100k pre=12 low=20 high=16", "1 way PRESC=11 SCLL=19 SCLH=15"}});
+    // CAN's segments.
+    rows(unit("STM32 bxCAN", TimedBus::kCan), "BRP TS1 TS2", {{"42M 500k pre=6 seg1=0 seg2=2", "seg1 = 0 is none it can be (1 to 16)"},
+                                                              {"42M 500k pre=6 seg1=11 seg2=0", "seg2 = 0 is none it can be (1 to 8)"},
+                                                              {"42M 500k seg2=0", "seg2 = 0 is none it can be (1 to 8)"},
+                                                              {"42M 500k pre=0 seg1=11 seg2=2", "pre = 0 is none it can be (1 to 1024)"},
+                                                              {"42M 500k n=0", "to check CAN's dividers, say pre=, seg1= and seg2="},
+                                                              {"42M 500k pre=6 seg1=11 seg2=2", "1 way BRP=5 TS1=10 TS2=1"}});
+    // A project's own with 0 in its ranges: kept where a period is left, refused where none is.
+    std::vector<std::string> errors;
+    const std::vector<TimingUnit> own = timing_units_read(R"({"units": [
+      {"name": "uart", "bus": "uart", "modes": [{"n": {"from": 0, "to": 9}, "set": {"N": "n"}}]},
+      {"name": "split", "bus": "i2c", "modes": [{"split": true, "low": {"from": 0, "to": 99}, "high": {"from": 0, "to": 99}, "set": {"L": "low", "H": "high"}}]},
+      {"name": "can", "bus": "can", "modes": [{"sjw": 1, "seg1": {"from": 0, "to": 9}, "seg2": {"from": 1, "to": 9}, "set": {"S1": "seg1", "S2": "seg2"}}]}]})", &errors);
+    check("read", std::to_string(own.size()) + " " + std::to_string(errors.size()), "3 0");
+    if (own.size() != 3) return;
+    rows(own[0], "N", {{"1M 200k n=0", "n = 0 makes a period of no clocks, which is no rate"}, {"1M 200k n=5", "1 way N=5"}, {"1M 200k", "1 way N=5"}});
+    rows(own[1], "L H", {{"1M 100k low=0 high=10", "1 way L=0 H=10"}, {"1M 100k low=10 high=0", "1 way L=10 H=0"}, {"1M 100k low=0 high=0", "low = 0 and high = 0 make a period of no clocks, which is no rate"}});
+    rows(own[2], "S1 S2", {{"1M 100k seg1=0 seg2=9", "1 way S1=0 S2=9"}});
+
+    // Edges said to take no time are not the specification's longest; none said are.
+    const TimingUnit& ccr = unit("STM32 I2C with CCR", TimedBus::kI2c);
+    rows(ccr, "CCR TRISE", {{"8M 100k n=40", "1 way CCR=40 TRISE=9"}, {"8M 100k n=40 rise=0", "1 way CCR=40 TRISE=1"}, {"8M 100k rise=0", "1 way CCR=40 TRISE=1"}});
+    const std::vector<Row> fall = {{"48M 100k pre=1 low=240 high=240", "1 way SDADEL=9"}, {"48M 100k pre=1 low=240 high=240 fall=0", "1 way SDADEL=0"}};
+    rows(unit("STM32 I2C with TIMINGR", TimedBus::kI2c), "SDADEL", fall);
+    // A bit is not sampled at its very start: said so, not put at the usual place.
+    TimingAsk a;
+    std::string why;
+    yes("no sample point of 0", !timing_ask_read("42M 500k sample=0", &a, &why));
+    check("why", why, "a sample point is over 0 and under 100 (percent)");
+}
+
 static void test_own_unit() {
     std::vector<std::string> errors;
     const std::vector<TimingUnit> u = timing_units_read(R"({"units": [
@@ -322,6 +410,7 @@ int main() {
     test_chips();
     test_can();
     test_ask();
+    test_zero_said();
     test_own_unit();
     test_all();
     if (!failed) std::printf("ok\n");

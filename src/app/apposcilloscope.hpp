@@ -22,7 +22,7 @@ public:
     OscilloscopeFeature(const OscilloscopeFeature&) = delete;
     OscilloscopeFeature& operator=(const OscilloscopeFeature&) = delete;
 
-    void capture();  // (what is asked for typed: scope_ask_read)
+    void capture(const std::string& address = {});  // (what is asked for typed: scope_ask_read; the address there already, from the Devices tab)
     void stop();
     bool busy() const;
 

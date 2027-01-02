@@ -526,7 +526,6 @@ public:
     void debug_hits_open();  // "Open the logpoint's hits as a table"
     void debug_gdb(const std::string& line, std::function<void(bool, std::string)> then);
     void debug_gdb_python(const std::string& code, std::function<void(bool, std::string)> then);
-    void debug_until_fails(u32 times);  // "Record the program until it fails (rr chaos mode)"
     void debug_nan_toggle();            // "Stop at the first NaN (on or off)"
     void debug_send_fpe();
     void debug_send_functions();

@@ -1,7 +1,7 @@
 // The Machine tab (docs/research/blit/native-general.md 8; milestone 24's
 // part: CPU, memory and processes, the GPU section being milestone 20's):
-// "Show the machine" opens a tab of this machine, or of a host blit is
-// connected to (asked which when there is one), looked at once a second
+// "Show the machine" opens a tab of this machine, or of the one a tab is on,
+// whatever kind it is (asked which when there is one), looked at once a second
 // while the tab is on show and the window is (the rule for live views:
 // nothing is asked while it is not): its CPU in all and each core, the
 // load, memory, swap, the free space where the project is, the last ten
@@ -49,12 +49,15 @@
 #include "frame.hpp"
 #include "gpukit.hpp"
 #include "gpusample.hpp"
+#include "hops.hpp"
 #include "holders.hpp"
 #include "livelook.hpp"
 #include "missing.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "sample.hpp"
+#include "termtabs.hpp"
+#include "treehost.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -163,27 +166,37 @@ struct MachineFeature::MachineUi {
     }
 };
 
-// "Show the machine": this one, or a host blit is connected to (asked, when there is one).
+// "Show the machine": that of the tab in front, whatever kind it is (ssh's, a
+// container, a job's node), this one, or that of another tab or the folder:
+// asked which when there is any but this one, the one in front first.
 void MachineFeature::choose() {
     std::vector<std::string> hosts;
-    auto add = [&](const std::string& path) {
-        std::string h, there;
-        if (is_remote(path) && split_remote(path, &h, &there) && !hop_host(h) && !std::ranges::contains(hosts, h)) hosts.push_back(h);
+    auto add = [&](const std::string& host) {
+        if (!std::ranges::contains(hosts, host)) hosts.push_back(host);
     };
-    if (const std::string* root = workspace_.open_folder()) add(*root);
-    layout_.each_tab([&](Doc& d, bool) { add(d.ed.path); });
-    if (hosts.empty()) return open({});
-    std::string front;
-    if (docs_.front_doc() && is_remote(docs_.front_doc()->ed.path)) {
-        std::string there;
-        split_remote(docs_.front_doc()->ed.path, &front, &there);
+    // (A tab with no file, such as a list: the folder's. A Machine tab: the one it shows.)
+    auto of = [&](const Doc& d) -> std::string {
+        if (d.machine) return d.machine->host;
+        const std::string* root = workspace_.open_folder();
+        std::string at = d.term ? TermTabs::folder(*d.term) : d.ed.path, host, there;
+        if (at.empty() && root) at = *root;
+        return !tree_address(at) && split_remote(at, &host, &there) ? host : std::string();
+    };
+    if (const Doc* d = docs_.front_doc()) add(of(*d));
+    add({});
+    std::string host, there;
+    if (const std::string* root = workspace_.open_folder(); root && !tree_address(*root) && split_remote(*root, &host, &there)) add(host);
+    layout_.each_tab([&](Doc& d, bool) { add(of(d)); });
+    if (hosts.size() == 1) return open(hosts[0]);
+    std::vector<std::string> items, notes;
+    for (const std::string& h : hosts) {
+        items.push_back(machine_name(h));
+        notes.push_back(h.empty() ? std::string() : std::string(hop_what(h)));
     }
-    std::vector<std::string> items = {machine_name({})};
-    for (const std::string& h : hosts) items.push_back(h);
-    status_.choose("Which machine", items, [this, hosts](int k) {
-        if (k == 0) open({});
-        else if (k > 0 && static_cast<size_t>(k) <= hosts.size()) open(hosts[static_cast<size_t>(k) - 1]);
-    }, front);
+    status_.choose("Which machine", std::move(items), [this, hosts](int k) {
+        if (k >= 0 && static_cast<size_t>(k) < hosts.size()) open(hosts[static_cast<size_t>(k)]);
+    });
+    status_.find_notes(std::move(notes));
 }
 
 void MachineFeature::open(const std::string& host) {

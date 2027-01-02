@@ -129,6 +129,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `dwarf.cpp, dwarf.hpp`: DWARF (versions 2 to 5) read from its sections' bytes
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
+- `failurecause.cpp, failurecause.hpp`: A failure's line made general, so that one cause is one group What many runs say when they fail differs in what says nothing of the cause
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
@@ -697,7 +698,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `itracewalk.hpp`: A program followed as an instruction trace's packets say (itrace.hpp's decoders share it)
 - `j1939.cpp, j1939.hpp`: J1939 over CAN (can.hpp)
 - `jj.cpp, jj.hpp`: Jujutsu, by running the `jj` program
-- `jobnodes.cpp, jobnodes.hpp`: The compute nodes of the user's running batch jobs, for "Open a job's node…" (appremotemore.cpp)
+- `jobnodes.cpp, jobnodes.hpp`: The compute nodes of the user's running batch jobs, for the list of machines (machines.hpp)
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `jupyterspecs.cpp, jupyterspecs.hpp`: The Jupyter kernels there are (their kernelspecs), and which runs a language
@@ -774,6 +775,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luamarks.hpp`: What a mark is, read from a table of a script's
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
+- `machines.cpp, machines.hpp`: Every machine blit can open, for its one list of them ("Open a machine…", appremotemore.cpp)
 - `markdown.cpp, markdown.hpp`: Markdown, drawn as cells
 - `matedit.cpp, matedit.hpp`: One variable of a MAT-file (matfile.hpp reads them all) taken apart so that text inside it can be replaced, and the file written with every other byte as it...
 - `matfile.cpp, matfile.hpp`: MATLAB's MAT-files (.mat) read for the table view (milestone 25)
@@ -1006,6 +1008,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rulecheck.cpp, rulecheck.hpp`: Code checked against sets of rules
 - `rulewaive.cpp, rulewaive.hpp`: A finding of the rule checks (rulecheck.hpp) accepted where it is
 - `runbook.cpp, runbook.hpp`: A runbook: a Markdown checklist worked through a step at a time.
+- `rvasm.cpp, rvasm.hpp`: An assembler for the teaching core (rvcore.hpp)
+- `rvcore.cpp, rvcore.hpp`: A small RISC-V processor to step through
+- `rvinsn.cpp, rvinsn.hpp`: RV32I's instructions, for the teaching core (rvcore.hpp)
+- `rvpage.cpp, rvpage.hpp`: The teaching core (rvcore.hpp) as a tab's text
+- `rvtiming.cpp, rvtiming.hpp`: What the teaching core's steps (rvcore.hpp) cost in a pipeline of five stages
 - `saif.cpp, saif.hpp`: SAIF (Switching Activity Interchange Format, IEEE 1801's annex)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scopetrace.cpp, scopetrace.hpp`: An oscilloscope's traces read over SCPI, by its make's description (instrument.hpp), and written as a wave's dump
@@ -1091,7 +1098,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `storedcheck.cpp`: The checksums a file has stored in it (checksum.hpp), worked out again
 - `streamloss.cpp, streamloss.hpp`: What a board's stream did not deliver (RTT, SWO)
 - `streamtab.cpp, streamtab.hpp`: What a monitor tab keeps and draws of a stream of bytes from a device
-- `stressrun.cpp, stressrun.hpp`: "Stress the test": one test run many times at once, to find a failure that comes once in a while (a race, a deadlock, a test that depends on its neighbours).
+- `stressrun.cpp, stressrun.hpp`: "Run the test many times"
 - `supplyrails.cpp, supplyrails.hpp`: Power supply rails from a table
 - `svchecks.cpp, svchecks.hpp`: What a simulation's results say of each assertion in it
 - `svconfig.cpp, svconfig.hpp`: A SystemVerilog project's simulation configurations (.blit/sim.json)
@@ -1551,6 +1558,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apprulecheck.cpp, apprulecheck.hpp`: The code checked against sets of rules (apprulecheck.cpp)
 - `apprunbook.cpp, apprunbook.hpp`: Runbooks (apprunbook.cpp, over runbook.hpp)
 - `appruns.cpp, appruns.hpp`: The Recent Runs feed (appruns.cpp)
+- `apprvplay.cpp, apprvplay.hpp`: "Step through RISC-V assembly on a model core" (apprvplay.cpp)
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
 - `appscratch.cpp, appscratch.hpp`: Scratch buffers kept between sessions (appscratch.cpp)
@@ -1613,7 +1621,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptestgolden.cpp, apptestgolden.hpp`: Tests' expected files that changed (golden files, snapshots: goldenfiles.hpp), for the Tests tab (apptest.cpp)
 - `apptesthw.cpp, apptesthw.hpp`: Hardware tests in the Tests tab (apptest.cpp)
 - `apptestprops.cpp, apptestprops.hpp`: For the Tests tab (apptest.cpp)
-- `appteststress.cpp, appteststress.hpp`: "Stress the test" for the Tests tab (apptest.cpp)
+- `appteststress.cpp, appteststress.hpp`: "Run the test many times" for the Tests tab (apptest.cpp)
 - `apptex.cpp`: LaTeX and Typst (tex.hpp)
 - `appthrowaway.cpp, appthrowaway.hpp`: "Open a throwaway container…" and "Close the throwaway container" (appthrowaway.cpp)
 - `apptimebus.cpp`: The time bus in the app (timebus.hpp)

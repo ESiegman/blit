@@ -9,6 +9,7 @@
 // Each peripheral is described in JSON (kBuiltIn, bustiming.cpp, and a
 // project's own .blit/bus-timing.json): what its dividers can be, never a
 // chip's name in code. Reads and runs nothing.
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -76,10 +77,11 @@ bool timing_of_chip(const TimingUnit& unit, std::string_view chip, const std::ve
 // edges in ns), and dividers set already, to be checked: "pre=4 seg1=13
 // seg2=2", "n=8.6875", "low=20 high=16".
 struct TimingAsk {
-    double clock = 0, rate = 0, data = 0;
+    double clock = 0, rate = 0, data = 0;  // (0: not said, and refused where it is; sample's too)
     double sample = 0;
-    double rise = 0, fall = 0;
-    double pre = 0, n = 0, low = 0, high = 0, seg1 = 0, seg2 = 0;  // (0: not said)
+    // (Those that can be said to be 0, which is not the same as not said.)
+    std::optional<double> rise, fall;
+    std::optional<double> pre, n, low, high, seg1, seg2;
     std::string mode;  // ("mode=": a mode whose name has this)
     bool checks() const { return pre || n || low || high || seg1 || seg2; }
 };
