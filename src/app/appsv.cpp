@@ -1698,9 +1698,13 @@ void SvFeature::regs_write(bool header) {
     base = base.substr(0, base.find_last_of('.'));
     const std::string name = m.name.empty() ? leaf(base) : reg_file_name(m.name);
     const std::string out = folder(d->sv->path) + "/" + (header ? name + "_regs.h" : name + "_ral_pkg.sv");
-    std::string err;
-    if (!fs_write(out, header ? reg_c_header(m) : reg_sv_package(m), &err)) return status_.notify("Could not write " + out + ": " + err, 1);
-    status_.notify("Wrote " + leaf(out));
+    std::string why;
+    switch (writes_.write_files(header ? "the registers' C header" : "the registers' UVM package", {FileWrite::generated(out, header ? reg_c_header(m) : reg_sv_package(m))}, &why)) {
+        case WriteAccess::kLeft: return;
+        case WriteAccess::kFailed: return status_.notify("Could not write " + out + ": " + why, 1);
+        case WriteAccess::kSame: status_.notify(leaf(out) + " is as the register map says already"); break;
+        case WriteAccess::kWrote: status_.notify("Wrote " + leaf(out)); break;
+    }
     docs_.open_file(out.c_str());
 }
 

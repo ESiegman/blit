@@ -349,6 +349,38 @@ void compare() {
     t.want("not one of these", {"prog.c: not a program"});
 }
 
+// A function edited that kept its size, in a program, an object and a
+// Mac's: in the Compare tab and the Size tab, and none that only moved.
+void edited() {
+    for (const std::string name : {"thumb-%.elf", "x86_64-%.o", "mac-arm64-%.macho", "mac-arm64-%.o"}) {
+        const auto build = [&](const char* of) { return "../bindiff/" + std::string(name).replace(name.find('%'), 1, of); };
+        Seen s(build("now"));
+        s.w.picked = dir + "/" + build("was");
+        s.v.show("Compare");
+        s.press('c');
+        s.want("edited at one size", {"Symbols", "other_number", "other_call", "other bytes", "fresh"});
+        check("not one that only moved", s.text().find("moved_") == std::string::npos, s.text());
+        const bool object = name.ends_with(".o");
+        check("an object's sections of the same size say so", !object || s.text().find(".text ") != std::string::npos || s.text().find("__text ") != std::string::npos, s.text());
+        s.press('t', {}, true);
+        check("as a table", s.w.tabled.find("symbol\tother_number\t") != std::string::npos && s.w.tabled.find("\t0\tother bytes\n") != std::string::npos && s.w.tabled.find("symbol\tfresh\t-\t") != std::string::npos, s.w.tabled);
+        s.press(kEnter, "other_number");
+        check("gone to", s.v.front() == "Symbols" && s.v.page().line == static_cast<i64>(s.line_of("other_number")), std::string(s.v.front()) + "\n" + s.text());
+        s.v.show("Size");
+        for (int i = 0; i < 5 && s.text().find("\nby symbol") == std::string::npos && s.text().find("\n by symbol") == std::string::npos && s.text().find("by symbol, ") == std::string::npos; ++i) s.press('b');
+        s.press('c');
+        s.want("the Size tab", {"by symbol, compared with ", "other bytes"});
+        const std::string& t = s.text();
+        const auto row = [&](const char* of) {
+            const size_t at = t.find(of);
+            return at == std::string::npos ? std::string() : t.substr(t.rfind('\n', at) + 1, t.find('\n', at) - t.rfind('\n', at) - 1);
+        };
+        check("edited, in the Size tab", row("  other_number").find("other bytes") != std::string::npos, t);
+        check("moved, in the Size tab", !row("  moved_call").empty() && row("  moved_call").find("other bytes") == std::string::npos, t);
+        check("those edited come first", s.line_of("  other_number") < s.line_of("  moved_call"), t);
+    }
+}
+
 void code() {
     // (The objdumps a machine has are not the test's: what is asked of them.)
     Seen s("prog-x64.elf");
@@ -704,6 +736,7 @@ int main(int argc, char** argv) {
     size();
     size_by();
     compare();
+    edited();
     code();
     debug_info();
     again();

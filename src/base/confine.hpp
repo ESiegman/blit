@@ -13,14 +13,28 @@
 
 namespace blit {
 
+// What a program confined is held to besides, or let do.
+struct ConfineAlso {
+    // Nothing outside this machine reached: no network (a Mac's leaves it
+    // this machine's own, 127.0.0.1; Linux's none), no socket of another
+    // program's (Docker's, ssh's agent) on a Mac, no board on USB. Against
+    // what a script does without a thought, not one that means to get out.
+    bool offline = false;
+    // On Linux, a file's mode and times set as ever, which else does nothing
+    // there: for a build, whose linker makes its program one to run. (The
+    // system cannot tell there whose file it is: a file outside keeps its
+    // text, not its mode.)
+    bool modes = false;
+};
+
 // `argv` started confined to `folders` (each there already): what to start
 // instead. `blit`: this program's path. `temporary`: on a Mac, how the names
 // begin of what it may write in the user's temporary folder too, for a
 // program that asks the system for that folder, whatever $TMPDIR says.
 std::vector<std::string> confined_argv(const std::string& blit, const std::vector<std::string>& folders, const std::vector<std::string>& argv,
-                                       const std::vector<std::string>& temporary = {});
+                                       const std::vector<std::string>& temporary = {}, ConfineAlso also = {});
 
-// blit --confined FOLDER... -- PROGRAM ARGS...: what that starts on Linux.
+// blit --confined [offline] [modes] FOLDER... -- PROGRAM ARGS...: what that starts on Linux.
 // Returns only if it could not, which it has said, with the exit status.
 int confined_main(int argc, char** argv);
 

@@ -202,6 +202,45 @@ def test_types(t):
     t.check("its problems too", 'Argument 1 to "f" has incompatible type' in got, True)
 
 
+def test_each_type_checker(t):
+    # A project set up for two: both run, one after the other, the second
+    # whatever the first found, and the problems of both are listed.
+    t.init(INIT)
+    venv(t, "p")
+    log = t.path("ran")
+    t.write("p/a.py", "import nosuch\n\n\nf(1)\n")
+    a = t.path("p/a.py")
+    MYPY = 'a.py:4:3: error: Argument 1 to "f" has incompatible type "int"; expected "str"  [arg-type]'
+    PYRIGHT = a + '\n  %s:1:8 - error: Import "nosuch" could not be resolved (reportMissingImports)\n1 error, 0 warnings, 0 informations' % a
+    TY = "a.py:1:8: error[unresolved-import] Cannot resolve imported module `nosuch`\nFound 1 diagnostic"
+    for name, said in (("ty", TY), ("mypy", MYPY), ("pyright", PYRIGHT)):
+        t.write("p/.venv/bin/" + name, TOOL % (log, said), 0o755)
+    script = "workdir:%s;frame;pywait;command:Check the project's types;settle;buildwait;settle;frame;problemsdump;toastdump" % t.path("p")
+
+    def ran():
+        with open(log) as f:
+            said = [l.split()[0] for l in f.read().splitlines() if l.strip()]
+        os.remove(log)
+        return said
+
+    def found(got):
+        return [w for w in ("has incompatible type", 'Import "nosuch" could not be resolved', "Cannot resolve imported module `nosuch`") if w in got]
+
+    t.write("p/mypy.ini", "[mypy]\nstrict = True\n")
+    t.write("p/pyproject.toml", '[project]\nname = "p"\n\n[tool.pyright]\nstrict = ["."]\n')
+    got = " / ".join(t.once(script, a))
+    t.check("mypy and pyright", (ran(), found(got)), (["mypy", "pyright"], ["has incompatible type", 'Import "nosuch" could not be resolved']))
+    t.write("p/pyproject.toml", '[project]\nname = "p"\n\n[tool.ty.src]\nroot = "."\n\n[tool.mypy]\nstrict = true\n')
+    got = " / ".join(t.once(script, a))
+    t.check("mypy, by its file and its table, and ty", (ran(), found(got)), (["ty", "mypy"], ["has incompatible type", "Cannot resolve imported module `nosuch`"]))
+    os.remove(t.path("p/.venv/bin/ty"))
+    bare = t.path("bare")
+    subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" ty', "sh", t.here, bare], check=True)
+    t.env["PATH"] = bare
+    got = " / ".join(t.once(script, a))
+    t.check("one of them not installed: said, and the other runs", (ran(), "The project is checked by ty, which is not installed" in got, found(got)), (["mypy"], True, ["has incompatible type"]))
+
+
 def test_ty_serves(t):
     # Two servers installed: the first of blit's list; in a project with a
     # [tool.ty], ty, told the project's Python its own way.

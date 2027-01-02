@@ -17,12 +17,13 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
 class InsnFeature {
 public:
-    InsnFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools);
+    InsnFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, WriteAccess& writes);
     ~InsnFeature();
     void show();     // the project's custom instructions: what each is, its uses, its cycles
     void latency();  // the cycles from each interrupt's request to its handler
@@ -68,6 +69,7 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     HdlAccess& hdl_tools_;
+    WriteAccess& writes_;
     std::unique_ptr<Book> book_;
     std::unique_ptr<Irqs> irqs_;
     std::string program_;  // (chosen: "" none)

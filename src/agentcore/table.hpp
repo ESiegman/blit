@@ -91,6 +91,7 @@ public:
     virtual std::string shown(u64 r, u32 c) const { return cell(r, c); }
     virtual CellTone tone(u64 /*r*/, u32 /*c*/) const { return CellTone::kPlain; }
     virtual bool keeps_width(u32 /*c*/) const { return false; }  // (a column not cut where there is too little room for all)
+    virtual bool keeps_indent(u32 /*c*/) const { return false; }  // (a text column shown with the spaces its cells start with)
     // What a column is sorted by: its cells' text, their numbers, or (text
     // on show) a time in nanoseconds, or another number: number_of's.
     enum class By : u8 { kText, kNumber, kTime };

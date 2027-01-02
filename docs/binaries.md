@@ -187,7 +187,9 @@ things take in memory:
 
 **c** chooses another build of it to set all of these against. Each line
 then has its change, the biggest first, and says what is new and what is
-gone.
+gone. By section, source file, symbol or template, a symbol edited that
+kept its size says `other bytes`, ahead of those that are the same (see
+[Compare](#compare)).
 
 A click on a box of the treemap opens it, and its line in the tree. For a
 board's firmware, and against an earlier build, see
@@ -218,6 +220,20 @@ the libraries needed that differ, the biggest change first, with the size
 before and now, then the ranges of memory whose bytes differ and those
 only one of the two has. Two files with the same bytes in memory are said
 to be the same, whatever they are written as.
+
+A function or variable that kept its size but was edited is listed too,
+with `other bytes` as its change. One that only moved is not, though the
+addresses in it differ: what each leads to is looked up in both files, and
+is the same when it is the same symbol, import, text or number. In object
+files and archives, whose addresses the linker is still to write, the
+references are compared instead, and the sections whose bytes differ are
+listed as well. This works for programs for x86, x86-64, Arm, AArch64,
+RISC-V, Xtensa and AVR; in a linked program for another processor, a
+function that moved is listed when an address in it changed. So is one
+whose source is as it was but that the compiler wrote with other
+instructions: GCC and Clang may reach all the variables of a file from
+one of them, so a variable put before them changes the functions that
+use them (`-fno-section-anchors`, `-mno-global-merge`).
 
 **Enter** on a range opens both sides' bytes there, one under the other,
 the ones that differ in colour; on a section or a symbol it goes to it.

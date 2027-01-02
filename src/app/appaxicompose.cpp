@@ -35,14 +35,6 @@ std::string from(const std::string& path, const std::string& dir) {
     return r.empty() ? path : r;
 }
 
-// The step that makes a file's text this one (none: it is so already).
-void write_step(const std::string& path, const std::string& text, FileTx* tx) {
-    std::string was;
-    if (fs_kind(path) != 1) return tx->steps.push_back({FileStep::kMake, path, {}, {}, text}), void();
-    if (fs_read(path, &was, 16u << 20) && was == text) return;
-    tx->steps.push_back({FileStep::kText, path, {}, was, text});
-}
-
 std::string count_of(size_t n, const char* one) { return std::to_string(n) + " " + one + (n == 1 ? "" : "s"); }
 
 }  // namespace
@@ -117,23 +109,16 @@ void AxiComposeFeature::write(const Doc& d) {
     std::vector<ComposeFile> all = c.files;
     all.push_back({c.name + ".f", compose_list(c, name, incdirs, listed ? list->defines : std::vector<std::string>(), needed)});
 
-    FileTx tx{"the system's HDL", 0, {}};
-    if (fs_kind(dir) == 0) tx.steps.push_back({FileStep::kMakeDir, dir, {}, {}, {}});
-    for (const ComposeFile& f : all) {
-        const std::string to = dir + "/" + f.name;
-        for (const Doc* o : docs_.open_docs())
-            if (o->ed.path == to && o->ed.modified()) return status_.notify("Not generated: " + f.name + " has changes not saved", 1);
-        std::string was;
-        if (fs_kind(to) == 1 && !(fs_read(to, &was, 16u << 20) && compose_wrote(was)) && was != f.text &&
-            !status_.confirm(f.name + " was not written from a system of blocks.", "Write over it", "Cancel", false))
-            return;
-        write_step(to, f.text, &tx);
-    }
+    std::vector<FileWrite> writes;
+    for (const ComposeFile& f : all) writes.push_back(FileWrite::generated(dir + "/" + f.name, f.text)), writes.back().folder = true;
     const std::string where = leaf(dir) + "/";
-    if (tx.empty()) return status_.notify(where + " is as the system says already");
-    std::vector<std::string> failed;
-    if (!session_.files_do(tx, &failed)) return status_.notify("Not generated: " + session_.files_said(failed), 2);
-    session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+    std::string not_written;
+    switch (writes_.write_files("the system's HDL", std::move(writes), &not_written)) {
+        case WriteAccess::kSame: return status_.notify(where + " is as the system says already");
+        case WriteAccess::kLeft: return;
+        case WriteAccess::kFailed: return status_.notify("Not generated: " + not_written, 1);
+        case WriteAccess::kWrote: break;
+    }
     panels_.panel_refresh();
     std::string said = "Wrote " + where + ": " + count_of(c.modules.size(), "module");
     if (c.slaves) said += ", " + count_of(c.masters, "master") + " and " + count_of(c.slaves, "slave");

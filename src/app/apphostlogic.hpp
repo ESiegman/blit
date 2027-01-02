@@ -19,6 +19,7 @@
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -29,7 +30,7 @@ struct HostLogics;
 
 class HostLogicFeature {
 public:
-    HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms, DebugAccess& debug);
+    HostLogicFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, TermAccess& terms, DebugAccess& debug, WriteAccess& writes);
     ~HostLogicFeature();
     HostLogicFeature(const HostLogicFeature&) = delete;
     HostLogicFeature& operator=(const HostLogicFeature&) = delete;
@@ -78,6 +79,7 @@ private:
     DeviceAccess& devices_;
     TermAccess& terms_;
     DebugAccess& debug_;
+    WriteAccess& writes_;
     std::shared_ptr<Ui> ui_;
     u64 tab_ = 0;
     u64 left_ = 0;  // the terminal of the run before, closed as the next one starts

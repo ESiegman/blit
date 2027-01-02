@@ -330,7 +330,7 @@ std::shared_ptr<LogTable> LogRows::table() {
     auto t = std::make_shared<LogTable>();
     t->parts_ = parts_;
     t->count_ = parts_.empty() ? 0 : parts_.back().first + parts_.back().rows->rows.size();
-    t->gone_ = gone_, t->json_ = json_, t->timed_ = timed_, t->day_ = day_;
+    t->gone_ = gone_, t->json_ = json_, t->timed_ = timed_, t->lines_ = lines_, t->day_ = day_;
     t->cols_ = {{"time", ColType::kText, 0}, {"since", ColType::kFloat, 0}, {"level", ColType::kText, 0}, {"message", ColType::kText, 0}};
     for (const Seen& s : seen_cols_) {
         t->cols_.push_back({s.name, s.kinds == 1 ? ColType::kInt : s.kinds && s.kinds < 4 ? ColType::kFloat : ColType::kText, 0});

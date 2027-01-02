@@ -585,6 +585,42 @@ commit. Each version is compared from where it left the branch both were
 made from (the server's default branch, or `main`), so the commits a rebase
 brought along are not listed. Merges are left out.
 
+## Building two versions in copies
+
+"Git: Build and test two versions in copies…" (`\ g 2 b`) answers whether
+a change broke something without a checkout, a stash or a wait. It asks for
+a base (a commit, a branch or a tag), for what to hold against it (the files
+as they are now, those git does not track too, or another commit), and for
+the two commands. They are proposed from the project's files (CMake as its
+newest build folder is configured, Cargo, Go, Meson, make, pytest), then
+from the last run. In them, `{build}` is the copy's own build folder,
+`{jobs}` how many jobs it may use (half of the machine's), and `{junit}` the
+file a JUnit report goes in. With a report, blit counts the tests and names
+those that fail; without one it goes by the exit status.
+
+Each version is copied into a folder of its own in blit's cache, then built
+and tested there, one after the other. The project is only read: its files,
+its index, its branches and its worktrees stay as they are, and it can be
+worked in meanwhile, as both copies are made first. Each is the commit
+it was as the run began, wherever its branch goes. What runs in a copy can
+write in that copy's folders and nowhere else, and reaches neither the
+network nor a board. So a build that downloads its dependencies has to
+have them already. A folder that is not trusted is asked about before
+anything is copied.
+
+The **Comparison** tab (`\ g 2 s` shows an earlier one) says how each
+version ended: it does not build, tests failed (and which fail only in the
+second), its tests could not be run at all, it took too long (an hour a
+command), or all went well. Enter opens a command's output, `x` stops it,
+`r` runs it again (the files as they are then, where it was made of them),
+and `d` takes its copies away. Nothing is taken away by itself: with eight
+kept, blit asks you to remove some before it makes more. `d` removes only
+what that run made. It leaves, and names, anything else in its folder.
+
+Files that Git LFS or a partial clone has not downloaded are not fetched for
+a copy. Projects on another machine, and Jujutsu repositories with no `.git`,
+cannot be compared this way.
+
 ## Where HEAD has been
 
 "Git: Where HEAD has been (reflog)…" (`\ g L`)
@@ -770,18 +806,37 @@ repository whose origin is elsewhere, that is said.
 ## CI runs
 
 **CI runs** go through `gh` too (Gitea's and Forgejo's Actions through
-[their own API](#gitea-and-forgejo)). "CI: Show the runs" lists the repository's
-latest, the newest first: ✓ passed, ✗ failed, ⊘ cancelled or skipped, ●
-running, ○ waiting, with the workflow and its number, the commit's title,
-the branch, what started it and when. The one chosen opens a tab of its
-jobs and their steps, each marked, the cursor on the first failed job.
-Enter on a job (or one of its steps) opens its log in a tab of its own,
-each step's name before its lines, and reads it as a build's output is
-read: the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
+[their own API](#gitea-and-forgejo)). "CI: Show the runs" lists the latest
+of the branch checked out, the newest first: ✓ passed, ✗ failed, ⊘ cancelled
+or skipped, ● running, ○ waiting, with the workflow and its number, the
+commit's title, the branch, what started it and when. Two keys change what
+is listed, and change it back when pressed again: **Option+A** (Alt+A on
+Linux) lists the runs of all branches, and **Option+F** (Alt+F) only those
+that failed or ran out of time. Both may be on at once, and what is typed
+stays.
+
+The run chosen opens a tab of its jobs and their steps, each marked, with
+how long it took (or has been running), the cursor on the first failed job.
+Where a job took longer than its steps together, the rest is a line of its
+own, *outside its steps*, so that the lines under a job add up to its time.
+
+Enter on a job (or one of its steps) opens its log as [a structured
+log](files.md#structured-logs) is shown: each line with its time (UTC), its
+level, its text and its *step*, the repository's files by their paths in it. All that such a log has works here: `f`
+filters (`step="Set up job"`, `step=Build and level>=warning`), `v` chooses
+the levels shown, `gb` groups by the column, `/` finds and `o` shows a line
+whole. The level is the runner's own mark (`##[error]`) or the line's words.
+Where the server does not say which step wrote a line, its time tells; a
+step's times are known to the second, so a line of its last second may be
+given to the next step.
+
+The log is also read as a build's output is:
+the runner's checkout (`/home/runner/work/REPO/REPO/`, macOS's
 `/Users/runner/work/…`, Windows's `D:\a\REPO\REPO\`) is taken as the
 repository here, so that a compiler's error on CI is a row of the Problems
 tab, under "CI:" and the job, that F8 goes to in the file here; the cursor
-starts on the first such line. With a run's tab in front, "Run the CI
+starts on the first such line, and Enter on one goes to its place in the
+file. With a run's tab in front, "Run the CI
 run's failed jobs again" and "CI: Cancel the run" do that, each asked first,
 and "CI: Open the run in the browser" (`\ g G u`), or Enter on its address,
 opens its page.
@@ -881,6 +936,8 @@ What differs from GitHub:
 - Runs need Gitea 1.25 or Forgejo 16. To run them again needs Gitea 1.26
   or Forgejo 17, to cancel one Forgejo 16 or the Gitea after 1.26. An
   older one has no such thing in its API, and blit says so.
+- Forgejo does not say when a job or a step ran, so its runs show no times
+  and the lines of its logs no steps.
 - Forgejo has no "failed jobs only": each failed job is run again by
   itself.
 - In a job's log the runner's checkout (`/workspace/OWNER/REPO/`, or

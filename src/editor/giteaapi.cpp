@@ -350,10 +350,12 @@ bool gitea_jobs_read(std::string_view json, std::vector<CiJob>* out) {
         job.id = j["id"].integer();
         job.name = text(j["name"]);
         state_words(j["status"].str(), j["conclusion"].str(), &job.status, &job.conclusion);
+        job.span = ci_span_read(j["started_at"].str(), j["completed_at"].str());  // (Forgejo says none)
         for (const json::Value s : j["steps"]) {
             CiStep step;
             step.name = text(s["name"]);
             state_words(s["status"].str(), s["conclusion"].str(), &step.status, &step.conclusion);
+            step.span = ci_span_read(s["started_at"].str(), s["completed_at"].str());
             job.steps.push_back(std::move(step));
         }
         out->push_back(std::move(job));
@@ -368,18 +370,6 @@ std::vector<CiArtefact> gitea_artefacts_read(std::string_view json) {
     const json::Value root = doc.root();
     for (const json::Value a : root["artifacts"].exists() ? root["artifacts"] : root)
         out.push_back({a["id"].integer(), text(a["name"]), static_cast<u64>(a["size_in_bytes"].integer()), a["expired"].boolean()});
-    return out;
-}
-
-std::vector<CiLogLine> gitea_log_read(std::string_view log) {
-    std::vector<CiLogLine> out;
-    for (size_t at = 0; at < log.size();) {
-        const size_t nl = std::min(log.find('\n', at), log.size());
-        std::string_view l = ci_untimed(log.substr(at, nl - at));
-        at = nl + 1;
-        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        out.push_back({{}, std::string(l)});
-    }
     return out;
 }
 

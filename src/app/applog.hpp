@@ -12,6 +12,7 @@
 namespace blit {
 
 struct LogEntry;
+struct LogGiven;
 
 class LogFeature {
 public:
@@ -19,6 +20,7 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status) {}
     void open();
     void file_open();  // "Read the file as a log"
+    Doc* show(u64* id, LogGiven log);  // (PanelHost::log_show)
     void done();
     void shown();  // (each frame: what came for one on show is drawn, some times a second at most)
     int wait_ms() const;  // (until what has come is drawn; -1: nothing waits)
@@ -33,6 +35,7 @@ private:
     void fill_table(Doc& d);
     bool table_key(Doc& d, SDL_Keycode key);
     void columns_ask(Doc& d);
+    void entry_open(const LogEntry& e, const std::string& title);
     const LogEntry* entry_here(const Doc& d) const;
     void filter_ask(u64 id, const std::string& typed);
     BufferAccess& docs_;

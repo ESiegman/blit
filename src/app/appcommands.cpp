@@ -42,6 +42,8 @@
 #include "appupdate.hpp"
 #include "appvim.hpp"
 #include "imagetabs.hpp"
+#include "builds.hpp"
+#include "paths.hpp"
 #include "scripthooks.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
@@ -1317,14 +1319,21 @@ std::string what(const Keymaps::Map& m) {
 
 // Every binding that shadows another, by kind: the mappings (init.lua's,
 // the plugins', a project's) against one another, against blit's commands
-// and Vim's own keys, and the \ menu's keys.
-std::string App::keys_conflict_text() {
-    std::string out = "Key conflicts: what each binding below takes from another. (The one named first wins.)\n";
-    size_t found = 0;
-    auto section = [&](const char* title, const std::string& body) {
-        if (body.empty()) return;
-        out += "\n" + std::string(title) + "\n" + body;
-        found += static_cast<size_t>(std::count(body.begin(), body.end(), '\n'));
+// and Vim's own keys, and the \ menu's keys. Each section's, those with none left out.
+// scripts: only what the scripts made (the rest has no line of theirs).
+std::vector<std::pair<const char*, std::vector<KeyConflict>>> App::key_conflicts(bool scripts) {
+    std::vector<std::pair<const char*, std::vector<KeyConflict>>> out;
+    auto section = [&](const char* title, std::vector<KeyConflict> body) {
+        if (!body.empty()) out.emplace_back(title, std::move(body));
+    };
+    auto lines_of = [](const std::string& all) {  // (blit's own, a line each)
+        std::vector<KeyConflict> body;
+        for (size_t at = 0; at < all.size();) {
+            const size_t nl = std::min(all.find('\n', at), all.size());
+            if (const std::string_view line = str_trim(std::string_view(all).substr(at, nl - at)); !line.empty()) body.push_back({{}, std::string(line), {}, false, {}, {}});
+            at = nl + 1;
+        }
+        return body;
     };
     std::vector<Keymaps::Map> maps;
     std::vector<Keymaps::Replaced> replaced;
@@ -1341,7 +1350,7 @@ std::string App::keys_conflict_text() {
         CommandFindings f = command_asks_check(asks, names, kMac, [this](const std::string& chord) { return chord_shadowed(chord); });
         auto from = [](const Keymaps::Map& m) { return (m.where.empty() ? who(m.owner) : m.owner.empty() ? m.where : m.where + " (" + who(m.owner) + ")") + ": "; };
         for (const Keymaps::Map& m : maps) {
-            if (const std::string never = chord_never(key_notation(m.lhs), kMac); !never.empty()) f.chords.push_back(from(m) + "blit.map " + key_notation(m.lhs) + " never comes: " + never);
+            if (const std::string never = chord_never(key_notation(m.lhs), kMac); !never.empty()) f.chords.push_back({from(m), "blit.map " + key_notation(m.lhs) + " never comes: " + never, m.where, false, {}, {}});
             // (":Name<CR>" in what it types, a name with a capital: a script's command, or one of blit's own.)
             size_t at = m.fn >= 0 ? std::string::npos : m.keys.starts_with(":") ? 1 : m.keys.starts_with("<cmd>") || m.keys.starts_with("<Cmd>") ? 5 : std::string::npos;
             if (at == std::string::npos) continue;
@@ -1352,39 +1361,42 @@ std::string App::keys_conflict_text() {
             std::vector<std::string> have;
             for (const ScriptUi::Command& c : script_->commands) have.push_back(c.name);
             const std::string near = command_nearest(name, have);
-            f.names.push_back(from(m) + "blit.map " + key_notation(m.lhs) + " types :" + name + ", and there is no such command" + (near.empty() ? std::string() : " (the nearest: :" + near + ")"));
+            f.names.push_back({from(m), "blit.map " + key_notation(m.lhs) + " types :" + name + ", and there is no such command" + (near.empty() ? std::string() : " (the nearest: :" + near + ")"), m.where, false, {}, {}});
         }
-        auto lines = [](const std::vector<std::string>& v) {
-            std::string body;
-            for (const std::string& l : v) body += "  " + l + "\n";
-            return body;
-        };
-        section("Names that are no command, or an old name", lines(f.names));
-        section("Keys that cannot be read, or never come", lines(f.chords));
-        section("A key given to two commands", lines(f.twice));
-        section("Keys given to a command that something else has first", lines(f.shadowed));
-        std::string body;
+        section("Names that are no command, or an old name", std::move(f.names));
+        section("Keys that cannot be read, or never come", std::move(f.chords));
+        section("A key given to two commands", std::move(f.twice));
+        section("Keys given to a command that something else has first", std::move(f.shadowed));
+        std::vector<KeyConflict> body;
         std::map<std::string, std::string> whose;
         if (commands_)
             for (const Commands::Command& c : commands_->all) whose.emplace(c.title, "blit's own");
         if (script_)
             for (const ScriptUi::Command& c : script_->commands)
                 if (!c.title.empty())
-                    if (const auto [it, fresh] = whose.emplace(c.title, who(c.owner) + "'s"); !fresh) body += "  \"" + c.title + "\" is " + who(c.owner) + "'s and " + it->second + "\n";
-        section("Commands with the same title", body);
+                    if (const auto [it, fresh] = whose.emplace(c.title, who(c.owner) + "'s"); !fresh)
+                        body.push_back({{}, "\"" + c.title + "\" is " + who(c.owner) + "'s and " + it->second, {}, false, {}, {}});
+        section("Commands with the same title", std::move(body));
     }
     // Mappings of the same keys made over one another (the later one is the one left).
     {
-        std::string body;
-        for (const Keymaps::Replaced& r : replaced)
-            body += "  " + key_notation(r.lhs) + " (" + (r.context.empty() ? modes_text(r.modes) : "in " + r.context) + ")  " +
-                    (r.now == r.was ? r.now_where + " over " + r.was_where : who(r.now) + " over " + who(r.was)) + (r.was_desc.empty() ? "" : " (it was: " + r.was_desc + ")") + "\n";
-        section("Mappings made over another's", body);
+        std::vector<KeyConflict> body;
+        for (const Keymaps::Replaced& r : replaced) {
+            const std::string keys = key_notation(r.lhs);
+            KeyConflict c;
+            c.text = keys + " (" + (r.context.empty() ? modes_text(r.modes) : "in " + r.context) + ")  " +
+                     (r.now == r.was ? r.now_where + " over " + r.was_where : who(r.now) + " over " + who(r.was)) + (r.was_desc.empty() ? "" : " (it was: " + r.was_desc + ")");
+            // (At the one that has them now; that one typed in, at the one that lost them.)
+            c.where = r.now_where.empty() ? r.was_where : r.now_where;
+            if (!r.now_where.empty()) c.other_where = r.was_where, c.other = keys + " was mapped here first";
+            body.push_back(std::move(c));
+        }
+        section("Mappings made over another's", std::move(body));
     }
     // A mapping that is the start of a longer one waits for the next key
     // (keys.timeout_ms) before it runs.
     {
-        std::string body;
+        std::vector<KeyConflict> body;
         for (const Keymaps::Map& a : maps)
             for (const Keymaps::Map& b : maps) {
                 if (&a == &b || a.lhs.size() >= b.lhs.size() || a.context != b.context || (a.buf && b.buf && a.buf != b.buf)) continue;
@@ -1392,13 +1404,14 @@ std::string App::keys_conflict_text() {
                 if (!std::equal(a.lhs.begin(), a.lhs.end(), b.lhs.begin())) continue;
                 char ms[32];
                 std::snprintf(ms, sizeof ms, "%g", static_cast<double>(cfg_.key_timeout_ms));
-                body += "  " + key_notation(a.lhs) + " (" + where(a) + ", " + who(a.owner) + ") waits " + ms + " ms for " + key_notation(b.lhs) + " (" + who(b.owner) + ")\n";
+                body.push_back({{}, key_notation(a.lhs) + " (" + where(a) + ", " + who(a.owner) + ") waits " + ms + " ms for " + key_notation(b.lhs) + " (" + who(b.owner) + ")", a.where, false,
+                                b.where, key_notation(b.lhs) + " is mapped here"});
             }
-        section("Mappings that start longer ones", body);
+        section("Mappings that start longer ones", std::move(body));
     }
     // A mapping's first key that is one of blit's commands: the mapping has it first.
     {
-        std::string body;
+        std::vector<KeyConflict> body;
         for (const Keymaps::Map& m : maps) {
             const MapKey& k = m.lhs.front();
             if (k.kind == MapKey::kChar && !(k.mods & (MapKey::kCtrl | MapKey::kAlt | MapKey::kCmd))) continue;
@@ -1407,14 +1420,14 @@ std::string App::keys_conflict_text() {
             if (cmds.empty()) continue;
             std::string names;
             for (const std::string& c : cmds) names += (names.empty() ? "" : ", ") + ("\"" + c + "\"");
-            body += "  " + key_notation(m.lhs) + " (" + where(m) + ", " + who(m.owner) + ": " + what(m) + ") over blit's " + chord_text(e.key, e.mod) + ": " + names + "\n";
+            body.push_back({{}, key_notation(m.lhs) + " (" + where(m) + ", " + who(m.owner) + ": " + what(m) + ") over blit's " + chord_text(e.key, e.mod) + ": " + names, m.where, true, {}, {}});
         }
-        section("Mappings over blit's commands", body);
+        section("Mappings over blit's commands", std::move(body));
     }
     // Over Vim's own keys (with modes on): a character's command in Normal
     // mode, a Ctrl key Vim has.
     if (cfg_.modal) {
-        std::string body;
+        std::vector<KeyConflict> body;
         for (const Keymaps::Map& m : maps) {
             if (!m.context.empty() || m.lhs.size() != 1) continue;
             const MapKey& k = m.lhs.front();
@@ -1424,37 +1437,67 @@ std::string App::keys_conflict_text() {
                 if (k.kind == MapKey::kChar && k.mods == MapKey::kCtrl) vims = vim_takes_ctrl(static_cast<SDL_Keycode>(k.ch), insert);
                 else if (!insert && k.kind == MapKey::kChar && !k.mods && k.ch > ' ' && k.ch < 127 && !std::strchr("\\_", static_cast<char>(k.ch)))
                     vims = true;  // (in Normal mode nearly every character is one of Vim's commands)
-                if (vims) body += "  " + key_notation(m.lhs) + " (" + (insert ? "Insert" : "Normal") + " mode, " + who(m.owner) + ": " + what(m) + ") over Vim's own " + key_notation(m.lhs) + "\n";
+                if (vims) body.push_back({{}, key_notation(m.lhs) + " (" + (insert ? "Insert" : "Normal") + " mode, " + who(m.owner) + ": " + what(m) + ") over Vim's own " + key_notation(m.lhs), m.where, true, {}, {}});
             }
         }
-        section("Mappings over Vim's keys", body);
+        section("Mappings over Vim's keys", std::move(body));
     }
     // The \ menu: the plugins' keys over blit's, and mappings that start with
     // the menu's key (the menu opens first: they never run).
-    {
-        const std::string body = leader().conflicts();
-        section("The command menu (\\)", body);
-    }
+    section("The command menu (\\)", leader().conflicts());
+    if (scripts) return out;
     // blit's own: two commands on one chord (one of them runs where the other is not handled).
-    section("blit's commands sharing a chord", [&] {
-        std::string body, all = command_clashes();
-        for (size_t at = 0; at < all.size();) {
-            size_t nl = all.find('\n', at);
-            if (nl == std::string::npos) nl = all.size();
-            body += "  " + all.substr(at, nl - at) + "\n";
-            at = nl + 1;
-        }
-        return body;
-    }());
+    section("blit's commands sharing a chord", lines_of(command_clashes()));
     // The desktop's and the input method's keys over blit's (GNOME's workspaces, IBus's emoji).
-    section("The desktop's keys (blit never sees these)", desktop().key_clashes());
-    if (!found) out += "\nNo binding shadows another.\n";
+    section("The desktop's keys (blit never sees these)", lines_of(desktop().key_clashes()));
+    return out;
+}
+
+// The report, as "Show the key conflicts" shows it.
+std::string App::keys_conflict_text(const std::vector<std::pair<const char*, std::vector<KeyConflict>>>& found) {
+    std::string out = "Key conflicts: what each binding below takes from another. (The one named first wins.)\n";
+    for (const auto& [title, body] : found) {
+        out += "\n" + std::string(title) + "\n";
+        for (const KeyConflict& c : body) out += "  " + c.line() + "\n";
+    }
+    if (found.empty()) out += "\nNo binding shadows another.\n";
     out += "\nTo give a command other keys, or none: blit.keys[\"Show Build\"] = \"<C-S-y>\" (or false) in init.lua.\n";
     out += "\nContexts: blit.map(mode, keys, what, { context = \"terminal\" }) maps keys only where that has the keyboard (see the manual's Keys).\n";
     return out;
 }
 
-void App::keys_conflicts() { text_tab("Key conflicts", keys_conflict_text()); }
+void App::keys_conflicts() {
+    const auto found = key_conflicts(false);
+    text_tab("Key conflicts", keys_conflict_text(found));
+    keys_listed_ = true;
+    keys_problems(found);
+}
+
+// The conflicts in Problems too, at the lines that made them, in place of
+// those there. Once the report was asked for, those that are as good as
+// always meant are among them.
+void App::keys_problems(const std::vector<std::pair<const char*, std::vector<KeyConflict>>>& found) {
+    std::vector<KeyConflict> all;
+    for (const auto& [title, body] : found) all.insert(all.end(), body.begin(), body.end());
+    std::vector<BuildProblem> problems = key_problems(all, keys_listed_, [&](const std::string& name) {  // (ScriptUi::chunk_name, back again)
+        if (name.starts_with('/') || name.starts_with('~')) return from_tilde(name);
+        if (script_)
+            for (const std::string* dir : {&script_->config_dir, &script_->data_dir})
+                if (!dir->empty() && fs_kind(*dir + "/" + name) == 1) return full_path(*dir + "/" + name);
+        return std::string();
+    });
+    if (problems.empty() && !keys_set_) return;
+    if (keys_set_) build_forget(keys_set_);
+    else keys_set_ = next_doc_id_++;
+    builds().build_crashes(keys_set_, "Key conflicts", std::move(problems));
+}
+
+// init.lua or a plugin's file was saved here, and run again.
+void App::keys_changed() {
+    if (!script_ || script_->init_failed) return;  // (what it makes now is not what the file says)
+    if (!commands_) commands_create();
+    keys_problems(key_conflicts(true));
+}
 
 BLIT_COMMANDS(Core, 100) {
     cmds.sent("New file", {key(SDLK_N, kP), key(SDLK_T, kP)});

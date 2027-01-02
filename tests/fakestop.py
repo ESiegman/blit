@@ -2,12 +2,14 @@
 """A debug adapter for a program that is stopped already, and never runs: two
 threads, variables, registers and an exception, all made up, with made-up
 secrets where real ones are found (tests/drive/debugbundle.py).
-fakestop.py SOURCE [die]: the stack's file; die: it goes as its variables are asked for."""
+fakestop.py SOURCE [die|memory]: the stack's file; die: it goes as its variables
+are asked for; memory: it has some to be read, each byte its address's lowest."""
 
+import base64
 import json
 import sys
 
-SRC, DIE = sys.argv[1], sys.argv[2:] == ["die"]
+SRC, DIE, MEMORY = sys.argv[1], sys.argv[2:] == ["die"], sys.argv[2:] == ["memory"]
 out = sys.stdout.buffer
 seq = 0
 
@@ -42,7 +44,7 @@ STACKS = {1: [frame(1, "read_sensor", 6), frame(2, "main", 11), frame(3, "Reset_
 
 def body(cmd, a):
     if cmd == "initialize":
-        return {"supportsConfigurationDoneRequest": True, "supportsExceptionInfoRequest": True}
+        return {"supportsConfigurationDoneRequest": True, "supportsExceptionInfoRequest": True, "supportsReadMemoryRequest": MEMORY}
     if cmd == "threads":
         return {"threads": [{"id": 1, "name": "sensor"}, {"id": 2, "name": "idle"}]}
     if cmd == "stackTrace":
@@ -63,7 +65,10 @@ def body(cmd, a):
     if cmd in ("setBreakpoints", "setFunctionBreakpoints"):
         return {"breakpoints": [{"verified": True} for _ in a.get("breakpoints", [])]}
     if cmd == "evaluate":
-        return None
+        return {"result": a["expression"], "variablesReference": 0, "memoryReference": a["expression"]} if MEMORY and a["expression"].startswith("0x") else None
+    if cmd == "readMemory":
+        at = int(a["memoryReference"], 16) + a.get("offset", 0)
+        return {"address": hex(at), "data": base64.b64encode(bytes((at + i) & 255 for i in range(a["count"]))).decode()}
     return {}
 
 

@@ -819,7 +819,7 @@ struct ScriptUi {
     Layered<StatusItem> status_items;
     u64 status_gen = 1;
     struct MenuKey {
-        std::string keys, label, command, vim, owner;
+        std::string keys, label, command, vim, owner, where;  // (where: as a mapping's)
         int fn = kNoRef;
         bool group = false;
         bool same(const MenuKey& o) const { return keys == o.keys; }

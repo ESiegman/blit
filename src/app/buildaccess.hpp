@@ -78,7 +78,8 @@ public:
     // Whether what a file of the folder's own .blit says (`name`, in
     // sim.json, cosim.json or hostlogic.json) may run: in a folder held back
     // (trust.hpp), asked, `what` it runs shown.
-    virtual bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what) = 0;
+    // (whose: "this project's own code"; "": from the folder's .blit)
+    virtual bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what, const std::string& whose = {}) = 0;
     // Whether the run configuration chosen may run (none chosen: yes). Asked
     // before anything runs its program, its arguments or its environment:
     // debug_target gives another tool's too.

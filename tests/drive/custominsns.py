@@ -88,9 +88,18 @@ def test_a_description(t):
     t.check("with its bits", "0x0200000b" in header and ".macro a rd" in header, True)
     # A file of that name that blit did not write is kept.
     t.write("soc/fw/custom.h", "#define MINE 1\n")
-    got = run(t, SHOW + "key:w;frame;toastdump")
-    has(t, "another's file: not written over", got, r"fw/custom\.h is not a file blit wrote")
+    got = run(t, SHOW + "answer:no;key:w;frame;asked")
+    has(t, "another's file: asked about", got, r"custom\.h is there already, and blit did not write it\. Write over it\?")
     t.check("and kept", open(p + "/fw/custom.h").read(), "#define MINE 1\n")
+    got = run(t, "workdir:@;frame;" + edit + "key:End;text: ;key:cmd+S;settle;frame;toastdump;asked")
+    has(t, "the description saved: left, with no question", got, r"fw/custom\.h is not as blit wrote it, so it was left", "nothing asked")
+    t.check("kept then too", open(p + "/fw/custom.h").read(), "#define MINE 1\n")
+    # One of blit's that somebody changed: asked about, and back with one undo.
+    edited = header + "#define MINE 1\n"
+    t.write("soc/fw/custom.h", edited)
+    got = run(t, SHOW + "key:w;frame;asked;command:Undo the last change to files;settle;frame")
+    has(t, "an edited one: asked about", got, r"custom\.h is there already, and has changed since blit wrote it\. Write over it\?")
+    t.check("undone: as it was edited", open(p + "/fw/custom.h").read(), edited)
 
 
 def test_uses_and_cycles(t):

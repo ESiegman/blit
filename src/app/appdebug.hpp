@@ -34,6 +34,7 @@
 #include "termaccess.hpp"
 #include "testaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -50,7 +51,7 @@ public:
     DebugFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                  DebugAccess& debug, BoardAccess& board, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts, DocsAccess& pages,
                  TestAccess& tests, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
-                 SessionAccess& session, DeviceAccess& devices);
+                 SessionAccess& session, DeviceAccess& devices, WriteAccess& writes);
     ~DebugFeature();
     DebugFeature(const DebugFeature&) = delete;
     DebugFeature& operator=(const DebugFeature&) = delete;
@@ -145,6 +146,7 @@ private:
     InputAccess& input_;
     SessionAccess& session_;
     DeviceAccess& devices_;
+    WriteAccess& writes_;
     std::shared_ptr<Host> ui_;
 };
 

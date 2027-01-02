@@ -28,17 +28,19 @@ void WaveSaveFeature::save() {
         auto e = std::make_shared<WaveExport>();
         std::string why;
         if (!WaveTabs::to_export(*d->wave, e.get(), &why)) return status_.notify(why, 1), std::string();
-        if (fs_kind(path) == 2) return path + " is a folder";
         if (!is_remote(dump) && path == full_path(dump)) return "That is the dump itself: choose another name";
-        if (fs_kind(path) == 1 && !status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return {};
-        if (picture) return diagrams_.save_drawing(path, [e](const DiagramStyle& st, Drawing* out, std::string*) { return wave_export_draw(*e, st, out); }), std::string();
-        tasks_.job([this, e, path, refuse = status_.ask_again()](std::stop_token stop) -> std::function<void()> {
+        const auto w = std::make_shared<FileWrite>(path, "the waves saved");
+        if (!writes_.write_ask(*w, &why)) return why;
+        if (picture) return diagrams_.save_drawing(w, [e](const DiagramStyle& st, Drawing* out, std::string*) { return wave_export_draw(*e, st, out); }), std::string();
+        tasks_.job([this, e, w, path, refuse = status_.ask_again()](std::stop_token stop) -> std::function<void()> {
             constexpr u64 kMostLines = 2'000'000;
             std::string text, no;
-            if (wave_export_csv(*e, kMostLines, stop, &text, &no) && !fs_write(path, text, &no) && no.empty()) no = "it could not be written";
+            const bool made = wave_export_csv(*e, kMostLines, stop, &text, &no);
             const auto lines = std::ranges::count(text, '\n') - 1;
-            return [this, path, no, lines, refuse, n = e->signals()] {
+            if (made && !w->put(std::move(text), &no) && no.empty()) no = "it could not be written";
+            return [this, w, path, no, lines, refuse, n = e->signals()] {
                 if (!no.empty()) return refuse("Not saved: " + no);
+                writes_.write_kept(std::move(*w));
                 status_.notify("Saved " + std::string(path_base(path)) + ": " + std::to_string(n) + (n == 1 ? " signal, " : " signals, ") + std::to_string(lines) + (lines == 1 ? " line" : " lines"), 0, path);
             };
         });

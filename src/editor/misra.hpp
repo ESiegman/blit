@@ -2,7 +2,8 @@
 // MISRA C checked with cppcheck's misra addon: the command (the project's
 // compile_commands.json when it has one, else its folder; vendor folders
 // left out; the project's rule texts and suppressions given when it has
-// them), and its findings tallied by rule for a page.
+// them), and its findings tallied by rule for a page. Over the project, or
+// for one of its files, where the findings elsewhere are left out.
 //
 // cppcheck can't print the rules' own words without a rule texts file
 // (MISRA's, which can't be shipped): misra.txt, misra_rules.txt or
@@ -23,6 +24,13 @@ struct MisraInputs {
     std::string addon_json;      // where the addon's JSON is written (with rule texts)
     std::string out;             // the findings, as cppcheck wrote them (tee)
     std::vector<std::string> skip;  // folders left out (vendor code, builds), relative to root
+    std::string only;     // the one file checked ("": the project)
+    // Only that file is read, as the project's check does not (`why` says so,
+    // for the page: it has no command in the database, say). Any other file is
+    // checked by reading the project, for the rules that hold files against each other.
+    bool alone = false;
+    std::string why;
+    std::string cache;    // a folder of the project's own, for what cppcheck keeps of each file ("": none)
     int jobs = 4;
     int status = 0;       // (for the page) how cppcheck ended: not 0, it failed
     std::string failure;  // (and why, as it said it)
@@ -38,6 +46,16 @@ std::string misra_addon_json(const std::string& rule_texts);
 // read from ("file:line:col: warning: message [misra-c2012-R.N]"), and to
 // `out` too. It ends as cppcheck ended (0 with findings or none: another
 // status is a failure).
+//
+// With a `cache`, one file's check reads only the files that changed since
+// the last (--cppcheck-build-dir) and cppcheck still holds them all against
+// each other; the project's check reads them all again and leaves them there.
+// cppcheck's own hash of a file covers its text, the headers it found, its
+// defines, the suppressions and cppcheck's version, but not its include
+// folders, its standard, the rule texts' words, or a header that was not
+// there; these are in a key of blit's (`cache`/key): another one, or none (a
+// run that did not finish), and the folder starts empty. One run has the
+// folder at a time: the next waits for it, in this blit or another.
 std::string misra_command(const MisraInputs& in);
 // Why it failed, from what it wrote: its own error, else its last line that is no finding ("" none).
 std::string misra_failure(std::string_view out);
