@@ -15,7 +15,8 @@
 // the data frames it names, where they are; those that other kernels have
 // are shared with that one through buffers both map (kerneldata.hpp), and
 // rows given a name (-- blit: as NAME) are a data frame in every kernel of
-// the note's from then on.
+// the note's from then on. One that names a database (note_database) is run
+// there instead (appsql.hpp), and its rows stay under it.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -43,6 +44,7 @@ class Font;
 class Kernel;
 class NotebookFeature;
 class NotesFeature;
+struct DatabaseSaid;  // (kernelsql.hpp)
 struct FrameDesc;
 
 class NoteRunFeature {
@@ -143,6 +145,8 @@ private:
     static std::shared_ptr<Run> let_go(Note& n, Runner& r);
     void stop_run(Note& n, const std::shared_ptr<Run>& run);
     static void give_rows(Note& n, Runner& r);
+    void database_send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
+    void database_said(u64 doc, const std::shared_ptr<Run>& run, const DatabaseSaid& said);
     void debug_begin(Doc& d, const std::shared_ptr<Run>& run);
     void debug_again(u64 doc, u64 key);
     void queue_debug(Doc& d, Note& n, const At& at, size_t cell);

@@ -2,10 +2,72 @@
 
 #include <algorithm>
 
+#include "entities.hpp"
 #include "json.hpp"
 #include "sqltext.hpp"
+#include "utf8.hpp"
 
 namespace blit {
+
+namespace {
+
+constexpr u64 kRowsShown = 20;  // under a cell, as a kernel's answer has them
+
+std::string counted(u64 n, std::string_view what) {
+    std::string s = std::to_string(n);
+    for (size_t i = s.size(); i > 3; i -= 3) s.insert(i - 3, ",");
+    return s + " " + std::string(what) + (n == 1 ? "" : "s");
+}
+
+std::string stream_output(const std::string& text) {
+    json::Writer w;
+    w.begin_object().member("output_type", "stream").member("name", "stdout").member("text", text).end_object();
+    return std::move(w.out);
+}
+
+std::string error_output(const std::string& text) {
+    json::Writer w;
+    w.begin_object().member("output_type", "error").member("ename", "SQL").member("evalue", text).key("traceback").begin_array();
+    for (size_t at = 0; at <= text.size();) {
+        const size_t n = std::min(text.find('\n', at), text.size());
+        w.value(text.substr(at, n - at));
+        at = n + 1;
+    }
+    w.end_array().end_object();
+    return std::move(w.out);
+}
+
+// The first rows as a table, and as text for what shows no HTML.
+std::string table_output(const SqlTable& t) {
+    const std::vector<TableColumn>& columns = t.columns();
+    std::vector<std::vector<std::string>> rows(1);
+    for (const TableColumn& c : columns) rows[0].push_back(c.name);
+    for (u64 r = 0; r < std::min(t.rows(), kRowsShown); ++r) t.row(r, rows.emplace_back());
+    std::vector<size_t> wide(columns.size());
+    for (const auto& r : rows)
+        for (size_t c = 0; c < wide.size(); ++c) wide[c] = std::max(wide[c], utf8_count(r[c]));
+    std::string page = "<table class=\"dataframe\"><thead><tr>", text;
+    for (size_t r = 0; r < rows.size(); ++r) {
+        if (r) page += "<tr>";
+        std::string line;
+        for (size_t c = 0; c < columns.size(); ++c) {
+            const bool number = columns[c].type != ColType::kText;
+            const std::string tag = r ? "td" : "th", room(wide[c] - utf8_count(rows[r][c]), ' ');
+            page += "<" + tag + " style=\"text-align: " + (number ? "right" : "left") + ";\">" + entities_written(rows[r][c]) + "</" + tag + ">";
+            line += (c ? "  " : "") + (number ? room + rows[r][c] : rows[r][c] + room);
+        }
+        while (line.ends_with(' ')) line.pop_back();
+        page += r ? "</tr>" : "</tr></thead><tbody>";
+        text += (r ? "\n" : "") + line;
+    }
+    page += "</tbody></table>";
+    json::Writer w;
+    w.begin_object().member("output_type", "display_data").key("metadata").begin_object().end_object();
+    w.key("data").begin_object().member("text/plain", text).member("text/html", page).end_object().end_object();
+    return std::move(w.out);
+}
+
+}  // namespace
 
 bool is_sql_magic(std::string_view code) {
     const size_t at = code.find_first_not_of(" \t\r\n");
@@ -106,6 +168,55 @@ SqlPlan sql_plan(std::span<const SqlHolder> kernels, const std::vector<std::stri
         if (from >= 0 && from != p.host) p.shares.push_back({static_cast<size_t>(from), x});
     }
     return p;
+}
+
+size_t DatabaseSql::line(size_t at) const { return static_cast<size_t>(std::count(code.begin(), code.begin() + static_cast<std::ptrdiff_t>(std::min(at, code.size())), '\n')) + 1; }
+
+bool database_sql_read(std::string_view code, DatabaseSql* out, std::string* why) {
+    *out = {};
+    out->code = code;
+    out->address = sql_cell_database(code);
+    const size_t start = sql_cell_start(code), second = code.find('\n', start);
+    for (const size_t at : {start, second == std::string_view::npos ? code.size() : second + 1})  // (on either side of the database's line)
+        if (std::string name, bad; !sql_result_name(code.substr(at), &name, &bad) || !name.empty())
+            return *why = "a database's rows stay under its cell: \"-- blit: as NAME\" is for a query of data frames", false;
+    for (SqlStatement s : sql_statements(code.substr(start))) {
+        s.from += start, s.to += start, s.part_from += start, s.part_to += start;
+        out->all.push_back(s);
+        out->statements.emplace_back(code.substr(s.from, s.to - s.from));
+    }
+    if (out->statements.empty()) return *why = "no SQL in this cell", false;
+    return true;
+}
+
+std::vector<std::string> database_outputs(const DatabaseSql& q, std::string_view shown, const SqlRun& got, bool write) {
+    const std::string name(shown);
+    if (!got.why.empty()) return {error_output(name + ": " + got.why)};
+    std::vector<std::string> out;
+    std::string said;
+    for (const SqlAnswer& a : got.answers)  // (what the database said of any of them)
+        if (!a.said.empty()) said += a.said + (a.said.ends_with('\n') ? "" : "\n");
+    if (got.failed) {
+        if (!said.empty()) out.push_back(stream_output(said));
+        std::string why = name;
+        if (got.fault.at < q.all.size()) why += ", line " + std::to_string(q.line(q.all[got.fault.at].from + got.fault.from));
+        why += ": " + got.fault.message;
+        if (got.fault.at > 0) why += "\n" + counted(got.fault.at, "statement") + " before it ran" + (write ? ", and what was written stays" : "");
+        out.push_back(error_output(why));
+        return out;
+    }
+    if (got.answers.empty()) return out;
+    const SqlAnswer& last = got.answers.back();
+    std::string count;
+    if (last.rows) {
+        out.push_back(table_output(*last.rows));
+        count = (last.cut ? "the first " : "") + counted(last.rows->rows(), "row") + " \xC3\x97 " + counted(last.rows->columns().size(), "column") + (last.cut ? " (blit keeps no more of them)" : "");
+    }
+    if (last.changed >= 0) count += (count.empty() ? "" : ", ") + counted(static_cast<u64>(last.changed), "row") + " changed";
+    if (!count.empty()) count += "\n";
+    if (write && sql_left_open(q.code, q.all)) said += "The transaction has no COMMIT: what was written in it was not kept\n";
+    if (const std::string text = count + said; !text.empty()) out.push_back(stream_output(text));
+    return out;
 }
 
 }  // namespace blit

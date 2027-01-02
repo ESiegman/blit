@@ -346,6 +346,20 @@ std::string sql_header(std::string_view text) {
     return std::string(head);
 }
 
+size_t sql_cell_start(std::string_view code) {
+    size_t at = 0;
+    while (at < code.size() && space(code[at])) ++at;
+    if (!code.substr(at).starts_with("%%")) return 0;
+    const size_t n = code.find('\n', at);
+    return n == std::string_view::npos ? code.size() : n + 1;
+}
+
+std::string sql_cell_database(std::string_view code) {
+    code.remove_prefix(sql_cell_start(code));
+    if (const size_t n = code.find('\n'); code.starts_with(kAs) && n != std::string_view::npos) code.remove_prefix(n + 1);
+    return sql_header(code);
+}
+
 std::string sql_header_line(std::string_view address) { return std::string(kHead) + std::string(address); }
 
 std::string sql_name(std::string_view name, const SqlDialect& d) {

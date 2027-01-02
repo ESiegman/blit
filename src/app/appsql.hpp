@@ -4,7 +4,9 @@
 // is completed with that database's tables and columns, checked against it
 // as it is typed, and its statements run on it, one or the whole file; what
 // writes, only once the user has said so. Which databases there are, and
-// how each is asked, is sqldb.hpp's.
+// how each is asked, is sqldb.hpp's. A notebook's or a note's SQL cell with
+// that line is run, asked about and completed the same way; what it gave goes
+// back to the feature whose cell it is (kernelsql.hpp).
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -19,6 +21,7 @@
 #include "frameaccess.hpp"
 #include "grid.hpp"
 #include "inputaccess.hpp"
+#include "kernelsql.hpp"
 #include "panelhost.hpp"
 #include "sqldb.hpp"
 #include "status.hpp"
@@ -49,14 +52,20 @@ public:
 
     static bool sql_doc(const Doc* d);
 
-    // What completes the word at the cursor of the .sql file in front: where
-    // it starts (false: nothing does, or it is no such file).
+    // A cell that names a database (sql_cell_database), run on it; the table
+    // of all its rows, in the tab `tab` if that is open still (its number).
+    void cell_run(DatabaseAsk ask);
+    u64 cell_rows(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows);
+    bool in_cell();  // the cursor is in one's SQL
+
+    // What completes the word at the cursor of the .sql file in front, or of
+    // such a cell: where it starts (false: nothing does, or it is neither).
     bool names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out);
 
     void marks(FrameDesc& fd);  // (each frame: the mistakes drawn, and the file looked at again once typing pauses)
     int wait_ms() const;        // until it is to be looked at (-1: it is not)
-    bool busy() const { return run_ != nullptr || looking_; }
-    std::string dump();         // (the tests: the database, its tables, each mistake in the file in front)
+    bool busy() const { return run_ != nullptr || looking_ || listing_; }
+    std::string dump();         // (the tests: the database, its tables, each mistake in the file in front; of a cell, the first two)
 
 private:
     struct Where {  // a database a file names
@@ -89,6 +98,19 @@ private:
         std::vector<SqlStatement> all;       // the statements run
         std::vector<std::string> statements;
         std::stop_source stop;
+        bool cell = false;  // (the text is a cell's, not a file's)
+    };
+    struct Cell {  // one asked to run
+        DatabaseAsk ask;
+        DatabaseSql sql;
+        Run run;
+    };
+    struct InCell {  // the cell of the file in front that the cursor is in, as of these
+        u64 doc = 0, revision = ~0ull, line = 0;
+        std::string address;  // ("": it is in none on a database)
+        u64 from = 0;         // where its SQL starts in the file
+        std::string text;
+        bool head = false;    // the cursor is on the line that names the database
     };
 
     Where where_of(const Doc& d) const;
@@ -99,6 +121,13 @@ private:
     bool run_asked(const Run& r, const std::string& whose) const;
     void start(std::shared_ptr<Run> r);
     void ended(const std::shared_ptr<Run>& r, SqlRun got);
+    std::string file_of(const std::string& path) const;
+    void cell_begin(const std::shared_ptr<Cell>& c);
+    void cell_start(const std::shared_ptr<Cell>& c);
+    void cell_ended(const std::shared_ptr<Cell>& c, const SqlRun& got, double ms);
+    void written_to(const std::string& address);
+    const InCell& cell_here(const Doc& d);
+    void list_tables(const Doc& d, const InCell& c);
     void show_rows(const Run& r, size_t i, const SqlAnswer& a, bool wrote);
     void show_file(const std::shared_ptr<Run>& r, const SqlRun& got);
     bool may_look(const Doc& d, const Where& w) const;
@@ -123,6 +152,8 @@ private:
     std::shared_ptr<Run> run_;                  // (one at a time)
     u64 seen_doc_ = 0, seen_revision_ = ~0ull, due_ns_ = 0;
     bool looking_ = false, forced_ = false;  // (forced: after a run or a choice, whatever the setting)
+    InCell in_cell_;
+    bool listing_ = false;  // (a cell's database is being asked for its tables)
 
     struct Note {
         std::vector<u32> cells;

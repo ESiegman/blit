@@ -1466,6 +1466,9 @@ a statement names (after an alias's dot, only that one's), functions and
 SQL's words, each table and column with its type. Return ends the line unless
 you went to one in the list; Tab takes it.
 
+The same line starts a SQL cell of [a note or a notebook](notes.md#sql-on-a-database)
+that runs on a database.
+
 A new kind of database is one file beside `src/editor/sqldb_sqlite.cpp`
 and `sqldb_postgres.cpp`.
 

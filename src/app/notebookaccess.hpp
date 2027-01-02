@@ -21,6 +21,8 @@ struct Pane;  // (a split: a token here, kept and given back)
 struct CompletionItem;  // (lsp.hpp)
 struct NotebookCell;  // (notebook.hpp)
 struct CellToDebug;  // (celldebug.hpp)
+struct DatabaseAsk;  // (kernelsql.hpp)
+class TableSource;  // (table.hpp)
 enum class CellOp : u8;  // (appnotebook.hpp)
 
 class NotebookAccess {
@@ -84,6 +86,12 @@ public:
     // The notebook's name at the cursor and its value.
     virtual std::string nb_expr_at_cursor() = 0;
     virtual void nb_value_at_cursor(bool picture) = 0;
+
+    // A SQL cell that names a database run there (appsql.hpp), a notebook's or
+    // a note's; and all the rows it gave in a table, in the tab `tab` if that
+    // is open still (its number).
+    virtual void sql_cell_run(DatabaseAsk ask) = 0;
+    virtual u64 sql_cell_rows(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows) = 0;
 };
 
 }  // namespace blit

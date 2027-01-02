@@ -126,6 +126,12 @@ int main() {
           "\"my rows\" is no name to keep the rows as: letters, digits and _ / \"2x\" is no name to keep the rows as: letters, digits and _");
 
     check("the database a file names", sql_header("-- blit: query /tmp/a b.db \r\nselect 1") + "|" + sql_header("-- blit: run\n") + "|" + sql_header("select 1"), "/tmp/a b.db||");
+    const auto cell = [](const char* code) { return std::to_string(sql_cell_start(code)) + " " + sql_cell_database(code); };
+    check("the database a cell names: a note's, a notebook's under its %%sql, either side of the name for its rows",
+          cell("-- blit: query shop.db\nselect 1") + "|" + cell("\n%%sql\n-- blit: query postgresql://ada@db/shop\nselect 1") + "|" + cell("-- blit: as t\n-- blit: query shop.db\nselect 1"),
+          "0 shop.db|7 postgresql://ada@db/shop|0 shop.db");
+    check("none: another line first, no address, an extension's own %%sql line", cell("select 1\n-- blit: query shop.db") + "|" + cell("-- blit: query \nselect 1") + "|" + cell("%%sql sqlite://\nselect 1") + "|" + cell("%%sql"),
+          "0 |0 |16 |5 ");
     check("names in quotes where they need them", sql_name("a_1", dialect(false)) + " " + sql_name("Name", dialect(false)) + " " + sql_name("Name", dialect(true)) + " " + sql_name("order", dialect(false)) + " " +
                                                       sql_name("a \"b\"", dialect(false)) + " " + sql_name("1a", dialect(false)),
           "a_1 Name \"Name\" \"order\" \"a \"\"b\"\"\" \"1a\"");

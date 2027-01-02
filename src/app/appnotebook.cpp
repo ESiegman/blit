@@ -148,6 +148,7 @@ struct NotebookTab {
         bool saved = false;  // (one run before: its outputs are in the file)
         bool debug = false;  // (under the debugger)
         u64 asked = 0;       // (when: now_ns(); 0: before this blit was here)
+        std::optional<std::stop_source> database = {};  // (it runs on a database, in no kernel: what stops it)
     };
     std::deque<Run> waiting;
     Run running;
@@ -180,6 +181,12 @@ struct NotebookTab {
     };
     std::vector<Ran> history;
     std::map<u64, std::pair<std::string, std::string>> rows;  // (a SQL cell's, by its key: the buffer they are in, what the table of them is called)
+    struct Rows {
+        std::shared_ptr<TableSource> rows;
+        std::string title;
+        u64 tab = 0;  // (they are shown in)
+    };
+    std::map<u64, Rows> database_rows;  // (those of a cell on a database, by its key)
     std::map<std::string, std::pair<u64, u64>> wrote;  // name: (the run's seq, its cell's key)
     u64 seq = 0;
     bool reacting = false;  // (notebook.reactive: the stale cells below one that ran, being run)
@@ -297,6 +304,7 @@ void drop_waiting(Doc& d) {
 // Its kernel stopped and let go of, with what was asked of it: that will not
 // come, and a picture waiting for a part of its array is told so.
 void end_kernel(NotebookTab& nb) {
+    if (nb.running.database) nb.running.database->request_stop();  // (not the kernel's, and ended with it)
     if (nb.kernel) nb.kernel->stop();
     nb.kernel.reset();
     nb.asks.reset();
@@ -305,6 +313,9 @@ void end_kernel(NotebookTab& nb) {
 }
 
 }  // namespace
+
+// Whether a cell's code is SQL that runs on a database.
+static bool on_database(const std::string& code) { return is_sql_magic(code) && !sql_cell_database(code).empty(); }
 
 // A notebook read again: each of its cells given the key of the one it was,
 // by the cells as the file last had them (`original`; those of the model may
@@ -1160,6 +1171,10 @@ void NotebookFeature::value_at_cursor(bool picture) {
         while (here + 1 < std::min(lines.size(), now.size()) && line >= lines[here + 1].head) ++here;
         if (here < now.size() && is_sql_magic(now[here].source)) {
             const std::vector<CellMatch> match = notebook_match(now, *nb.cells);
+            if (const auto of = match[here].at < 0 ? nb.database_rows.end() : nb.database_rows.find((*nb.cells)[static_cast<size_t>(match[here].at)].key); of != nb.database_rows.end()) {
+                of->second.tab = database_rows(of->second.tab, of->second.title, of->second.rows);
+                return;
+            }
             const auto rows = match[here].at < 0 ? nb.rows.end() : nb.rows.find((*nb.cells)[static_cast<size_t>(match[here].at)].key);
             if (rows != nb.rows.end()) {
                 const auto& [path, name] = rows->second;
@@ -1636,6 +1651,7 @@ void NotebookFeature::keep_up(Doc& d) {
     nb.kernel->belongs(kernel_owner(d, nb.script ? "script" : "notebook", "python", nb.jupyter));
     std::vector<Kernel::Waiting> next_ones;
     for (const NotebookTab::Run& r : nb.waiting) {
+        if (nb.running.database || on_database(r.code)) break;  // (those after one on a database wait for it, which takes a blit)
         next_ones.push_back({r.key, r.code, r.at});
         if (is_sql_magic(r.code)) next_ones.back().sql = std::make_shared<const KernelSql>(sql_of(r.code));
     }
@@ -1658,6 +1674,7 @@ void NotebookFeature::next(Doc& d) {
         matlab_.matlab_eval(matlab_section(nb.running.code, d.ed.buf.text(0, d.ed.buf.size())), [this, doc = d.id, key = nb.running.key](const MatlabSaid& e) { matlab_said(doc, key, e); });
         return;
     }
+    if (on_database(nb.waiting.front().code)) return database_begin(d);
     if (!nb.kernel) {
         // (The project's Python first: the cells wait, said to be busy, until it is known.)
         if (const std::string folder = nb_folder(d, workspace_.default_workdir()); !python_.python_known(folder)) {
@@ -1677,6 +1694,57 @@ void NotebookFeature::next(Doc& d) {
     if (is_sql_magic(nb.running.code)) return nb.kernel->run_sql(nb.running.key, sql_of(nb.running.code), nb.running.at);  // (over the frames of the notebook's own kernel, by DuckDB in it)
     if (nb.running.debug) return debug_begin(d);
     nb.kernel->run(nb.running.key, nb.running.code, notebooks_.nb_view_room(d), workspace_.config().python_autoreload, nb.running.at);
+}
+
+void NotebookFeature::database_run(DatabaseAsk ask) { notebooks_.sql_cell_run(std::move(ask)); }
+u64 NotebookFeature::database_rows(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows) { return notebooks_.sql_cell_rows(tab, title, std::move(rows)); }
+
+// The next cell waiting, which names a database, sent there; what it gave
+// put in the notebook, and the next sent.
+void NotebookFeature::database_begin(Doc& d) {
+    NotebookTab& nb = *d.nb;
+    nb.running = std::move(nb.waiting.front());
+    nb.waiting.pop_front();
+    nb.started = false;
+    nb.outs.clear();
+    nb.clear_next = false;
+    DatabaseAsk ask;
+    nb.running.database = ask.stop;
+    ask.code = nb.running.code, ask.path = d.ed.path;
+    ask.began = [this, doc = d.id, run = ask.stop](const std::string&) {
+        Doc* const x = docs_.find_doc(doc);
+        if (x && x->nb && x->nb->running.database == run) x->nb->started = true;
+    };
+    ask.done = [this, doc = d.id, run = ask.stop](const DatabaseSaid& said) { database_said(doc, run, said); };
+    database_run(std::move(ask));
+}
+
+void NotebookFeature::database_said(u64 doc, const std::stop_source& run, const DatabaseSaid& said) {
+    Doc* const d = docs_.find_doc(doc);
+    if (!d || !d->nb || d->nb->running.database != run) return;  // (let go of meanwhile)
+    NotebookTab& nb = *d->nb;
+    const u64 key = nb.running.key;
+    status_.redraw();
+    if (!said.why.empty()) {  // (not run: what it gave before stays)
+        status_.notify("Not run: " + said.why, 1);
+        nb.running = {};
+        remodel(*d, [&](NotebookCell& c) {
+            if (c.key == key) c.busy = false;
+        });
+        drop_waiting(*d);
+        return;
+    }
+    for (const std::string& o : said.outputs) nb.outs.add(o);
+    nb.count = -1;  // (no kernel counts it)
+    nb.rows.erase(key), nb.database_rows.erase(key);
+    if (said.rows) nb.database_rows[key] = {said.rows, said.title};
+    nb.costs[key].ran({said.ms});  // (its time: the database's memory is not known)
+    put_running(*d, false);
+    nb.running = {};
+    if (nb.costs_doc) costs_shown(*d, false);
+    if (!said.ok) drop_waiting(*d);  // (as Jupyter: after an error, nothing more)
+    if (nb.waiting.empty()) nb.reacting = false;
+    next(*d);
 }
 
 // What the kernels have said, put in their notebooks: a cell started (its
@@ -1785,7 +1853,7 @@ void NotebookFeature::sync() {
                     if (is_sql_magic(nb.running.code)) {
                         json::Doc said;
                         const json::Value r = said.parse(e.text) ? said.root()["result"] : json::Value();
-                        nb.rows.erase(nb.running.key);
+                        nb.rows.erase(nb.running.key), nb.database_rows.erase(nb.running.key);
                         if (!r["path"].str().empty()) nb.rows[nb.running.key] = {std::string(r["path"].str()), sql_rows_title(r["name"].str(), nb.running.code)};
                     }
                     nb.count = e.count;
@@ -1812,6 +1880,7 @@ void NotebookFeature::sync() {
                     break;
                 case Kernel::Event::kEnded: {
                     gone = true;
+                    const bool went = !nb.running.database;  // (the cell running: one on a database goes on)
                     nb.asks.reset();
                     nb.values_due = 0;  // (what was asked of it will not come)
                     nb.past = false;
@@ -1820,8 +1889,8 @@ void NotebookFeature::sync() {
                     if (std::string host, there; nb.lost.empty() && e.flag && split_remote(d.ed.path, &host, &there)) nb.lost = host;  // (the machine lost it: connected again already)
                     if (!nb.lost.empty()) {  // (its connection went: that is why)
                         status_.notify("The kernel has stopped: the connection to " + nb.lost + " was lost", 2);
-                        if (nb.running.key) put_running(d, false), touched = false;
-                        nb.running = {};
+                        if (nb.running.key && went) put_running(d, false), touched = false;
+                        if (went) nb.running = {};
                         drop_waiting(d);
                         break;
                     }
@@ -1838,8 +1907,8 @@ void NotebookFeature::sync() {
                     const std::string said = "The kernel has stopped" + (why.empty() ? std::string() : ": " + last);
                     status_.notify(said, 2, nl == std::string::npos ? std::string() : said + "\n" + why);
                     if (nb.running.key && nb.kernel->remote()) build_.ran_there(d.ed.path);
-                    if (nb.running.key) put_running(d, false), touched = false;
-                    nb.running = {};
+                    if (nb.running.key && went) put_running(d, false), touched = false;
+                    if (went) nb.running = {};
                     drop_waiting(d);
                     break;
                 }
@@ -1910,6 +1979,7 @@ void NotebookFeature::interrupt() {
     Doc* d = notebooks_.nb_of(*docs_.front_doc());
     if (!d) return status_.notify("Not a notebook");
     if (d->nb->lang == "matlab") return matlab_.matlab_interrupt();
+    if (d->nb->running.database) return static_cast<void>(d->nb->running.database->request_stop());
     if (d->nb->kernel && d->nb->running.key) d->nb->kernel->interrupt();
 }
 
@@ -1938,7 +2008,7 @@ void NotebookFeature::restart() {
 
 // A notebook's tab closed: its kernel ends.
 void NotebookFeature::forget(const Doc& d) {
-    if (!d.nb || !d.nb->kernel) return;
+    if (!d.nb || (!d.nb->kernel && !d.nb->running.database)) return;
     end_kernel(*d.nb);  // (kept or not: it goes with its tab)
     d.nb->running = {};
     d.nb->waiting.clear();

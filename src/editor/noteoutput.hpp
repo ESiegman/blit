@@ -42,6 +42,11 @@ namespace blit {
 // given, text, data, a diagram, markup). "sql" (duckdb too) has none of its
 // own: it is run in the one that has the data (kernelsql.hpp).
 std::string note_kernel(std::string_view lang);
+// SQL that names its database (-- blit: query ADDRESS) runs on that, in no
+// kernel: "sql ADDRESS" is what stands in a kernel's place for the cells of
+// each. Whether it is one, and the language of any kernel's cells ("sql").
+inline bool note_database(std::string_view kernel) { return kernel.starts_with("sql "); }
+inline std::string note_cell_language(const std::string& kernel) { return note_database(kernel) ? "sql" : kernel; }
 
 struct NoteSaid {
     enum Kind : u8 { kText, kError, kMarkdown, kPicture } kind = kText;
@@ -90,9 +95,10 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text, const NoteUsedFil
 // Those of the cells above cell `k` that it can depend on: its kernel's; for
 // SQL, which reads any kernel's data frames, every one's that has them; and
 // SQL whose rows have a name (-- blit: as NAME), which are given to them all.
-// Not those that are a part of something else.
+// SQL on a database: those above that write to the same one. Not those that
+// are a part of something else.
 std::vector<size_t> note_run_above(const std::vector<NoteRunCell>& cells, size_t k);
-bool note_frames(std::string_view kernel);  // (whether it can have data frames: a shell has none, nor what blit runs of C, C++, Lua and MATLAB)
+bool note_frames(std::string_view kernel);  // (whether it can have data frames: a shell has none, nor a database, nor what blit runs of C, C++, Lua and MATLAB)
 
 // The hash of a run of a cell: of its code, and what it could depend on
 // (note_run_above, or what it says it uses). `code`: a cell's
