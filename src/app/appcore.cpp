@@ -1223,6 +1223,13 @@ struct App::Lent final : AppCore {
     bool nb_script(const Doc& d) override { return NotebookFeature::script(d); }
     std::optional<PyFound> python_known(const std::string& dir) override { return app.python().known(dir); }
     void python_when(const std::string& dir, std::function<void()> then) override { app.python().when(dir, std::move(then)); }
+    void python_exe_when(const std::string& dir, std::function<void(const std::string& exe)> then) override {
+        if (dir.empty() || is_remote(dir)) return then({});
+        app.python().when(dir, [this, dir, then] {
+            const std::optional<PyFound> py = app.python().known(dir);
+            then(py && py->missing.empty() ? py->exe : std::string());
+        });
+    }
     void python_again(bool full) override { app.python().again(full); }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     void git_commit() override { app.git().command("commit", {}); }
@@ -2577,7 +2584,7 @@ struct App::Features {
     NoteMoveFeature note_moves{notes, core, core, core, core, core};
     NotePlanFeature note_plan{notes, note_moves, core, core, core, core, core};
     NoteTableFeature note_tables{notes, note_moves, core, core, core, core, core, core};
-    HexDiffFeature hexdiffs{core, core, core, core, core, core};
+    HexDiffFeature hexdiffs{core, core, core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
@@ -2585,7 +2592,7 @@ struct App::Features {
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core, core};
     AsicFlowFeature asic_flow{fpga_runs, floorplan, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core, core};
-    BinaryFeature binary{core, core, core, core, core, core, core, core, core};
+    BinaryFeature binary{core, core, core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
     GraphicsFeature graphics{core, core, core, core, core, core, core, core, core};
@@ -2643,12 +2650,12 @@ struct App::Features {
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};
-    TestbenchFeature testbenches{core, core, core, core, core, core};
+    TestbenchFeature testbenches{core, core, core, core, core, core, core};
     RunsFeature recent_runs{core, core, core, core, core, core, core};
     EncodingFeature encodings{core, core, core};
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
-    DoctorFeature doctor_tools{core, core, core, core};
+    DoctorFeature doctor_tools{core, core, core, core, core, core};
     FwImageFeature fwimage{binary, core, core, core, core, core, core, core, core, core};
     VariantFeature variants{core, core, core, core, core};
     CmdBenchFeature cmd_bench{core, core, core, core, core};
@@ -2687,13 +2694,13 @@ struct App::Features {
     ArtifactsFeature artifacts{core, core, core, core, core};
     Ppk2Feature ppk2{core, core, core, core, core, core, core};
     PowerFeature power{core, core, core, core, core, core, core, core};
-    ScpiFeature scpi{core, core, core, core, core, core};
-    OscilloscopeFeature oscilloscope{core, core, core, core, core};
-    RailsFeature rails{core, core, core, core, core, core};
+    ScpiFeature scpi{core, core, core, core, core, core, core};
+    OscilloscopeFeature oscilloscope{core, core, core, core, core, core};
+    RailsFeature rails{core, core, core, core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
     FarmFeature board_farm{core, core, core, core, core, core};
-    CanFeature can_bus{core, core, core, core, core};
-    PacketsFeature packets{core, core, core, core, core, core, core};
+    CanFeature can_bus{core, core, core, core, core, core};
+    PacketsFeature packets{core, core, core, core, core, core, core, core};
     BusTimingFeature bus_timing{core, core, core, core};
     ClockFeature clocks{core, core, core, core, core, core, core};
     PinoutFeature pinouts{core, core, core, core, core};
@@ -2722,7 +2729,7 @@ struct App::Features {
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
     SlxFeature slx{core, core, core, core, core, core};
     CythonFeature cython{core, core, core, core, core};
-    VulnsFeature vulns{core, core, core, core};
+    VulnsFeature vulns{core, core, core, core, core};
     ArrayCmpFeature array_cmp{core, core, core, core, core, core};
     PgoFeature pgo{core, core, core, core, core};
     HlsFeature hls{core, core, core, core, core, core};
@@ -2749,7 +2756,7 @@ struct App::Features {
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
     ArchFeature arch{core, core, core, core, core, core, core, core, core};
-    RefactorStepsFeature refactor_steps{core, core, core, core, core, core, core};
+    RefactorStepsFeature refactor_steps{core, core, core, core, core, core, core, core};
     PlotsFeature plots{core, core, core, core, core, core, core, core, core};
     MatlabFeature matlab{core, core, core, core, core, core, core, core, core, core};
     MatlabCodeFeature matlab_code{core, core, core, core, core, core, core, core, matlab_checks};

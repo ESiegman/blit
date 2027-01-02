@@ -156,6 +156,6 @@ std::string command(const FarmBoard& b, FarmDo what, const FarmSettings& s, cons
 
 }  // namespace
 
-const FarmKind kFarmLabgrid{"labgrid", "Labgrid", "labgrid-client", "pip install labgrid", list, read, command, nullptr, nullptr};
+const FarmKind kFarmLabgrid{"labgrid", "Labgrid", "labgrid-client", list, read, command, nullptr, nullptr};
 
 }  // namespace blit

@@ -12,7 +12,7 @@ namespace blit {
 
 std::string valgrind_command(const ValgrindTool& tool, const std::string& xml, const std::string& program, const std::string& args) {
     const std::string flags = tool.flags;
-    return "if ! command -v valgrind >/dev/null 2>&1; then echo 'Valgrind is not installed (it runs on Linux; apt install valgrind, dnf install valgrind)' >&2; exit 127; fi; "
+    return "if ! command -v valgrind >/dev/null 2>&1; then echo 'valgrind is not installed (it runs on Linux)' >&2; exit 127; fi; "
            "(umask 077; : >" + sh_word(xml) + "); valgrind --tool=" + tool.name + (flags.empty() ? "" : " " + flags) + " --xml=yes --xml-file=" + sh_word(xml) +
            " --child-silent-after-fork=yes -- " + sh_word(program) + (args.empty() ? std::string() : " " + args);
 }

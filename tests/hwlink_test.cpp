@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include "hwlink.hpp"
+#include "missing.hpp"
 #include "ppk2.hpp"
 
 using namespace blit;
@@ -219,7 +220,7 @@ int main() {
         m.argv = {"blit-no-such-program"};
         HwLink none(m);
         none.open();
-        check("a program that is not there", until([&] { return none.closed(); }) ? none.take().why : "started", "blit-no-such-program is not installed");
+        check("a program that is not there", until([&] { return none.closed(); }) ? none.take().why : "started", not_installed_quiet("blit-no-such-program", ""));
     }
     {
         // One that is written to: each line asked for by itself, and refused by itself.

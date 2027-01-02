@@ -19,6 +19,7 @@
 #include "hdlindex.hpp"
 #include "libfuzz.hpp"
 #include "lsp.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "rtlfuzz.hpp"
 #include "rtlwidth.hpp"
@@ -43,7 +44,7 @@ void FuzzFeature::hdl_fuzz() {
     if (hdl_tools_.hdl_wait_far([this] { hdl_fuzz(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
-    if (Lsp::find_program("verilator").empty()) return status_.notify("Fuzzing builds the design with Verilator, which is not on the PATH", 1);
+    if (Lsp::find_program("verilator").empty()) return status_.notify("Fuzzing builds the design with Verilator: " + not_installed("verilator", ""), 1);
     // The modules with inputs: the one the cursor is in first, then the tops, then the rest.
     std::string here;
     if (const Doc* d = docs_.front_doc(); d && !d->ed.path.empty()) {

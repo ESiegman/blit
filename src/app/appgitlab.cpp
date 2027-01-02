@@ -29,6 +29,7 @@
 #include "git.hpp"
 #include "json.hpp"
 #include "look.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "uri.hpp"
 
@@ -51,7 +52,7 @@ std::string glab_program() {
 std::string glab_failed(int code, const std::string& out, const std::string& err) {
     const std::string& said = err.empty() ? out : err;
     const std::string first = said.substr(0, said.find('\n'));
-    if (code < 0 || code == 127) return "glab (GitLab's command) is not installed here";
+    if (code < 0 || code == 127) return not_installed("glab", "") + " (GitLab's command)";
     if (gitlab_not_signed_in(said)) return "glab is not signed in to GitLab: run glab auth login in a terminal";
     if (said.find("none of the git remotes") != std::string::npos || said.find("no git remotes") != std::string::npos) return "This repository has no GitLab remote";
     return "glab: " + first;

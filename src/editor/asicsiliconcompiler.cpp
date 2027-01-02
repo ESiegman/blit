@@ -562,6 +562,7 @@ void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vect
     constexpr int kMost = 64;  // (scripts looked at, as Python's own are)
     int looked = 0;
     std::optional<std::string> missing;
+    std::string install;  // (what would put it right: missing.hpp's key)
     std::string bin;  // (its programs' folder, in the project's environment)
     const bool uv = std::ranges::any_of(files, [](const FsEntry& e) { return !e.dir && e.name == "uv.lock"; });
     for (const FsEntry& e : files) {
@@ -574,7 +575,8 @@ void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vect
             std::string host, there;
             (void)split_remote(root, &host, &there);
             if (!uv && !bin.empty() ? fs_kind(root + "/" + bin + "smake") != 1 : !uv && Engine::which(host, "smake").empty())
-                *missing = "SiliconCompiler is not installed on " + machine_name(host) + (bin.empty() ? " (no smake on the PATH)" : " in " + bin.substr(0, bin.size() - 5)) + ": pip install siliconcompiler";
+                *missing = "SiliconCompiler is not installed on " + machine_name(host) + (bin.empty() ? " (no smake on the PATH)" : " in " + bin.substr(0, bin.size() - 5));
+            if (!missing->empty()) install = python_need("siliconcompiler", bin.empty() ? std::string() : (host.empty() ? root : there) + "/" + bin + "python");
         }
         {
             Scripts& s = scripts();
@@ -588,10 +590,10 @@ void tasks(const std::string& root, const std::vector<FsEntry>& files, std::vect
         // (smake first: it has its own Python, which need not be the PATH's.)
         for (const Function& f : own ? std::vector<Function>() : all) {
             const std::string_view what = kind_of(f.body);
-            flow_task("SiliconCompiler", std::string(what == "Flow" ? kind_of(text) : what) + ": " + e.name + ", " + f.name, with + "smake" + (e.name == "make.py" ? "" : " --file " + sh_word(e.name)) + " " + f.name, *missing, out);
+            flow_task("SiliconCompiler", std::string(what == "Flow" ? kind_of(text) : what) + ": " + e.name + ", " + f.name, with + "smake" + (e.name == "make.py" ? "" : " --file " + sh_word(e.name)) + " " + f.name, *missing, out).install = install;
         }
         if (main || all.empty())
-            flow_task("SiliconCompiler", std::string(kind_of(text)) + ": " + e.name, own ? "uv run --script " + sh_word(e.name) : with + (uv ? "python " : bin.empty() ? "python3 " : "python ") + sh_word(e.name), own ? std::string() : *missing, out);
+            flow_task("SiliconCompiler", std::string(kind_of(text)) + ": " + e.name, own ? "uv run --script " + sh_word(e.name) : with + (uv ? "python " : bin.empty() ? "python3 " : "python ") + sh_word(e.name), own ? std::string() : *missing, out).install = own ? std::string() : install;
     }
 }
 

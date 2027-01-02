@@ -235,9 +235,9 @@ bool ImagesFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
         status_.redraw();
         return true;
     }
-    // (Not held: an inspector's value under the mouse, on its bottom row.)
+    // (Not held: the pixel under the mouse, on its bottom row.)
     layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
-        if (d.image && ImageTabs::is_data(*d.image) && pictures().tabs.hover(*d.image, px, py)) status_.redraw();
+        if (d.image && pictures().tabs.hover(*d.image, px, py)) status_.redraw();
     });
     return false;
 }
@@ -281,10 +281,10 @@ void ImagesFeature::compare_pick() {
 }
 
 // The image tab in front (the first there is), as the tests see it.
-std::string ImagesFeature::dump() {
+std::string ImagesFeature::dump(const std::string& what) {
     std::string out;
     layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
-        if (out.empty() && d.image) out = pictures().tabs.dump(*d.image);
+        if (out.empty() && d.image) out = pictures().tabs.dump(*d.image, what);
     });
     return out.empty() ? "no image tab" : out;
 }

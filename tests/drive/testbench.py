@@ -53,7 +53,7 @@ def test_cocotb_written(t):
     t.write("p/.blit/sim.json", '{"configs": [{"name": "mine", "simulator": "xcelium", "filelists": ["files.f"]}]}')
     got = run(t, p, "command:Write a cocotb testbench for a module…;frame;key:Return;settle;frame;tabsdump;toastdump", p + "/rtl/counter.sv")
     t.check("opened", "test_counter.py" in got, True)
-    t.check("what is missing is named", ("Written: cocotb_counter/test_counter.py, for Xcelium. " in got, "Xcelium's xrun is not on the PATH" in got, "cocotb is not on the PATH (pip install cocotb)" in got),
+    t.check("what is missing is named", ("Written: cocotb_counter/test_counter.py, for Xcelium. " in got, "Xcelium's xrun is not installed on %s" % t.machine in got, "cocotb is not installed on %s" % t.machine in got),
             (True, True, not any(os.path.exists(d + "/cocotb-config") for d in t.env["PATH"].split(":") + ["/usr/local/bin", "/opt/homebrew/bin"])))
     make = open(p + "/cocotb_counter/Makefile").read()
     for what, part in (("its source", "VERILOG_SOURCES = \\\n    $(CURDIR)/../rtl/counter.sv\n"), ("the list's macros", " -DCOUNTED=1"), ("its top", "COCOTB_TOPLEVEL = counter\nCOCOTB_TEST_MODULES = test_counter\n")):
@@ -116,7 +116,7 @@ def test_uvm_written(t):
     p = project(t, "b")
     t.write("b/.blit/sim.json", '{"active": "mine", "configs": [{"name": "mine", "simulator": "xcelium", "filelists": ["files.f"]}]}')
     got = run(t, p, "command:Write a UVM testbench for a module…;frame;key:Return;settle;frame;toastdump", p + "/rtl/counter.sv")
-    t.check("the project's own simulator, not here: said", "Xcelium's xrun is not on the PATH" in got, True)
+    t.check("the project's own simulator, not here: said", "Xcelium's xrun is not installed on %s" % t.machine in got, True)
     t.check("its configuration kept", [(c["name"], c.get("options")) for c in json.load(open(p + "/.blit/sim.json"))["configs"]], [("mine", None), ("counter_uvm", ["-uvm"])])
     p = project(t, "b")
     t.write("b/.blit/sim.json", "{ not json")

@@ -707,6 +707,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `jupyterspecs.cpp, jupyterspecs.hpp`: The Jupyter kernels there are (their kernelspecs), and which runs a language
 - `kanban.cpp, kanban.hpp`: The project board: a project's TODO comments and its notes' tasks as cards in columns by how far they are, beside its decision records.
+- `keptbuilds.cpp, keptbuilds.hpp`: The builds kept of a project's programs, to compare a later one with (appbinearlier.cpp offers them)
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
 - `kerneldata.hpp`: Data shared by kernels and blit
 - `kerneldatapy.cpp`: Python's side of the data kernels and blit share (kerneldata.hpp)
@@ -911,6 +912,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `perfhud.cpp, perfhud.hpp`: What the performance HUD shows (appperfhud.cpp draws it), and the last commands, which a crash report of blit's own carries (crash.cpp).
 - `pgo.cpp, pgo.hpp`: Profile-guided optimization and BOLT for a CMake project's program
 - `picturelink.cpp, picturelink.hpp`: A picture put into a document
+- `picturepixels.cpp, picturepixels.hpp`: A picture's own pixels, for the value of the one under the mouse in its tab's bottom row (imagetabs.cpp reads them on a thread, the first time the mouse is o...
 - `picturestore.cpp, picturestore.hpp`: The pictures: image files read on threads of their own (picture.h: the system's reader) and put on the GPU, for an image file's tab, the Markdown preview and...
 - `pie.cpp`: Pie charts (pie): a disc cut into wedges, each a slice's share of the whole, its percentage on it where it fits
 - `pinlist.cpp, pinlist.hpp`: The pins of a project as one list (pinuse.hpp), as a tab's text
@@ -1074,6 +1076,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `smpsession.cpp, smpsession.hpp`: A device updated over SMP (smp.hpp), one step after another
 - `softcore.cpp, softcore.hpp`: The processors and the peripherals blit has bare-metal code for, a row each (softcore.cpp)
 - `softproj.cpp, softproj.hpp`: A bare-metal project for a processor in an FPGA design, made from its hardware handoff (handoff.hpp) with the code softcore.hpp has for it
+- `sourcegit.cpp, sourcegit.hpp`: Git asked about a project's sources on a worker of blit's own, for what keeps something at their commit (an FPGA build: appfpgakeep.hpp; a build's program: k...
 - `sourcestate.cpp, sourcestate.hpp`: Which commit a run's sources were.
 - `spack.cpp, spack.hpp`: A project's Spack environment
 - `spec.cpp, spec.hpp`: Formal specifications checked
@@ -1260,7 +1263,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appbigfile.cpp`: A file's text as it opens (textscan.hpp finds it)
 - `appbinabi.cpp`: "Check the ABI against an earlier commit…" and "…against another build…"
 - `appbinary.cpp, appbinary.hpp`: The binary inspector in the window (appbinary.cpp)
-- `appbinsize.cpp`: "Show where the bytes are" and "Compare the sizes with an earlier build…"
+- `appbinearlier.cpp`: An earlier build chosen in one way, for every tab of the binary inspector that compares two (Size, Compare and ABI)
+- `appbinsize.cpp`: "Show where the bytes are"
 - `appbitfields.cpp, appbitfields.hpp`: "Show the bit fields of the number at the cursor" (appbitfields.cpp)
 - `appble.cpp, appble.hpp`: "Scan for BLE devices…" (appble.cpp)
 - `appblitcrash.cpp, appblitcrash.hpp`: (appblitcrash.cpp): a feature of its own, through the parts of AppCore it takes.

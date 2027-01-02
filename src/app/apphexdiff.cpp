@@ -31,9 +31,12 @@
 #include "gitpanel.hpp"
 #include "vcs.hpp"
 #include "hexdiff.hpp"
+#include "imagetabs.hpp"
+#include "lfs.hpp"
 #include "notebook.hpp"
 #include "picture.h"
 #include "remote.hpp"
+#include "texdata.hpp"
 
 namespace blit {
 
@@ -62,6 +65,14 @@ u8 diff_kind_of(const std::string& path, std::string_view head) {
     if (path.ends_with(".pdf") || path.ends_with(".PDF")) return kDiffPdf;
     if (binary_name(path) || head.find('\0') != std::string_view::npos) return kDiffBytes;
     return kDiffText;
+}
+
+// A picture by its name, as Git's diffs have it (not an array: its numbers
+// are not a picture's), and not a Git LFS pointer that stands for one.
+bool picture_file(const std::string& path) {
+    if (!ImageTabs::is_picture_path(path) && (!texture_path(path) || path.ends_with(".npy"))) return false;
+    LfsPointer pointer;
+    return is_remote(path) || !lfs_pointer_here(path, &pointer);
 }
 
 u64 hash_text(std::string_view s) {
@@ -181,46 +192,64 @@ struct HexDiffTab {
 };
 
 // "Compare the bytes with another file…" (bytes) and "Compare with another
-// file…" (as suits the file in front): it with one chosen.
+// file…" (as suits the two): the one in front with one chosen.
 void HexDiffFeature::pick(bool bytes) {
     const Doc* d = docs_.front_doc();
     const std::string a = d && !d->file().empty() ? (is_remote(d->file()) ? d->file() : full_path(d->file())) : std::string();
     if (a.empty()) return status_.notify("Not a file", 1);
+    // (from the file's own folder)
+    const size_t slash = a.find_last_of('/');
+    const std::string from = is_remote(a) || slash == std::string::npos ? std::string() : a.substr(0, slash + 1);
+    status_.ask_file(std::string(bytes ? "Compare the bytes of " : "Compare ") + leaf_of(a) + " with", from, [this, a, bytes](const std::string& chosen) {
+        if (chosen.empty()) return;
+        const std::string b = is_remote(chosen) ? chosen : full_path(chosen), name = leaf_of(b);
+        compare(a, b, leaf_of(a), name == leaf_of(a) ? "B" : name, bytes);
+    });
+}
+
+// Two files compared as suits them (blit --diff, a folder compare's
+// Enter): the tab's document. Names given are shown in place of the files'.
+u64 HexDiffFeature::files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) {
+    if (name_a.empty()) name_a = leaf_of(a);
+    if (name_b.empty()) name_b = leaf_of(b);
+    if (name_b == name_a) name_b += " (B)";
+    return compare(a, b, std::move(name_a), std::move(name_b), false);
+}
+
+u64 HexDiffFeature::compare(const std::string& a, const std::string& b, std::string name_a, std::string name_b, bool bytes) {
     u8 kind = kDiffBytes;
     if (!bytes) {
+        if (picture_file(a) && picture_file(b)) return pictures(a, b, name_a, name_b);
         std::string head;
         if (!is_remote(a)) fs_read(a, &head, 8000);
         kind = diff_kind_of(a, head);
     }
-    // (from the file's own folder)
-    const size_t slash = a.find_last_of('/');
-    const std::string from = is_remote(a) || slash == std::string::npos ? std::string() : a.substr(0, slash + 1);
-    status_.ask_file(std::string(bytes ? "Compare the bytes of " : "Compare ") + leaf_of(a) + " with", from, [this, a, kind](const std::string& chosen) {
-        if (chosen.empty()) return;
-        const std::string b = is_remote(chosen) ? chosen : full_path(chosen);
-        HexSide sa, sb;
-        sa.path = a, sa.name = leaf_of(a);
-        sb.path = b, sb.name = leaf_of(b) == sa.name ? "B" : leaf_of(b);
-        // (the title first: the arguments' order is the compiler's)
-        Doc& tab = tab_for(sa.name + " \xE2\x87\x84 " + sb.name + (kind == kDiffBytes ? " (bytes)" : ""));
-        run(tab, std::move(sa), std::move(sb), kind);
-    });
-}
-
-// Two files compared as suits the first (blit --diff, a folder compare's
-// Enter): the tab's document. Names given are shown in place of the files'.
-u64 HexDiffFeature::files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) {
-    std::string head;
-    if (!is_remote(a)) fs_read(a, &head, 8000);
-    const u8 kind = diff_kind_of(a, head);
     HexSide sa, sb;
-    sa.path = a, sa.name = name_a.empty() ? leaf_of(a) : std::move(name_a);
-    sb.path = b, sb.name = name_b.empty() ? leaf_of(b) : std::move(name_b);
-    if (sb.name == sa.name) sb.name += " (B)";
+    sa.path = a, sa.name = std::move(name_a);
+    sb.path = b, sb.name = std::move(name_b);
+    // (the title first: the arguments' order is the compiler's)
     Doc& tab = tab_for(sa.name + " \xE2\x87\x84 " + sb.name + (kind == kDiffBytes ? " (bytes)" : ""));
     const u64 id = tab.id;
     run(tab, std::move(sa), std::move(sb), kind);
     return id;
+}
+
+// Two pictures, side by side in the picture compare (the tab open on these
+// two, made again).
+u64 HexDiffFeature::pictures(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b) {
+    const std::string title = name_a + " \xE2\x87\x84 " + name_b;
+    Doc* d = layout_.tab_titled(title, [](const Doc& o) { return o.image && ImageTabs::is_data(*o.image); });
+    if (!d) {
+        d = docs_.new_doc();
+        d->title = title;
+        d->read_only = true;
+        docs_.show_doc(d->id);
+        panels_.panel_focus(false);
+    }
+    d->image = views_.picture_compare(a, b, name_a, name_b);
+    ImageTabs::beside(*d->image);
+    status_.redraw();
+    return d->id;
 }
 
 // A tab for a hex diff of that title (the one open, made again).

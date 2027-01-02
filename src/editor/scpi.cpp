@@ -23,6 +23,7 @@
 #include <functional>
 
 #include "base64.hpp"
+#include "missing.hpp"
 #include "process.hpp"
 #include "serial.hpp"
 #include "sockets.hpp"
@@ -225,7 +226,7 @@ constexpr const char* kVisaHelper =
     "try:\n"
     "    import pyvisa\n"
     "except ImportError:\n"
-    "    print('!PyVISA is not installed (pip install pyvisa pyvisa-py)', flush=True); sys.exit(3)\n"
+    "    print('none', flush=True); sys.exit(3)\n"
     "try:\n"
     "    rm = pyvisa.ResourceManager(sys.argv[3] if len(sys.argv) > 3 else '')\n"
     "    def opened():\n"
@@ -267,7 +268,7 @@ constexpr const char* kVisaHelper =
 class VisaLink : public ScpiLink {
 public:
     using Start = std::function<std::unique_ptr<FdLink>(std::string* why)>;  // (the helper, started)
-    explicit VisaLink(Start start) : start_(std::move(start)) {}
+    VisaLink(Start start, std::string python) : start_(std::move(start)), python_(std::move(python)) {}
     // The helper started and the instrument opened, unless they are; a
     // helper that gave no answer in time replaced by another.
     bool in_step(std::string* why) override {
@@ -301,6 +302,11 @@ private:
             return false;
         }
         if (got == "ready") return true;
+        if (got == "none") {
+            missing_note(python_need("pyvisa", python_), "");
+            *why = "this address is opened through PyVISA, and " + not_installed_quiet("PyVISA", "");
+            return false;
+        }
         *why = !got.empty() && got[0] == '!' ? got.substr(1) : "PyVISA's helper said " + got;
         return false;
     }
@@ -316,6 +322,7 @@ private:
         return true;
     }
     Start start_;
+    std::string python_;  // (what its helper runs with)
     std::unique_ptr<FdLink> link_;
 };
 
@@ -487,6 +494,7 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
                 ProcessSpec spec;
                 spec.argv = {python && *python ? python : "python3", "-u", "-c", kVisaHelper, a.resource, std::to_string(timeout_ms)};
                 if (backend && *backend) spec.argv.emplace_back(backend);
+                if (!python || !*python) spec.argv = python_argv(std::move(spec.argv), a.python, "pyvisa");
                 spec.in = spec.out = Stdio::kPipe, spec.err = Stdio::kInherit;
                 Process p;
                 if (std::string e; !process_start(spec, &p, &e)) {
@@ -495,7 +503,10 @@ std::unique_ptr<ScpiLink> scpi_open(const ScpiAddress& a, int timeout_ms, std::s
                 }
                 ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
                 return std::make_unique<FdLink>(p.out, p.in, timeout_ms + 10000, quit, FdLink::After::kNever, FdLink::Open{}, p.pid);
-            });
+            }, [&] {
+                const char* said = std::getenv("BLIT_SCPI_PYTHON");
+                return said && *said ? std::string(said) : a.python.empty() ? std::string("python3") : a.python;
+            }());
             // (opening may take a while)
             if (!link->in_step(why)) return nullptr;
             return link;

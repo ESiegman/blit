@@ -504,6 +504,8 @@ bool App::command_key(const SDL_KeyboardEvent& k) {
         if (settings_key(k)) return true;
     } else if (text_keys && pane_->doc->dired) {
         if (dired().key(k)) return true;
+    } else if (text_keys && doctor_tools().key(k)) {  // (Enter on an absent program in the toolchains' report)
+        return true;
     } else if (git().view_key(k)) {
         return true;
     }

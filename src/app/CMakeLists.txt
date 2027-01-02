@@ -20,6 +20,7 @@ add_executable(blit
   appbenchres.cpp
   appgraphics.cpp
   appbinary.cpp
+  appbinearlier.cpp
   appbinabi.cpp
   appbinsize.cpp
   appbitfields.cpp

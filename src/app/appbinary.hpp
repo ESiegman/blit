@@ -4,18 +4,22 @@
 // map (bininspect.hpp has what it shows), and the commands that lead to one
 // of its tabs: a board's sizes and those of its earlier builds
 // (appbinsize.cpp), two files compared, a library's ABI against an earlier
-// build's (appbinabi.cpp), a file's bytes. A feature of its
+// build's (appbinabi.cpp), a file's bytes; the builds kept to compare with,
+// and the one list an earlier one is chosen from (appbinearlier.cpp). A feature of its
 // own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
 #include <map>
 #include <memory>
+#include <stop_token>
 #include <string>
+#include <utility>
 
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
 #include "frameaccess.hpp"
+#include "gitaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
@@ -29,15 +33,16 @@ class BinView;
 struct BytesHere;  // (bytevalues.hpp)
 class Font;
 class UiPaint;
-struct AbiCommitBuild;
 struct BinFile;
+struct EarlierBuild;  // (bininspect.hpp)
 struct FrameDesc;
+struct KeptBuild;  // (keptbuilds.hpp)
 struct SizeTree;
 struct Theme;
 
 class BinaryFeature {
 public:
-    BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame, WriteAccess& writes);
+    BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame, WriteAccess& writes, GitAccess& repo);
     ~BinaryFeature();
 
     // Whether a file chosen in the tree opens here (by its name and first
@@ -60,11 +65,14 @@ public:
     void browse();  // the files inside the image in front (or one asked for), as a folder of the Files tab
     void contents();        // the filesystems, archives and images inside it
     void parts();           // what it is made of (SBOM)
-    void compare_ask();     // the front inspector's file, else the board's, with one chosen
-    void compare_builds();  // an older build and a newer one, both chosen
-    void sizes(const std::string& before = {});  // where the board's bytes are; against a map kept from an earlier build
-    void sizes_pick();                           // one of those maps chosen
-    void abi_ask(bool commit);                   // the ABI tab of a library, against a file or a commit, chosen
+    void compare_ask();     // the front inspector's file, else the board's or the project's program, with an earlier build
+    void compare_builds();  // the same, of a file asked for where there is none
+    void sizes();           // where the board's bytes are
+    void sizes_pick();      // the program's sizes against an earlier build's
+    void abi_ask(bool commit);  // the ABI tab of a library or program, against an earlier build (`commit`: the project built first)
+    // A build task that began at `started_at` went well, and made `program`
+    // ("": not known): it, the board's image and the libraries it made are kept.
+    void built(const std::string& program, i64 started_at);
     bool hex();                                  // the file in front as bytes, if it is one of these
     bool hex_go();                               // the Hex tab's own "Go to an offset…"
     bool hex_find(int key);                      // its own "Find bytes…" (f), and the next (.) or the one before (,)
@@ -88,8 +96,8 @@ public:
     std::string dump(const std::string& arg);  // (the tests)
 
 private:
-    void sizes_choose(const std::string& dir, const std::vector<std::string>& kept);
     struct Tab;
+    struct Earlier;  // (an earlier build being chosen: appbinearlier.cpp)
     bool hex_press(int key);
     Tab* front();
     BinView* front_view(std::string* path = nullptr);  // (null: none, or not read yet)
@@ -103,10 +111,20 @@ private:
     void to_view(Then then, const std::string& prompt, bool any = true);  // (`any`: a text in front too, as its bytes)
     std::string board_elf();  // the run configuration's ("": it has none)
     void abi_file(const std::string& prompt, std::function<void(const std::string&)> go);  // the library a command is on
-    void abi_commit(const std::string& file);                                               // a commit chosen, and what builds it
-    void abi_build(const std::string& file, const std::string& top, const std::string& hash, const std::string& name);
-    void abi_run(const std::string& file, const AbiCommitBuild& b, const std::string& hash, const std::string& name, const std::string& command);
-    void sizes_read(const std::string& elf, const std::string& map, const std::string& before, const std::string& keep_in);
+    std::string program_here();  // the inspector's file in front, the file in front, the board's image, the program the project builds ("": none is here)
+    void with_program(const std::string& prompt, const std::string& tab);  // its tab, or that of a file asked for, and the list of earlier builds
+    void sizes_read(const std::string& elf, const std::string& map, const std::string& keep_in);
+    static std::string keep_shown(const std::string& root, const std::string& file, u64 limit, const std::stop_token& stop);  // (a worker's: why not, if not)
+    // An earlier build of a file chosen for one of its tabs, and given to it.
+    void earlier(const std::string& file, const std::string& tab, const std::string& prompt);
+    void earlier_ask(const std::shared_ptr<Earlier>& e);
+    void earlier_file(const std::shared_ptr<Earlier>& e);
+    void earlier_path(const std::shared_ptr<Earlier>& e, const std::string& path);
+    void earlier_give(const std::shared_ptr<Earlier>& e, const KeptBuild& b, const std::string& name);
+    void earlier_commit(const std::shared_ptr<Earlier>& e, const std::string& rev);
+    void earlier_build_ask(const std::shared_ptr<Earlier>& e, const KeptBuild& at, const std::string& name);
+    void earlier_build(const std::shared_ptr<Earlier>& e, const KeptBuild& at, const std::string& name, const std::string& command);
+    void give(const std::string& file, const std::string& tab, EarlierBuild with);
 
     BufferAccess& docs_;
     PanelHost& panels_;
@@ -117,10 +135,12 @@ private:
     ViewAccess& views_;
     FrameAccess& frame_;
     WriteAccess& writes_;
+    GitAccess& repo_;
     std::map<u64, std::shared_ptr<Tab>> tabs_;  // (by their documents' numbers)
     std::shared_ptr<const SizeTree> sizes_;  // (the board's, as last read)
     std::map<std::string, u64> abi_problems_;  // (each library's set in the Problems list)
-    bool abi_building_ = false;              // (a commit, in the terminal)
+    bool earlier_building_ = false;          // (a commit, in the terminal)
+    std::pair<std::string, std::string> not_kept_;  // (a project, and why its last build is not kept: "" it is)
     int busy_ = 0;
 };
 

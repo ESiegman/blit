@@ -114,7 +114,7 @@ void HdlPkgFeature::deps_fetch() {
     if (!root || is_remote(*root)) return status_.notify("Fetching the HDL dependencies: a project folder on this machine", 1);
     const bool bender = fs_kind(*root + "/Bender.yml") == 1;
     const std::string cmd = bender ? "command -v bender >/dev/null 2>&1 || { echo 'bender is not installed (https://github.com/pulp-platform/bender)' >&2; exit 127; }; bender update && bender checkout"
-                                   : "command -v fusesoc >/dev/null 2>&1 || { echo 'fusesoc is not installed (pip install fusesoc)' >&2; exit 127; }; fusesoc library update";
+                                   : "command -v fusesoc >/dev/null 2>&1 || { echo 'fusesoc is not installed' >&2; exit 127; }; fusesoc library update";
     tasks_.run_command(*root, cmd, bender ? "bender update" : "fusesoc library update");
 }
 

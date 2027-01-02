@@ -14,18 +14,6 @@ namespace blit {
 
 class InputAccess;
 
-// A question: what is asked, which revisions answer it, the one it starts on
-// ("": the first row), and who hears the answer.
-struct RevisionAsk {
-    std::string prompt;
-    RevisionWants wants;
-    std::string start;
-    bool typed = true;  // what is typed and no row has is an answer too
-    bool hash = false;  // the answer is the commit's whole hash, and one there is
-    std::string none;   // said when there is nothing to choose ("": the list opens all the same)
-    std::function<void(const std::string& rev)> chose;
-};
-
 class RevisionChooser {
 public:
     RevisionChooser(Status& status, InputAccess& input, GitAccess& repo) : status_(status), input_(input), repo_(repo) {}
@@ -35,7 +23,7 @@ public:
 private:
     struct Box;
     std::string filter(const std::shared_ptr<Box>& box, const std::string& typed);
-    void show(const std::shared_ptr<Box>& box, const std::string& rev);
+    void show(const std::shared_ptr<Box>& box, const std::string& rev, const std::string& about = {});
     void look(const std::shared_ptr<Box>& box);
     void give(const Box& box);
     void answer(const std::shared_ptr<Box>& box, const std::string& rev, bool typed);

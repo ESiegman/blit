@@ -8,6 +8,7 @@
 #include "fsio.hpp"
 #include "strutil.hpp"
 #include "vfs.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -17,6 +18,24 @@ constexpr u64 kFileMost = 8u << 20;  // (as the search in files: a larger one is
 constexpr size_t kLinesMost = 100'000;  // a search's lines in one file
 
 }  // namespace
+
+std::vector<RefactorReplace> refactor_replaced(const RefactorStep& s, std::string_view text) {
+    std::vector<RefactorReplace> all, out;
+    if (!s.to) return out;
+    auto add = [&](const std::vector<std::string>& what, bool regex, bool word) {
+        for (const std::string& w : what)
+            if (const Vim::Pattern p = Vim::make_pattern(w, regex, true, word); !p.bad() && !p.empty())
+                Vim::replace_each(text, p, *s.to, regex, [&](u64 start, u64 end, std::string&& now) { all.push_back({start, end, std::move(now)}); });
+    };
+    add(s.words, false, true);
+    add(s.texts, false, false);
+    add(s.patterns, true, false);
+    // (Of two over each other the one that starts first, then the longer.)
+    std::ranges::stable_sort(all, [](const RefactorReplace& a, const RefactorReplace& b) { return a.start != b.start ? a.start < b.start : a.end > b.end; });
+    for (RefactorReplace& r : all)
+        if (out.empty() || r.start >= out.back().end) out.push_back(std::move(r));
+    return out;
+}
 
 std::shared_ptr<RefactorCount::Step> RefactorCount::made(const RefactorStep& s) {
     auto to = std::make_shared<Step>();

@@ -34,6 +34,7 @@
 #include "appcommands.hpp"
 #include "applsp.hpp"
 #include "appdesktop.hpp"
+#include "appdoctor.hpp"
 #include "apprecovery.hpp"
 #include "appimage.hpp"
 #include "appremote.hpp"
@@ -282,7 +283,7 @@ void App::doctor() {
     std::string root;
     if (const std::string* r = panel_root()) root = *r;
     else if (char cwd[4096]; ::getcwd(cwd, sizeof cwd)) root = cwd;
-    std::fputs(toolchain_text(toolchain_report(root), 12).c_str(), stdout);
+    std::fputs(toolchain_text(doctor_report(root), 12).c_str(), stdout);
 }
 
 // ---------------------------------------------------------------- keyboard layouts

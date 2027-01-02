@@ -24,7 +24,7 @@ struct GitBranch;
 struct GitStash;
 class Git;       // (git.hpp)
 class Vcs;       // (vcs.hpp)
-struct RevisionAsk;  // (apprevision.hpp)
+struct RevisionAsk;  // (revisions.hpp)
 
 // What the status bar says of the repository (appgit.cpp).
 struct GitSummary {

@@ -36,7 +36,7 @@ def tab(b):
     keys = b.one("bindump").split("|")[1].strip()
     for name, start in (("Overview", "Enter opens a library"), ("Sections", "Enter its bytes"), ("Hex", "n p the next"), ("Symbols", "Enter its source"),
                         ("Debug info", "Enter opens and shuts \u00b7 o its types"), ("Contents", "Enter opens and shuts \u00b7 e takes"), ("Size", "Enter opens and shuts"),
-                        ("Instructions", "Enter the line's source"), ("Compare", "c "), ("Checksums", "a a range"), ("Parts", "Enter where it was found")):
+                        ("Instructions", "Enter the line's source"), ("ABI", "c an older build"), ("Compare", "c "), ("Checksums", "a a range"), ("Parts", "Enter where it was found")):
         if keys.startswith(start):
             return name
     return keys
@@ -53,7 +53,7 @@ def test_a_program(t):
     b = t.blit(p + "/prog.c", size="1600x900", cwd=p)
     try:
         b("open:" + p + "/prog-x64.elf;settle")
-        t.check("its tabs", re.sub(r"\s+", " ", b.one("bindump").split("|")[0]).strip(), "1 Overview 2 Sections 3 Hex 4 Symbols 5 Size 6 Instructions 7 Compare 8 Debug info 9 Contents 0 Checksums Parts")
+        t.check("its tabs", re.sub(r"\s+", " ", b.one("bindump").split("|")[0]).strip(), "1 Overview 2 Sections 3 Hex 4 Symbols 5 Size 6 Instructions 7 Compare 8 ABI 9 Debug info 0 Contents Checksums Parts")
         lines = page(b)
         t.check("what it is", lines[0], "prog-x64.elf \u00b7 ELF \u00b7 executable, at any address \u00b7 x86-64 \u00b7 7.4 KB in memory \u00b7 5.9 KB file \u00b7 entry 0x00001612")
         t.check("the library it needs, found beside it as its run path says", [l for l in lines if "libhelp" in l], ["  libhelp.so  " + p + "/libhelp.so"])
@@ -77,10 +77,10 @@ def test_a_program(t):
         for k in "1234567890":
             b("key:" + k + ";settle;frame")
             went.append(tab(b))
-        t.check("1 to 0: each tab", went, ["Overview", "Sections", "Hex", "Symbols", "Size", "Instructions", "Compare", "Debug info", "Contents", "Checksums"])
+        t.check("1 to 0: each tab", went, ["Overview", "Sections", "Hex", "Symbols", "Size", "Instructions", "Compare", "ABI", "Debug info", "Contents"])
         b("key:Tab;settle;frame")
-        t.check("Tab: the one past the tenth", tab(b), "Parts")
-        b("key:Tab;frame")
+        t.check("Tab: the one past the tenth", tab(b), "Checksums")
+        b("key:Tab;settle;frame;key:Tab;frame")
         t.check("Tab: round to the first", tab(b), "Overview")
         b("key:shift+Tab;frame")
         t.check("Shift+Tab: back", tab(b), "Parts")
@@ -149,14 +149,14 @@ def test_what_each_byte_is(t):
             went.append((page(b)[0], page(b)[1]))
         t.check("each way adds up to the file", went, [("13.8 KB in the file \u00b7 928 B in memory", "by " + w) for w in ("section", "source file", "symbol", "template")])
         t.check("a template's copies together", [l.split("  ")[-1] for l in page(b) if "shop::Ring" in l], ["\u25b8 shop::Ring<\u2026>"])
-        b("key:c;key:ctrl+U;text:" + p + "/gcc4.elf;key:Return;settle;key:b;settle;key:b;settle;frame")
+        b("key:c;settle;frame;key:ctrl+U;text:" + p + "/gcc4.elf;key:Return;settle;key:b;settle;key:b;settle;frame")
         t.check("against another build", (page(b)[1], [re.sub(r"\s+", " ", l).strip() for l in page(b) if ".debug_loc " in l]), ("by section, compared with gcc4.elf", ["\u2212197 B \u25b8 .debug_loc (gone)"]))
-        b("key:8;settle;frame")
+        b("key:9;settle;frame")
         t.check("what each file added", (tab(b), [l.split()[-1] for l in page(b) if l.startswith("\u25b8")]), ("Debug info", ["shapes.cpp", "scale.cpp"]))
         b("key:v;key:v;frame")
         b(go_to(page(b), "  0x00402020 ") + "key:x;settle;frame")
         t.check("a variable's bytes", (tab(b), [l[:21] for l in page(b) if l.startswith("00402020")]), ("Hex", ["00402020  01 00 00 00"]))
-        b("key:8;key:v;frame")
+        b("key:9;key:v;frame")
         b(go_to(page(b), "\u25b8 0x0040031f ") + "key:Return;settle;frame")
         t.check("a function's own", [re.split(r"\s{2,}", l.strip())[:4] for l in page(b) if l.startswith("      variable")], [["variable", "wide", "const int", "rax"]])
         b(go_to(page(b), "\u25be 0x0040031f ") + "key:g;settle;frame")
@@ -181,10 +181,10 @@ def test_the_commands(t):
         t.check("and again: only there", any("searched on from the start" in l for l in b("toastdump")), True)
         b("command:Show where the bytes are;settle;frame")
         t.check("Show where the bytes are", (tab(b), page(b)[1]), ("Size", "from prog-rv32.map (LLD map)"))
-        b("command:Compare the firmware image with another build\u2026;key:ctrl+U;text:" + p + "/prog-x64.elf;key:Return;settle;frame")
+        b("command:Compare the firmware image with another build\u2026;settle;frame;key:ctrl+U;text:" + p + "/prog-x64.elf;key:Return;settle;frame")
         t.check("Compare the firmware image", (tab(b), page(b)[0].split("  ")[0], page(b)[2]), ("Compare", "prog-rv32.elf \u21c4 prog-x64.elf", "Not for the same processor"))
-        b("command:Compare two builds' sizes\u2026;key:ctrl+U;text:" + p + "/prog-x64.elf;key:Return;key:ctrl+U;text:" + p + "/cxx-x64.o;key:Return;settle;frame")
-        t.check("Compare two builds' sizes: the newer opened, the older beside it", (tab(b), page(b)[0].split("  ")[0]), ("Compare", "cxx-x64.o \u21c4 prog-x64.elf"))
+        b("open:" + p + "/cxx-x64.o;settle;command:Compare two builds' sizes\u2026;settle;frame;key:ctrl+U;text:" + p + "/prog-x64.elf;key:Return;settle;frame")
+        t.check("Compare two builds' sizes: the one in front, with the older", (tab(b), page(b)[0].split("  ")[0]), ("Compare", "cxx-x64.o \u21c4 prog-x64.elf"))
     finally:
         b.close()
     # (One that says it is an ELF and is not: said, and its bytes to be had.)

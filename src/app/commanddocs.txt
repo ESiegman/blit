@@ -90,8 +90,8 @@ Check a GPU program for memory errors and races… -- Runs the program under a c
 Check a log, trace or waves against the specification -- Reads a log, a trace or a waveform dump as the steps its steps file says, and shows the first one the specification cannot do.
 Check for updates -- Asks whether there is a newer blit.
 Check secure boot and flash encryption (ESP-IDF) -- Compares the build's security settings with the chip's fuses.
-Check the ABI against an earlier commit… -- Builds an earlier commit in a copy and says what changed in the library's binary interface since.
-Check the ABI against another build… -- Says what changed in a library's binary interface against another build of it.
+Check the ABI against an earlier commit… -- Builds the project, then says what changed in a library's or program's binary interface since an earlier build or commit.
+Check the ABI against another build… -- Says what changed in a library's or program's binary interface since an earlier build, a commit or a file.
 Check the DMA buffers, caches and MPU (STM32H7) -- Finds the mistakes that make an STM32H7's DMA transfers read old or wrong bytes.
 Check the GPU kernels' memory accesses (Omniprobe)… -- Runs the program under Omniprobe and reports how its GPU kernels use memory.
 Check the MATLAB file (checkcode) -- Puts what MATLAB's own checker says of the file in the Problems tab, and keeps it current.
@@ -161,15 +161,15 @@ Compare the bytes with another file… -- Compares the file with another one byt
 Compare the cell's output with the pinned one -- Shows, in a tab beside, what the cell at the cursor gives now against its last pin: changed lines, pictures side by side, the code changed since. It follows each run. Left and Right go to the file's other pins, Return to the cell, X unpins.
 Compare the command's output with the pinned one -- Shows how the command's output differs from the output pinned before.
 Compare the file with the clipboard -- Compares the whole file with what is on the clipboard.
-Compare the firmware image with another build… -- Shows what grew, shrank or moved between this firmware and another build of it.
+Compare the firmware image with another build… -- Shows what grew, shrank or moved between this firmware or program and an earlier build, a commit or a file.
 Compare the picture with another… -- Shows two pictures side by side with their differences.
 Compare the selection with the clipboard -- Compares what is selected with what is on the clipboard.
 Compare the selection with the one marked -- Compares what is selected with the selection marked before.
 Compare the simulator with the board -- Runs the program on a simulator and on the board, and lists the registers and interrupts that differ at the breakpoints.
 Compare the simulator with the board as it was -- Runs the simulator alone, against what the board had the last time.
-Compare the sizes with an earlier build… -- Shows which functions and objects grew or shrank against an earlier build of the program.
+Compare the sizes with an earlier build… -- Shows which functions and objects grew or shrank against an earlier build of the program, a commit or a file.
 Compare two arrays… -- Compares two saved arrays and shows where, and by how much, they differ.
-Compare two builds' sizes… -- Compares two built programs and lists each section whose size changed and each symbol that changed, in size or in its bytes.
+Compare two builds' sizes… -- Compares a program with an earlier build, a commit or a file, and lists each section whose size changed and each symbol that changed, in size or in its bytes.
 Compare two folders… -- Lists the files that two folders do not share, or that differ between them.
 Compare two kernels of the ISA… -- Compares the machine code of two GPU kernels.
 Compare two live arrays… -- Compares two arrays that a kernel or a paused Python program holds, and shows where they differ.

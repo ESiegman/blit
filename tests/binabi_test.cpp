@@ -206,6 +206,14 @@ void whole(const std::string& tmp) {
         const auto in = [&](const std::string& message, u32 line, u8 severity) { return std::ranges::any_of(p, [&](const BuildProblem& x) { return x.message.find(message) != std::string::npos && x.line == line && x.severity == severity; }); };
         check(by + ": the Problems", in("removed_one(int) was removed (v1.0 has it here)", 10, 1) && in("Point: ", 5, 1) && !in("added_one", 13, 1) && p.size() == r->count(AbiVerdict::kBreaks) + r->count(AbiVerdict::kMayBreak), words(*r));
     }
+    // An older build made where the project still is: its places are its own sources', not what is there now.
+    script(bin + "/abidiff", "sed 's#shape.cpp:#" + full_path(dir) + "/v1/src/shape.cpp:#g' " + d + "/shape.abidiff\nexit 12\n");
+    AbiSide then = was;
+    then.root = tmp + "/then", then.built_in = {"/nowhere", full_path(dir) + "/v1"};
+    check("its sources", fs_mkdirs(tmp + "/then/src", &why) && fs_write(tmp + "/then/src/shape.cpp", text_of(dir + "/v1/src/shape.cpp"), &why), why);
+    const auto r = abi_check(abi_checkers()[0], then, now, tmp, {}, &why);
+    const AbiChange* const gone = r ? named(*r, "int removed_one(int)") : nullptr;
+    check("where a function was, in them", gone && gone->was.file == tmp + "/then/src/shape.cpp" && gone->was.line == 10, r ? words(*r) : why);
     for (const FsEntry& e : fs_list(tmp)) check("nothing is left behind", !e.name.starts_with("abi-"), e.name);
 
     // What cannot be: a checker that fails, another processor's, no library.
@@ -216,9 +224,9 @@ void whole(const std::string& tmp) {
     check("a comparison that failed", !abi_check(abi_checkers()[0], was, now, tmp, {}, &why) && why == "libabigail: bad argument", why);
     const std::string bins = dir + "/../binaries/";
     AbiSide other{bins + "help-rv32.macho.o", "other.o", file(bins + "help-rv32.macho.o"), {}};
-    check("a Mach-O", !abi_reads(*other.file) && !abi_check(abi_checkers()[0], other, now, tmp, {}, &why) && why.find("no ELF library") != std::string::npos, why);
+    check("a Mach-O", !abi_reads(*other.file) && !abi_check(abi_checkers()[0], other, now, tmp, {}, &why) && why.find("no ELF program") != std::string::npos, why);
     AbiSide program{bins + "prog-x64.elf", "prog", file(bins + "prog-x64.elf"), {}};
-    check("a program is no library", !abi_reads(*program.file));
+    check("a program is read too", abi_reads(*program.file));
     AbiSide bare{bins + "libhelp.so", "libhelp.so", file(bins + "libhelp.so"), {}};
     check("no debug information", !abi_check(abi_checkers()[1], bare, bare, tmp, {}, &why) && why.find("build it with -g") != std::string::npos, why);
     ::setenv("PATH", path.c_str(), 1);

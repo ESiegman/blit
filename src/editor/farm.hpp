@@ -53,7 +53,6 @@ struct FarmKind {
     const char* id;       // "labgrid": a board's address on the device desk starts with it
     const char* title;    // "Labgrid"
     const char* program;  // "labgrid-client"
-    const char* install;  // how to have it: "pip install labgrid"
     // The sh script that says all of the farm's boards, and its answer read
     // (false: it did not say, *why its words).
     std::string (*list)(const FarmSettings& s);

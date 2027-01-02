@@ -1,6 +1,7 @@
 #include "refactorsteps.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <tuple>
@@ -15,19 +16,9 @@ namespace {
 
 constexpr size_t kFilesShown = 20;  // of a step opened
 
-std::string quoted(std::string_view s) {
-    std::string out = "\"";
-    for (const char c : s) {
-        if (c == '"' || c == '\\') out += '\\';
-        if (c == '\t') out += "\\t";
-        else out += c;
-    }
-    return out + "\"";
-}
-
 std::string quoted(const std::vector<std::string>& v) {
     std::string out = "[";
-    for (const std::string& s : v) out += (out.size() > 1 ? ", " : "") + quoted(s);
+    for (const std::string& s : v) out += (out.size() > 1 ? ", " : "") + refactor_quoted(s);
     return out + "]";
 }
 
@@ -58,6 +49,43 @@ std::string padded(std::string s, size_t to) {
 
 bool refactor_plan_path(std::string_view rel) {
     return rel.ends_with(".toml") && std::ranges::any_of(kRefactorFolders, [&](std::string_view f) { return path_dir(rel) == f; });
+}
+
+std::string refactor_quoted(std::string_view s) {
+    std::string out = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') out += '\\';
+        if (c == '\t') out += "\\t";
+        else out += c;
+    }
+    return out + "\"";
+}
+
+std::string refactor_to_wrong(const RefactorStep& s, std::string_view to) {
+    auto has = [&](std::string_view what, bool word) {
+        auto in = [&](size_t i) { return i < to.size() && (std::isalnum(static_cast<unsigned char>(to[i])) || to[i] == '_'); };
+        for (size_t at = to.find(what); at != std::string_view::npos; at = to.find(what, at + 1))
+            if (!word || (!(at && in(at - 1)) && !in(at + what.size()))) return true;
+        return false;
+    };
+    for (const auto* v : {&s.words, &s.texts})
+        for (const std::string& w : *v)
+            if (!w.empty() && has(w, v == &s.words)) return "\"" + cut(to, 60) + "\" has \"" + cut(w, 60) + "\" in it: the step would never be finished";
+    return {};
+}
+
+std::string refactor_searched(const RefactorStep& s) {
+    std::string out;
+    size_t n = 0;
+    for (const auto* v : {&s.words, &s.texts, &s.patterns})
+        for (const std::string& w : *v)
+            if (!n++) out = cut(w, 40);
+    return n > 1 ? out + " and " + std::to_string(n - 1) + " more" : out;
+}
+
+std::string refactor_title(const RefactorStep& s) {
+    const std::string to = s.to.value_or("");
+    return "Replace " + refactor_searched(s) + " with " + (to.empty() ? "nothing" : cut(to, 40)) + ": " + cut(s.name, 60);
 }
 
 std::string RefactorStep::key() const {
@@ -106,6 +134,7 @@ bool refactor_read(std::string_view text, RefactorLongPlan* out) {
             }
             RefactorStep to;
             to.line = s.line;
+            u32 to_line = 0;
             for (size_t i = 0; i < s.keys.size(); ++i) {
                 const std::string& k = s.keys[i];
                 const TomlValue& v = s.items[i];
@@ -117,7 +146,11 @@ bool refactor_read(std::string_view text, RefactorLongPlan* out) {
                 else if (k == "text") list(v, k, &to.texts);
                 else if (k == "pattern") list(v, k, &to.patterns);
                 else if (k == "lacks") list(v, k, &to.lacks);
-                else if (k == "gone" || k == "done") {
+                else if (k == "to") {
+                    std::string now;
+                    word(v, k, &now);
+                    if (v.kind == TomlValue::kString) to.to = std::move(now), to_line = v.line;
+                } else if (k == "gone" || k == "done") {
                     const bool said = v.kind == TomlValue::kBool;
                     if (k == "gone") {
                         if (said) to.gone = v.number != 0;
@@ -128,10 +161,12 @@ bool refactor_read(std::string_view text, RefactorLongPlan* out) {
                 } else if (k == "was") {
                     if (v.kind == TomlValue::kNumber && v.number >= 0 && v.number < 1e15 && v.number == std::floor(v.number)) to.was = static_cast<i64>(v.number);
                     else say(v.line, "was is how many there were at the start, a whole number");
-                } else say(v.line, "No such setting: " + k + " (name, why, files, exclude, word, text, pattern, lacks, gone, was, done)");
+                } else say(v.line, "No such setting: " + k + " (name, why, files, exclude, word, text, pattern, lacks, to, gone, was, done)");
             }
             if (to.name.empty()) say(s.line, "A step has a name"), to.name = "Step " + std::to_string(out->steps.size() + 1);
             else if (!names.insert(to.name).second) say(s.line, "Two steps are named \"" + to.name + "\"");
+            if (to.to && !to.replaces()) say(to_line, "to needs a word, text or pattern to replace");
+            else if (std::string wrong_to = to.to ? refactor_to_wrong(to, *to.to) : std::string(); !wrong_to.empty()) say(to_line, std::move(wrong_to));
             // (Or the whole project would have to go.)
             if (to.gone && to.files.empty()) say(s.line, "gone needs the files that are to go"), to.gone = false;
             to.exclude.insert(to.exclude.end(), exclude.begin(), exclude.end());
@@ -209,7 +244,8 @@ std::string refactor_file_name(const std::string& name) {
     return out.empty() ? "refactor" : out;
 }
 
-std::string refactor_start(const std::string& name, const std::vector<std::pair<std::string, u64>>& files, const std::vector<std::string>& all, const std::vector<std::string>& exclude) {
+std::string refactor_start(const std::string& name, const std::vector<std::pair<std::string, u64>>& files, const std::vector<std::string>& all, const std::vector<std::string>& exclude,
+                           const std::optional<std::string>& to) {
     constexpr size_t kPartsMost = 12;
     const int depth = arch_depth(all);
     struct Part {
@@ -242,15 +278,15 @@ std::string refactor_start(const std::string& name, const std::vector<std::pair<
         parts.push_back(std::move(rest));
     }
     const bool plain = std::ranges::all_of(name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; });
-    const std::string search = std::string(plain ? "word" : "text") + " = " + quoted(name) + "\n";
+    const std::string search = std::string(plain ? "word" : "text") + " = " + refactor_quoted(name) + "\n" + (to ? "to = " + refactor_quoted(*to) + "\n" : "");
     std::string out = "# A refactor in steps. blit counts what is left of each as the code changes\n"
                       "# (\"Show the refactors\") and writes the day a step is finished here; one that\n"
                       "# comes back is a problem where it does. Put the steps in the order they are\n"
                       "# to be done, and split or join them as you like.\n";
-    out += "name = " + quoted("Replace " + name) + "\n";
+    out += "name = " + refactor_quoted("Replace " + name) + "\n";
     if (!exclude.empty()) out += "exclude = " + quoted(exclude) + "\n";
-    for (const Part& p : parts) out += "\n[[step]]\nname = " + quoted(p.name) + "\nfiles = " + quoted(p.globs) + "\n" + search + "was = " + std::to_string(p.uses) + "\n";
-    out += "\n# The whole project, new files too.\n[[step]]\nname = " + quoted("Nothing says " + name) + "\n" + search + "was = " + std::to_string(total) + "\n";
+    for (const Part& p : parts) out += "\n[[step]]\nname = " + refactor_quoted(p.name) + "\nfiles = " + quoted(p.globs) + "\n" + search + "was = " + std::to_string(p.uses) + "\n";
+    out += "\n# The whole project, new files too.\n[[step]]\nname = " + refactor_quoted("Nothing says " + name) + "\n" + search + "was = " + std::to_string(total) + "\n";
     return out;
 }
 
@@ -323,7 +359,8 @@ RefactorPage refactor_page(const std::vector<RefactorLongPlan>& plans, const std
             if (!step.why.empty()) put("      " + cut(step.why, 160), P::kQuiet), end({RefactorLongRow::kStep, p, s, 0});
             std::string covers;
             for (const std::string& g : step.files) covers += (covers.empty() ? "" : ", ") + g;
-            put("      " + cut(covers.empty() ? "every file" : covers, 120) + (step.gone ? "" : ": " + many(l.files, "file", "files")), P::kQuiet), end({RefactorLongRow::kStep, p, s, 0});
+            put("      " + cut(covers.empty() ? "every file" : covers, 120) + (step.gone ? "" : ": " + many(l.files, "file", "files")) +
+                (step.to && step.replaces() && l.left ? ", r: replace with \"" + cut(*step.to, 60) + "\"" : ""), P::kQuiet), end({RefactorLongRow::kStep, p, s, 0});
             // Each file with something left: where it is first, and how many.
             struct File {
                 size_t place;
@@ -351,6 +388,7 @@ RefactorPage refactor_page(const std::vector<RefactorLongPlan>& plans, const std
         end();
     }
     put("Enter: open it, or fold a step   l: list a step's places   x: a step is finished, or is not", P::kQuiet), end();
+    put("r: replace what is left of a step, each change shown first", P::kQuiet), end();
     put("e: the step in its plan   w: write how many there are as the start   n: a new plan", P::kQuiet), end();
     return out;
 }

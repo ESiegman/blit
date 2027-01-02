@@ -11,6 +11,7 @@
 #include "bufferaccess.hpp"
 #include "deviceaccess.hpp"
 #include "panelhost.hpp"
+#include "pythonaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -19,7 +20,7 @@ namespace blit {
 
 class RailsFeature {
 public:
-    RailsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices);
+    RailsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices, PythonAccess& python);
     ~RailsFeature();
     RailsFeature(const RailsFeature&) = delete;
     RailsFeature& operator=(const RailsFeature&) = delete;
@@ -57,6 +58,7 @@ private:
     Status& status_;
     Workspace& workspace_;
     DeviceAccess& devices_;
+    PythonAccess& python_;
     std::shared_ptr<Ui> ui_;
     u64 tab_ = 0;
     std::string for_;  // (show_for's address, until the table is read)

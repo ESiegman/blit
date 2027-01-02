@@ -18,6 +18,7 @@ struct ScpiAddress {
     enum Kind { kNone, kSocket, kDevice, kSerial, kVisa } kind = kNone;
     std::string host, path, resource;
     int port = 5025, baud = 9600;
+    std::string python;  // the project's, to run PyVISA with ("": the PATH's python3)
 };
 // "192.168.1.50", "192.168.1.50:5025", "TCPIP0::192.168.1.50::5025::SOCKET"
 // (a socket); "/dev/usbtmc0" (a device file); "/dev/ttyUSB0@115200" (a

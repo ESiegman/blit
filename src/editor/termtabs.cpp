@@ -2004,6 +2004,10 @@ std::string TermTabs::missing_of(TermView& v) {
                 missing = shown(program) + " is not there (not built yet?)";
             else if (!program.empty())
                 missing = not_installed(program, v.host);
+            else if (const std::string key = said_not_installed(text); !key.empty()) {  // (a command of blit's that looked for it first)
+                missing_note(key, v.host);
+                missing = not_installed_quiet(std::string_view(key).substr(0, key.find(kPythonNeedIn)), v.host);
+            }
         } else if (const std::string file = shell_not_runnable(text); !file.empty()) {
             missing = shown(file) + " cannot be run (not executable" + (file.ends_with(".py") ? std::string("; a Python file runs with \"module\" or a shebang") : std::string()) + ")";
         }

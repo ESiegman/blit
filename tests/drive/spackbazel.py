@@ -260,7 +260,7 @@ def test_spack_that_fails(t):
     if shutil.which("spack"):
         t.skip("spack is among the system's own programs")
     out = lines(t, P, "projenvdump:%s;settle;toastdump" % P, "main.c")
-    t.check("not installed: named", any("Spack was not found" in l for l in out), True)
+    t.check("not installed: named", any("spack is not installed on " in l for l in out), True)
 
 
 def test_spack_waits_for_trust(t):
