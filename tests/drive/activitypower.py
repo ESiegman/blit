@@ -115,7 +115,7 @@ def test_vivado(t):
         ("whose activity, and how much of the design had one", "With the activity of `tb/dut` in `tb.vcd`, 0 ns to 40 ns, which had 97% (34/35) of the nets."),
         ("the total, dynamic and static", "| Now | 0.093 | 0.022 | 0.071 | 25.5 |"),
         ("by part", "| I/O | 0.019 W"),
-        ("by instance", "| `u0` | 2.000 mW"),
+        ("by instance, each a link to its module", "| [`u0`](fpga:module:1) | 2.000 mW"),
     ):
         t.check(what, line in re.sub(r" +", " ", text), True)
     report = open(t.path("vivado.rpt")).read()
