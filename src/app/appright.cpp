@@ -6,9 +6,10 @@
 //   one of the theme's colours. The symbol the cursor is in is marked and
 //   kept in view as the cursor moves; a click (or Enter) goes there. Asked
 //   again a little after each edit, and when another file comes in front.
-// - History: the file's local history (apphistory.cpp), newest first, the
-//   one chosen as a diff against the text now; Compare opens that diff in a
-//   tab, Restore puts the version back.
+// - History: the file's past as one list by time (apphistory.cpp): what its
+//   local history kept, its undo states and its discarded recovered text,
+//   the one chosen as a diff against the text now; Compare opens that diff
+//   in a tab, Restore puts the text back.
 // - Messages: everything blit has said (applua.cpp's keep_message), live,
 //   newest at the foot, by level (all, errors, warnings, the rest), each at
 //   its time; over them what is under way now (the status bar's progress
@@ -34,7 +35,7 @@
 #include "fnv.hpp"
 #include "scripthooks.hpp"
 #include "git.hpp"
-#include "history.hpp"
+#include "filepast.hpp"
 #include "lsp.hpp"
 #include "paintnote.hpp"
 #include "symbolfilter.hpp"
@@ -105,8 +106,8 @@ struct App::RightUi {
     // The last row at or before a symbol (-1: it is before them all).
     int row_before(int i) const { return static_cast<int>(std::ranges::upper_bound(vis, i) - vis.begin()) - 1; }
     // History.
-    u64 hist_doc = 0, hist_written = 0;  // (the file listed, and history().written() as it was then)
-    std::vector<HistoryEntry> hist;
+    u64 hist_doc = 0, hist_serial = 0;  // (the file listed, and history().docked_serial() as it was then)
+    std::string hist_key;   // the row chosen by hand ("": none was), found again as the list changes
     int pv_for = -1;
     std::string pv_text;
     std::vector<u32> pv_off;
@@ -178,6 +179,7 @@ void App::right_toggle(int tool) {
     r.follow = true;
     r.rev = ~0ull, r.doc = 0, r.cur_shown = -2;  // (asked afresh)
     r.hist_doc = 0;
+    history().docked_tick(nullptr);
     dirty_ = true;
 }
 
@@ -301,7 +303,7 @@ const std::vector<std::pair<u64, u64>>* App::outline_lit(Doc& d) {
 }
 
 // Each frame: the outline asked again when the file in front or its text
-// has changed (a pause after an edit); the history read again when a version is written.
+// has changed (a pause after an edit); the history follows it too.
 void App::right_tick() {
     // (An outline asked of a server that has gone, or is no longer the one of
     // the file in front, is not answered: not waited for, whatever is on show.
@@ -310,6 +312,7 @@ void App::right_tick() {
         right_->waiting = false;
         right_->rev = ~0ull;
     }
+    if (!right_ || right_->tool != kRightHistory || start_shown() || !pane_->doc) history().docked_tick(nullptr);
     if (start_shown() || !pane_->doc) return;
     const bool wanted = outline_wanted();
     if (wanted && !right_) right_ = std::make_shared<RightUi>();
@@ -324,22 +327,18 @@ void App::right_tick() {
         if (!r.waiting && (d.id != r.doc || rev != r.rev || right_outline_late()) && now >= r.change_ns + kAskAfterNs) right_outline_ask();
         if (const int cur = right_cursor_symbol(); cur != r.cur) r.cur = cur, dirty_ = true;
     }
-    // (Read again when the file in front changes and when blit has written a
-    // version, which is what changes the folder: not on a timer.)
-    if (const u64 written = history().written(); r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || written != r.hist_written)) {
-        const std::vector<HistoryEntry> had = std::move(r.hist);
-        r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history().folder(d));
-        std::ranges::sort(r.hist, [](const HistoryEntry& a, const HistoryEntry& b) { return a.when_ms > b.when_ms; });
-        const bool same = std::ranges::equal(r.hist, had, {}, &HistoryEntry::file, &HistoryEntry::file);  // (as many versions may be others: the oldest goes as one is added)
-        if (d.id != r.hist_doc || !same) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
-        r.hist_doc = d.id;
-        r.hist_written = written;  // (as it was before the folder was read: one written meanwhile is read next time)
-    }
-    if (r.tool == kRightHistory && r.hist_doc && !texty(d)) {  // (an image, a table: no text of its own, so no versions of it, and not the last file's)
-        r.hist.clear();
-        r.sel = r.pv_for = -1;
-        r.hist_doc = 0;
-        dirty_ = true;
+    if (r.tool == kRightHistory) {  // (an image, a table: no text of its own, so no past, and not the last file's)
+        history().docked_tick(texty(d) ? &d : nullptr);
+        if (history().docked_doc() != r.hist_doc || history().docked_serial() != r.hist_serial) {
+            const std::vector<PastText>& hist = history().docked();
+            if (history().docked_doc() != r.hist_doc) r.hist_key.clear(), r.scroll = 0;
+            r.hist_doc = history().docked_doc(), r.hist_serial = history().docked_serial();
+            const auto same = r.hist_key.empty() ? hist.end() : std::ranges::find(hist, r.hist_key, past_key);
+            if (same == hist.end()) r.hist_key.clear();
+            r.sel = same != hist.end() ? static_cast<int>(same - hist.begin()) : hist.empty() ? -1 : hist.size() > 1 ? 1 : 0;  // (the newest is most often the text as it is: the one before it chosen)
+            r.pv_for = -1;
+            dirty_ = true;
+        }
     }
     if (r.tool == kRightMessages && script_ && script_->messages_said != r.seen) {
         r.seen = script_->messages_said;
@@ -381,7 +380,8 @@ bool App::right_outline_ready() const {
 int App::right_wait_ms() const {
     const u64 now = now_ns();
     auto until = [now](u64 due) { return now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1; };
-    const int others = outline_due_ns_ && const_cast<App*>(this)->lsp().outline_filter().on() ? until(outline_due_ns_) : -1;
+    int others = outline_due_ns_ && const_cast<App*>(this)->lsp().outline_filter().on() ? until(outline_due_ns_) : -1;
+    if (const int list = const_cast<App*>(this)->history().docked_wait_ms(); list >= 0) others = others >= 0 ? std::min(list, others) : list;
     if (!right_ || const_cast<App*>(this)->start_shown() || !outline_wanted()) return others;
     const RightUi& r = *right_;
     if (texty(*pane_->doc) && !r.waiting && r.seen_rev != r.rev) {
@@ -651,20 +651,27 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
             if (dw && room > pt(40)) ui.text_end(lr, y, r.row_h, row.detail, 11, ink_of(row.detail_ink));
         }
     } else if (r.tool == kRightHistory) {
-        r.rows = static_cast<int>(r.hist.size());
-        if (r.hist.empty())
-            ui.text(lx + pt(4), r.list_y0 + pt(6), pt(20), d.ed.path.empty() ? "This tab is not a saved file" : "No local history of this file yet", 12, c.muted);
+        const std::vector<PastText>& hist = history().docked();
+        r.rows = static_cast<int>(hist.size());
+        if (hist.empty())
+            ui.text(lx + pt(4), r.list_y0 + pt(6), pt(20), d.ed.path.empty() ? (d.read_only ? "This tab is not a saved file" : "Nothing has been changed here yet") : "No local history of this file yet", 12, c.muted);
         const i64 now_s = static_cast<i64>(std::time(nullptr));
+        int first = r.rows, last = 0;
         for (int i = 0; i < r.rows; ++i) {
             const int y = r.list_y0 + i * r.row_h - r.scroll;
             if (y + r.row_h < r.list_y0 || y > r.list_y1) continue;
-            const HistoryEntry& e = r.hist[static_cast<size_t>(i)];
+            first = std::min(first, i), last = i + 1;
+            const PastText& e = hist[static_cast<size_t>(i)];
             row_box(i, y, i == r.sel);
-            const float* lamp = e.saved ? c.green : c.blue;
+            const float* lamp = e.kind == PastText::kSaved ? c.green : e.kind == PastText::kTyped ? c.blue : e.kind == PastText::kDiscarded ? c.amber : c.faint;
             ui.rect(lx + pt(4), y + pt(9), pt(7), pt(7), lamp);
-            ui.text(lx + pt(18), y + pt(2), pt(18), ago_text(now_s - e.when_ms / 1000), 12, c.text, i == r.sel, lr - lx - pt(18));
-            ui.text(lx + pt(18), y + pt(18), pt(16), std::string(e.saved ? "saved" : "while typing") + " \xC2\xB7 " + clock_of(e.when_ms), 11, c.muted, false, lr - lx - pt(18));
+            const std::string clock = past_clock(e), change = past_change(e);
+            const int cw = change.empty() ? 0 : ui.text_w(change, 11) + pt(8);
+            ui.text(lx + pt(18), y + pt(2), pt(18), past_what(e), 12, c.text, i == r.sel, lr - lx - pt(18) - cw);
+            if (cw) ui.text_end(lr, y + pt(2), pt(18), change, 11, c.muted);
+            ui.text(lx + pt(18), y + pt(18), pt(16), clock.empty() ? "before the first step" : clock + " \xC2\xB7 " + ago_text(now_s - e.when_ms / 1000), 11, c.muted, false, lr - lx - pt(18));
         }
+        history().docked_shown(static_cast<size_t>(std::min(first, last)), static_cast<size_t>(last));
     } else {
         // (Messages: the kept ones of the level chosen, the newest last.)
         const std::vector<int> shown = messages_shown(r.level);
@@ -694,7 +701,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
     ui.rect(x0, dy, width, 1, c.line);
     ui.clip(x0 + pt(1), dy + 1, x0 + width, y1);
     int y = dy + pt(8);
-    if (r.tool == kRightHistory && r.sel >= 0 && static_cast<size_t>(r.sel) < r.hist.size()) {
+    if (r.tool == kRightHistory && r.sel >= 0 && static_cast<size_t>(r.sel) < history().docked().size()) {
         int x = lx;
         chip(x, y, "Compare", true, 3, r.sel);
         chip(x, y, "Restore", false, 4, r.sel);
@@ -704,7 +711,8 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
             std::string was;
             r.pv_text.clear(), r.pv_off.clear(), r.pv_style.clear();
             i64 first = 0;
-            if (history_read(r.hist[static_cast<size_t>(r.sel)].file, &was)) diff_text(was, d.ed.buf.text(0, d.ed.buf.size()), &r.pv_text, &r.pv_off, &r.pv_style, &first);
+            if (!history().past_read(d, history().docked()[static_cast<size_t>(r.sel)], &was)) r.pv_text = "(this text cannot be read, or is not kept any more)", r.pv_off = {0}, r.pv_style = {4};
+            else diff_text(was, d.ed.buf.text(0, d.ed.buf.size()), &r.pv_text, &r.pv_off, &r.pv_style, &first);
         }
         const int lh = pt(16);
         size_t at = 0, span = 0;
@@ -816,15 +824,16 @@ void App::right_act(int kind, int arg, int clicks) {
             }
             if (r.tool == kRightOutline) right_go(arg);
             else r.sel = arg, r.follow = r.tool == kRightMessages && arg + 1 == static_cast<int>(script_ ? script_->messages.size() : 0);
-            if (r.tool == kRightHistory && clicks >= 2 && pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, r.hist, arg);
+            if (r.tool == kRightHistory && arg >= 0 && static_cast<size_t>(arg) < history().docked().size()) r.hist_key = past_key(history().docked()[static_cast<size_t>(arg)]);
+            if (r.tool == kRightHistory && clicks >= 2 && pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, history().docked(), arg);
             break;
         case 1: right_close(); break;
         case 2: r.level = arg, r.sel = -1, r.follow = true; break;
         case 3:  // (the list is the last frame's: of the file in front then)
-            if (pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, r.hist, arg);
+            if (pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, history().docked(), arg);
             break;
         case 4:
-            if (pane_->doc->id == r.hist_doc) history().restore(pane_->doc->id, r.hist, arg);
+            if (pane_->doc->id == r.hist_doc) history().restore(pane_->doc->id, history().docked(), arg);
             break;
         case 6: right_fold(arg, -1); break;
         case 14:
@@ -884,7 +893,8 @@ bool App::right_wheel(const SDL_MouseWheelEvent& w) {
     return true;
 }
 
-// With the keyboard: j k (or the arrows) move, Return goes (or opens), Esc gives it back.
+// With the keyboard: j k (or the arrows) move, Return goes (or opens), r puts
+// back History's chosen text, Esc gives it back.
 bool App::right_key(const SDL_KeyboardEvent& k) {
     if (!right_ || !right_->tool || !right_->focus) return false;
     RightUi& r = *right_;
@@ -945,7 +955,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
     }
     // (Messages: of those the level chosen shows, `row` in them; `at` the message's own number.)
     const std::vector<int> shown = r.tool == kRightMessages ? messages_shown(r.level) : std::vector<int>();
-    const int n = r.tool == kRightMessages ? static_cast<int>(shown.size()) : static_cast<int>(r.hist.size());
+    const int n = r.tool == kRightMessages ? static_cast<int>(shown.size()) : static_cast<int>(history().docked().size());
     int& at = r.sel;
     int row = at;
     if (r.tool == kRightMessages) {
@@ -957,6 +967,7 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         if (!n) return;
         row = std::clamp(to, 0, n - 1);
         at = r.tool == kRightMessages ? shown[static_cast<size_t>(row)] : row;
+        if (r.tool == kRightHistory) r.hist_key = past_key(history().docked()[static_cast<size_t>(row)]);
     };
     switch (k.key) {
         case SDLK_J:
@@ -965,8 +976,11 @@ bool App::right_key(const SDL_KeyboardEvent& k) {
         case SDLK_UP: go(row - 1); break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (r.tool == kRightHistory && pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, r.hist, at);
+            if (r.tool == kRightHistory && pane_->doc->id == r.hist_doc) history().compare(pane_->doc->id, history().docked(), at);
             else if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) toast_offer_take(script_->messages[static_cast<size_t>(at)]);
+            break;
+        case SDLK_R:  // (History: the chosen text put back, as Restore does)
+            if (r.tool == kRightHistory && pane_->doc->id == r.hist_doc) right_act(4, at, 1);
             break;
         case SDLK_M:  // (Messages: the chosen one's kind muted)
             if (r.tool == kRightMessages && script_ && at >= 0 && static_cast<size_t>(at) < script_->messages.size()) notify_mute(notify_kind(script_->messages[static_cast<size_t>(at)]), true);
@@ -1016,7 +1030,15 @@ std::string App::right_dump() {
             if (r.parent(i) && r.folded.contains(r.key_of(i))) out += " +";
         }
     } else if (r.tool == kRightHistory) {
-        out += " " + std::to_string(r.hist.size());
+        // (Each row: what it is, its lines gone in and out since; the chosen one's diff after them.)
+        const std::vector<PastText>& hist = history().docked();
+        out += " " + std::to_string(hist.size());
+        for (size_t i = 0; i < hist.size(); ++i) out += std::string("\n") + (static_cast<int>(i) == r.sel ? "> " : "  ") + past_what(hist[i]) + " | " + past_clock(hist[i]) + " | " + (hist[i].counted ? past_change(hist[i]) : "not counted");
+        if (r.sel >= 0 && r.pv_for == r.sel) {
+            std::string diff = r.pv_text;
+            for (size_t at = 0; (at = diff.find('\n', at)) != std::string::npos; at += 3) diff.replace(at, 1, " / ");
+            out += "\n= " + diff;
+        }
     } else {
         out += " " + std::to_string(script_ ? script_->messages.size() : 0);
         if (r.level >= 0) out += " (" + std::to_string(messages_shown(r.level).size()) + " shown)";

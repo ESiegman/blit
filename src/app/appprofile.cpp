@@ -52,6 +52,7 @@
 #include "pyrun.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "runfeed.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "utf8.hpp"
@@ -3392,7 +3393,8 @@ std::string ProfileFeature::prof_note(bool sum) {
 // "Measure the Profile tab's program's energy (RAPL)" (rapl.hpp): the
 // program run five times under perf stat -a with the power PMU's energy
 // counters, the machine idle for as long after, a page of joules, and the
-// change from the last measurement of the same program.
+// change from the last measurement of the same program. Its joules are kept
+// at the commit too (rapl_metrics).
 void ProfileFeature::prof_energy() {
     MeasureRun r;
     if (!measure_run(&r)) return;
@@ -3405,8 +3407,12 @@ void ProfileFeature::prof_energy() {
     const std::string last = cache_dir() + "/energy/" + std::to_string(std::hash<std::string>{}(r.program)) + ".json";
     const std::string doing = "Measuring " + r.name + "'s energy (" + std::to_string(kRuns) + " runs, then idle as long)\xE2\x80\xA6";
     const auto kept = std::make_shared<MeasureKept>(MeasureKept{.maker = "energy", .name = "energy"});
-    measure(doing, "measuring " + r.name + "'s energy", r, kept, [this, kept, cmd, dir = r.dir, name = r.name, last, doing](std::stop_token stop) -> std::function<void()> {
+    // (Its joules kept at the commit checked out as it starts, for "What changed"; another machine's are its own.)
+    const std::string built = workspace_.build_root(), root = feed_root(built.empty() ? r.dir : built, workspace_.open_folder());
+    const std::string whose = r.name + (r.host.empty() ? std::string() : " on " + hop_label(r.host));
+    measure(doing, "measuring " + r.name + "'s energy", r, kept, [this, kept, cmd, dir = r.dir, name = r.name, last, doing, root, whose](std::stop_token stop) -> std::function<void()> {
         std::string out, before_text, err;
+        const GitHead at = git_head_read(root);
         fs_run(dir, cmd, &out, 1'800'000, stop);
         if (stop.stop_requested()) return {};
         const RaplMeasure m = rapl_output(out);
@@ -3418,6 +3424,7 @@ void ProfileFeature::prof_energy() {
             const size_t a = out.find("blit: run\n"), b = out.find("blit: idle\n");
             (void)fs_mkdirs(parent_of(last), &err);  // (what is made in it says if this failed)
             if (a != std::string::npos) (void)fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
+            (void)feed_keep_metrics(root, at, rapl_metrics(m, whose));
         }
         const std::string why = rapl_why(m);
         if (why.empty()) kept->file = "energy.md", kept->text = kept->log = md;

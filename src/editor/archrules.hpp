@@ -4,6 +4,9 @@
 // may never use what, and whether cycles are allowed. The rules are read,
 // the project's dependencies (archmodel.hpp) held against them, and what
 // breaks them told apart from what already did when a baseline was saved.
+// And the project's modules, its layers or its folders, with their cycles,
+// for its dependency structure matrix (Sangal et al., OOPSLA 2005) and its
+// sketch.
 // Pure: archlive.hpp keeps the dependencies, apparchrules.cpp shows it.
 #include <set>
 #include <string>
@@ -63,7 +66,8 @@ struct ArchVerdict {
     std::vector<std::string> unlisted;  // files no layer has
     std::vector<std::string> mended;    // the baseline's lines that nothing breaks any more
     std::vector<u32> idle;              // the lines of [[allow]]s that no break needs
-    ArchEdges edges;                    // between the layers, whatever the rules say
+    ArchEdges edges;                    // between the layers, whatever the rules say, but for:
+    std::vector<ArchDep> excepted;      // those an [[allow]] lets be: they close no cycle
     size_t fresh() const;               // the breaks the baseline has not
 };
 // Which layer each file is in: the first whose globs match (null: none).
@@ -85,5 +89,40 @@ std::string arch_rules_start(const std::vector<std::string>& files, const std::v
 // dependency the rules forbid anyway costs a third of another.
 std::vector<ArchCycle> arch_layer_cycles(const ArchVerdict& v);
 std::vector<ArchCycle> arch_file_cycles(const std::vector<ArchDep>& deps, const ArchVerdict* v);
+
+// The project's modules as its matrix, its sketch and the report of what to
+// cut all take them: the layers of its rules, else (no rules, or none that
+// name a layer) its folders.
+struct ArchModules {
+    std::string rules_path;      // "": there are no rules
+    ArchRules rules;
+    std::vector<ArchDep> deps;   // between the files that are not excluded
+    std::vector<ArchDep> held;   // those of them no [[allow]] lets be: what cycles are of
+    int depth = 1;               // the folders', with no layers
+    ArchVerdict verdict;         // (its edges: between the modules, folders too)
+    std::vector<ArchCycle> cycles;  // the modules'
+
+    bool layers() const { return !rules.layers.empty(); }
+    const char* word() const { return layers() ? "layers" : "folders"; }
+    std::string of(const std::string& path) const;  // "": in no layer
+    int cycle_of(const std::string& module) const;  // which of `cycles` it is in (-1: none)
+};
+ArchModules arch_modules(const ArchRules& rules, const std::vector<std::string>& files, const std::vector<ArchDep>& deps, const std::set<std::string>& baseline = {});
+
+// A dependency structure matrix.
+struct ArchDsm {
+    std::vector<std::string> names;          // the modules in the order shown: what is depended on before what depends on it
+    std::vector<std::vector<u32>> cells;     // cells[r][c]: r's dependencies on c
+    std::vector<std::vector<ArchDep>> why;   // (r * n + c) the dependencies behind a cell
+    std::vector<int> cycle;                  // which of the modules' cycles each is in (-1: none)
+    std::vector<bool> excepted;              // (r * n + c) an [[allow]] lets all of them be
+};
+ArchDsm arch_dsm(const ArchModules& m);
+
+// The sketch layers.toml is: its layers, and the arrows their `uses` allow.
+ArchSketch arch_rules_sketch(const ArchRules& r);
+// The code held against it: an arrow is red for what breaks the rules between
+// two layers, a [[forbid]]'s and a layer's own files too.
+ArchReflexion arch_rules_reflexion(const ArchModules& m, const ArchSketch& s);
 
 }  // namespace blit

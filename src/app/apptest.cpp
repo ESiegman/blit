@@ -2230,6 +2230,15 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         std::ranges::sort(u.cov_files);
         u.cov_files.erase(std::ranges::unique(u.cov_files).begin(), u.cov_files.end());
         u.cov_shown = !u.coverage.empty();
+        // (A whole run's share of lines is kept at the commit, for "What changed": a few tests' says nothing of the project.)
+        if (all && u.last_run.empty() && !u.stopping && !u.replay && uncollected.empty()) {
+            const std::string root = feed_root(u.root, workspace_.open_folder());
+            const std::string name = "line coverage" + (root == u.root ? std::string() : ": " + std::string(path_inside(u.root, root)));
+            tasks_.job_at(remote, [root, m = FeedMetric{name, 100.0 * static_cast<double>(hit) / static_cast<double>(all), "%"}](std::stop_token) -> std::function<void()> {
+                feed_keep_metrics(root, {m});
+                return {};
+            });
+        }
         while (!llvm.empty() && (llvm.back() == '\n' || llvm.back() == ' ')) llvm.pop_back();
         status_.notify(!uncollected.empty()                    ? uncollected
                : u.coverage.empty() && !llvm.empty() ? "No coverage could be read: the gcov here is LLVM's (" + llvm + "), which cannot write the JSON blit reads; GCC's gcov can"

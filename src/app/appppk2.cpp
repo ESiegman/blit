@@ -20,6 +20,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "appppk2.hpp"
@@ -27,10 +28,12 @@
 #include "energy.hpp"
 #include "fsio.hpp"
 #include "job.hpp"
+#include "json.hpp"
 #include "missing.hpp"
 #include "plotcsv.hpp"
 #include "ppk2.hpp"
 #include "remote.hpp"
+#include "runfeed.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -52,6 +55,29 @@ struct Ppk2Feature::Ppk2Ui {
     std::string port;  // (as the helper said it; the main thread's)
     std::vector<std::function<void(std::string)>> gone;  // (told once it has ended: devicedesk.hpp)
 };
+
+// The commit a recording was made at, in a file beside it: its energy may be
+// worked out days later, with another commit checked out or another project open.
+static std::string made_at_path(const std::string& recording) { return recording + ".commit"; }
+
+static void made_at_write(const std::string& recording, const std::string& root) {
+    const GitHead h = git_head_read(root);
+    if (h.commit.empty()) return;
+    json::Writer w;
+    w.begin_object().member("v", 1).member("root", root).member("commit", h.commit).member("branch", h.branch).end_object();
+    std::string err;
+    (void)fs_write(made_at_path(recording), w.out + "\n", &err);  // (without it the recording is as good: only its energy is kept at no commit)
+}
+
+// Its energy kept there, for "What changed": the commit ("": none is known, or it could not be kept).
+static std::string made_at_keep(const std::string& recording, const EnergyReport& report) {
+    std::string text;
+    json::Doc doc;
+    if (!fs_read(made_at_path(recording), &text, 64u << 10) || !doc.parse(text)) return {};
+    GitHead h;
+    h.commit = doc.root()["commit"].str(), h.branch = doc.root()["branch"].str();
+    return feed_keep_metrics(std::string(doc.root()["root"].str()), h, energy_metrics(report)) ? h.commit : std::string();
+}
 
 // A recording holds the PPK2: not asked to stop for something else (it would
 // be cut short), but stopped from the Devices tab.
@@ -174,6 +200,12 @@ void Ppk2Feature::start(bool source, int mv) {
     };
     u.job = u.jobs->start(std::move(spec));
     u.running = true;
+    const std::string* open = workspace_.open_folder();
+    if (const std::string root = open ? *open : workspace_.build_root(); !root.empty())
+        tasks_.job_at(is_remote(root), [path, root](std::stop_token) -> std::function<void()> {
+            made_at_write(path, root);
+            return {};
+        });
     panels_.show_waves(path, false, false);
     const std::string name = std::string("Recording the PPK2's current (") + (source ? "source meter, " : "ampere meter, ") + std::to_string(mv) + " mV)";
     running_jobs().begin({.name = name, .kind = "recording", .note = name + "\xE2\x80\xA6", .key = "ppk2", .live = [w] {
@@ -264,15 +296,19 @@ void Ppk2Feature::energy() {
     if (path.empty()) return;
     if (adding_up_) return status_.notify("The recording's energy is being added up already");
     const std::array<std::string, 8> names = input_names();
-    const std::string from = std::string("From `") + path.substr(path.rfind('/') + 1) + "`" + (ui_ && ui_->running ? " (still recording: to now)" : "") + ".";
+    const bool whole = !ui_ || !ui_->running;
+    const std::string from = std::string("From `") + path.substr(path.rfind('/') + 1) + "`" + (whole ? "" : " (still recording: to now)") + ".";
     const std::string note = "Adding up the recording's energy\u2026";
     status_.notify(note);
     adding_up_ = true;
-    tasks_.job([this, path, names, from, note](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([this, path, names, from, note, whole](std::stop_token stop) -> std::function<void()> {
         EnergyReader reader(3300, names);
         std::string why = recording_read(path, stop, [&](std::string_view part) { return reader.feed(part); });
         const std::string out = cache_dir() + "/numbers/energy.md";
-        if (std::string e; why.empty() && !stop.stop_requested() && !fs_write(out, energy_markdown(reader.report(), from), &e)) why = "Could not write " + out + ": " + e;
+        const EnergyReport report = reader.report();
+        const std::string commit = why.empty() && whole && !stop.stop_requested() ? made_at_keep(path, report) : std::string();
+        const std::string kept = commit.empty() ? std::string() : " Kept at `" + commit.substr(0, 10) + "`, where it was recorded, for \"What changed\".";
+        if (std::string e; why.empty() && !stop.stop_requested() && !fs_write(out, energy_markdown(report, from + kept), &e)) why = "Could not write " + out + ": " + e;
         return [this, note, why, out] {
             adding_up_ = false;
             status_.unnotify(note);

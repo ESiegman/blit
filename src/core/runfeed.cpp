@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <map>
 #include <utility>
@@ -22,6 +23,8 @@
 namespace blit {
 
 namespace {
+
+constexpr size_t kMovedNamed = 6;  // of the numbers that moved within the noise, on the page
 
 std::string trimmed(std::string s) { return std::string(str_trim(s)); }
 
@@ -52,12 +55,52 @@ std::string ref_commit(const std::string& gitdir, const std::string& common, con
 
 std::string number_text(double v, const std::string& unit) {
     char b[64];
+    // (A radio's pass takes microjoules: "165 \xC2\xB5J", not 0.000165.)
+    if ((unit == "J" || unit == "W") && v != 0 && std::fabs(v) < 0.1) {
+        const bool milli = std::fabs(v) >= 1e-3;
+        std::snprintf(b, sizeof b, "%.4g %s%s", v * (milli ? 1e3 : 1e6), milli ? "m" : "\xC2\xB5", unit.c_str());
+        return b;
+    }
     if (std::fabs(v - std::round(v)) < 1e-9 && std::fabs(v) < 1e15) std::snprintf(b, sizeof b, "%lld", static_cast<long long>(std::llround(v)));
     else std::snprintf(b, sizeof b, "%.4g", v);
     return unit.empty() ? std::string(b) : std::string(b) + " " + unit;
 }
 
+// "+25.0%", "-1.2 points" (of what is a percentage itself), "+3" (from 0).
+std::string change_text(const FeedDelta& x) {
+    char b[48];
+    if (x.unit == "%") std::snprintf(b, sizeof b, "%+.1f points", x.now - x.before);
+    else if (x.before != 0) std::snprintf(b, sizeof b, "%+.1f%%", (x.now - x.before) / std::fabs(x.before) * 100.0);
+    else std::snprintf(b, sizeof b, "%+.4g", x.now - x.before);
+    return b;
+}
+
+// A number's name within a table's cell: a command's | does not end it.
+std::string cell_text(const std::string& name) {
+    std::string out;
+    for (const char c : name) out += c == '|' ? std::string("\\|") : std::string(1, c);
+    return out;
+}
+
+const char* verdict_text(NumberVerdict v) {
+    return v == NumberVerdict::kWorse ? "**worse**" : v == NumberVerdict::kBetter ? "better" : v == NumberVerdict::kChanged ? "changed" : "";
+}
+
+// A number's runs as their column holds them: the doubles' own bytes.
+std::string samples_bytes(const std::vector<double>& v) {
+    std::string out(v.size() * sizeof(double), '\0');
+    if (!v.empty()) std::memcpy(out.data(), v.data(), out.size());
+    return out;
+}
+std::vector<double> samples_read(const std::string& bytes) {
+    std::vector<double> v(bytes.size() / sizeof(double));
+    if (!v.empty()) std::memcpy(v.data(), bytes.data(), v.size() * sizeof(double));
+    return v;
+}
+
 std::string short_commit(const std::string& c) { return c.substr(0, 10); }
+
+double real_of(const StateValue& v) { return v.kind == StateValue::kReal ? v.r : static_cast<double>(v.integer()); }
 
 std::string outcome_text(int status) { return status == 0 ? std::string("ok") : "failed (" + std::to_string(status) + ")"; }
 
@@ -240,8 +283,10 @@ bool feed_metrics_add(StateDb& db, const std::string& commit, const std::string&
         [&] {
             for (const FeedMetric& x : m)
                 if (std::isfinite(x.value) &&
-                    !db.exec("INSERT INTO telemetry(commit_id, branch, run_id, at, metric, value, unit) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                             {StateValue(commit), StateValue(branch), StateValue(run_id), StateValue(at), StateValue(x.name), StateValue(x.value), StateValue(x.unit)}, why))
+                    !db.exec("INSERT INTO telemetry(commit_id, branch, run_id, at, metric, value, unit, error, samples) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             {StateValue(commit), StateValue(branch), StateValue(run_id), StateValue(at), StateValue(x.name), StateValue(x.value), StateValue(x.unit),
+                              StateValue(std::isfinite(x.error) ? x.error : -1.0), StateValue::blob(samples_bytes(samples_kept(x.samples)))},
+                             why))
                     return false;
             return true;
         },
@@ -326,9 +371,9 @@ std::vector<std::string> feed_commits(StateDb& db) {
 
 std::vector<FeedMetric> feed_metrics_of(StateDb& db, const std::string& commit) {
     std::vector<FeedMetric> out;
-    (void)db.query("SELECT metric, value, unit FROM telemetry WHERE id IN (SELECT MAX(id) FROM telemetry WHERE commit_id = ? GROUP BY metric) ORDER BY metric", {StateValue(commit)},
+    (void)db.query("SELECT metric, value, unit, error, samples FROM telemetry WHERE id IN (SELECT MAX(id) FROM telemetry WHERE commit_id = ? GROUP BY metric) ORDER BY metric", {StateValue(commit)},
                    [&](const StateRow& row) {
-                       out.push_back({row[0].text(), row[1].kind == StateValue::kReal ? row[1].r : static_cast<double>(row[1].integer()), row[2].text()});
+                       out.push_back({row[0].text(), real_of(row[1]), row[2].text(), real_of(row[3]), samples_read(row[4].text())});
                        return true;
                    });
     return out;
@@ -354,13 +399,16 @@ std::string feed_root(const std::string& dir, const std::string* folder) {
 }
 
 void feed_keep_metrics(const std::string& root, const std::vector<FeedMetric>& m) {
-    if (m.empty() || root.empty()) return;
-    const GitHead h = git_head_read(root);
-    if (h.commit.empty()) return;
-    if (const std::shared_ptr<StateDb> db = project_runs_db(root)) {
-        (void)feed_metrics_add(*db, h.commit, h.branch, 0, static_cast<i64>(std::time(nullptr)), m);
-        db->trim();
-    }
+    if (!m.empty() && !root.empty()) (void)feed_keep_metrics(root, git_head_read(root), m);
+}
+
+bool feed_keep_metrics(const std::string& root, const GitHead& at, const std::vector<FeedMetric>& m) {
+    if (m.empty() || root.empty() || at.commit.empty()) return false;
+    const std::shared_ptr<StateDb> db = project_runs_db(root);
+    if (!db) return false;
+    const bool kept = feed_metrics_add(*db, at.commit, at.branch, 0, static_cast<i64>(std::time(nullptr)), m);
+    db->trim();
+    return kept;
 }
 
 std::string feed_command_again(std::string cmd, const std::string& tmp, std::string* plugins) {
@@ -488,16 +536,21 @@ FeedDigest feed_digest(const std::string& commit, const std::vector<FeedMetric>&
                        const std::vector<FeedMetric>& before, const std::vector<FeedRun>& runs_before) {
     FeedDigest d;
     d.commit = commit, d.base = base;
-    std::map<std::string, FeedDelta> by;
-    for (const FeedMetric& m : before) {
-        FeedDelta& x = by[m.name];
-        x.name = m.name, x.unit = m.unit, x.before = m.value, x.had = true;
+    // (By its unit too: a tool that says ns one day and us the next has not made it 1,000 times as fast.)
+    struct Pair {
+        const FeedMetric *before = nullptr, *now = nullptr;
+    };
+    std::map<std::pair<std::string, std::string>, Pair> by;
+    for (const FeedMetric& m : before) by[{m.name, m.unit}].before = &m;
+    for (const FeedMetric& m : now) by[{m.name, m.unit}].now = &m;
+    for (const auto& [key, x] : by) {
+        FeedDelta delta;
+        delta.name = key.first, delta.unit = key.second;
+        if (x.before) delta.had = true, delta.before = x.before->value;
+        if (x.now) delta.has = true, delta.now = x.now->value;
+        if (x.before && x.now) delta.verdict = number_change(measured(*x.before), measured(*x.now), number_rule(key.first, key.second)).verdict;
+        d.metrics.push_back(std::move(delta));
     }
-    for (const FeedMetric& m : now) {
-        FeedDelta& x = by[m.name];
-        x.name = m.name, x.unit = m.unit, x.now = m.value, x.has = true;
-    }
-    for (auto& [name, x] : by) d.metrics.push_back(std::move(x));
     // (Each task's last run at either, those stopped left out.)
     std::vector<FeedStatusChange> tasks;
     auto take = [&](const std::vector<FeedRun>& runs, bool is_now) {
@@ -533,30 +586,27 @@ std::string feed_digest_markdown(const FeedDigest& d) {
     auto runs_line = [](u32 n, u32 failed) { return std::to_string(n) + (n == 1 ? " run" : " runs") + (failed ? " (" + std::to_string(failed) + " failed)" : std::string()); };
     md += "- Runs at " + now + ": " + runs_line(d.runs_now, d.failed_now) + "\n";
     if (!d.base.empty()) md += "- Runs at " + was + ": " + runs_line(d.runs_before, d.failed_before) + "\n";
-    std::vector<const FeedDelta*> changed;
+    std::vector<const FeedDelta*> changed, moved;
     size_t same = 0;
     for (const FeedDelta& x : d.metrics) {
-        if (x.had && x.has && x.before == x.now) ++same;
-        else changed.push_back(&x);
+        if (!x.had || !x.has || number_changed(x.verdict)) changed.push_back(&x);
+        else if (x.before == x.now) ++same;
+        else moved.push_back(&x);
     }
     md += "\n## Numbers\n\n";
     if (changed.empty()) {
-        md += d.metrics.empty() ? "No numbers were measured at either commit (builds, sizes, FPGA results and benchmarks keep them as they end).\n"
+        md += d.metrics.empty() ? "No numbers were measured at either commit (builds, sizes, FPGA results, benchmarks, energy and coverage keep them as they end).\n"
                                 : "None changed.\n";
     } else {
-        md += "| | " + (d.base.empty() ? std::string("Before") : was) + " | " + now + " | Change |\n|---|---|---|---|\n";
-        for (const FeedDelta* x : changed) {
-            std::string change;
-            if (x->had && x->has) {
-                char b[48];
-                if (x->before != 0) std::snprintf(b, sizeof b, "%+.1f%%", (x->now - x->before) / std::fabs(x->before) * 100.0);
-                else std::snprintf(b, sizeof b, "%+.4g", x->now - x->before);
-                change = b;
-            } else {
-                change = x->has ? "new" : "gone";
-            }
-            md += "| " + x->name + " | " + (x->had ? number_text(x->before, x->unit) : std::string("-")) + " | " + (x->has ? number_text(x->now, x->unit) : std::string("-")) + " | " + change + " |\n";
-        }
+        md += "| | " + (d.base.empty() ? std::string("Before") : was) + " | " + now + " | Change | Verdict |\n|---|---|---|---|---|\n";
+        for (const FeedDelta* x : changed)
+            md += "| " + cell_text(x->name) + " | " + (x->had ? number_text(x->before, x->unit) : std::string("-")) + " | " + (x->has ? number_text(x->now, x->unit) : std::string("-")) + " | " +
+                  (x->had && x->has ? change_text(*x) : x->has ? "new" : "gone") + " |" + (x->had && x->has ? " " + std::string(verdict_text(x->verdict)) : std::string()) + " |\n";
+    }
+    if (!moved.empty()) {
+        md += "\n" + std::to_string(moved.size()) + (moved.size() == 1 ? " number" : " numbers") + " moved by no more than the noise: ";
+        for (size_t i = 0; i < std::min(moved.size(), kMovedNamed); ++i) md += (i ? ", " : "") + moved[i]->name + " (" + change_text(*moved[i]) + ")";
+        md += moved.size() > kMovedNamed ? " and " + std::to_string(moved.size() - kMovedNamed) + " more.\n" : ".\n";
     }
     if (same) md += "\n" + std::to_string(same) + (same == 1 ? " number is" : " numbers are") + " the same at both.\n";
     md += "\n## Runs\n\n";

@@ -4106,7 +4106,16 @@ the energy in all, its share and the mean current. A last row covers the
 time in no region. The voltage is the one the recording was made at,
 and energy is current times that voltage over time, from the samples
 averaged to 0.1 ms, so a region shorter than that is measured only as
-well as its share of a 0.1 ms bin. This works the same on ESP32, RP2040
+well as its share of a 0.1 ms bin.
+
+The energy of each region's pass is also kept with [the project's numbers by
+commit](build-and-test.md#what-changed-since-a-commit) (`energy a pass:
+radio send`), or the board's mean power where no input went high. It is
+kept at the commit that was checked out when the recording began, so a
+recording can be read after the next commit; the page names that commit. One
+made outside git, or still going on, isn't kept.
+
+This works the same on ESP32, RP2040
 and STM32, since it needs only a GPIO. Energy per function, from the
 SWO's PC samples lined up against the current, isn't done yet: blit's
 SWO reader hasn't been tried on a board.

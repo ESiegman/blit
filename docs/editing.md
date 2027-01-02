@@ -211,8 +211,10 @@ tab's do.
 
 When you discard any of a file's changes, the whole text as it was
 recovered is kept for 30 days (at most 512 MB of them, the oldest going
-first). "Bring back discarded text…" (`\` f ' b) lists them, and the one
-you choose is looked over again, against the file as it is now.
+first). "Bring back discarded text…" (`\` f ' b) lists them, each shown as
+a diff against the file as it is now as you come to it, and the one you
+choose is looked over again. They are in the file's [local
+history](#local-history) too.
 
 ### Programs it runs
 
@@ -1065,8 +1067,10 @@ The windows:
   language whose rules blit knows, public, protected and private; `f` lists
   the same to choose with the keyboard ([the outline's
   filter](code.md#going-to-definitions-and-references)).
-- **History**: the file's local history, with a diff of each version
-  against the file, Compare and Restore (see [Local history](#local-history)).
+- **History**: the file's past, newest first (its undo states, saved
+  versions and discarded text: see [Local history](#local-history)), with a
+  diff of the one chosen against the file, Compare and Restore (Enter and
+  `r` with the keyboard in it).
 - **Messages**: blit's own messages as they come, by level.
 - **Inspector**: what is under the cursor, in sections that show when
   there is something to say:
@@ -1451,13 +1455,18 @@ like any other; saving it writes it there as any save does.
 
 ![a file's local history, one version against the text now](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/history.png)
 
-"Show the file's local history" lists the versions, newest first: how long
-ago, whether at a save or while typing, and when. Moving through them
-shows each as a diff against the text as it is now, in a tab beside the
-file (what the version had and the text has not in red, the other way in
-green). Enter puts the one chosen back, as one edit that one undo takes
-back; Esc closes the list and the tab. `blit.opt.editor.local_history =
-false` keeps none.
+"Show the file's local history" (`\fh`) lists the file's past by time,
+newest first: these versions, the states its undo goes through (see
+below; one that was saved is listed once, as the version), and the
+recovered text of it you [discarded](#recovered-text-looked-over). Each row says when,
+to the second, what it is, and at its right how many lines have gone in
+and out since (`+3 −1`, or `as now`; not for files over 16 MB).
+Moving through them shows each as a diff against the text as it is now, in
+a tab beside the file (what the version had and the text has not in red,
+the other way in green). Enter puts the one chosen back, as one edit that
+one undo takes back, whatever kind it is; Esc closes the list and the tab.
+The docked History is the same list, and follows the file as you type and
+save. `blit.opt.editor.local_history = false` keeps no versions.
 
 ### Undo that lasts, and the undo tree
 
