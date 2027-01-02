@@ -24,6 +24,7 @@
 #include "finishedruns.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "missing.hpp"
 #include "mpilaunch.hpp"
 #include "mpioutput.hpp"
 #include "mpiwait.hpp"
@@ -216,12 +217,12 @@ void MpiFeature::work(const Asked& a, const TaskRunner::Tell& tell, const std::s
     if (stop.stop_requested()) return end("stopped", -1, true);
     if (!asked.ran()) return end("not run: " + asked.why(), -1);
     const MpiFound found = mpi_found(asked.out);
-    if (found.version.empty() && !found.launcher) return end("not run: " + at.launcher + " is not installed" + where, -1);
+    if (found.version.empty() && !found.launcher) return end("not run: " + not_installed(at.launcher, a.host), -1);
 
     std::string recorder;
     if (a.record) {
         if (!found.launcher) return end("not run: blit cannot record under this " + at.launcher + " (" + found.version + ")", -1);
-        if (found.cc.empty()) return end("not run: mpicc is not installed" + where + ", and " + found.launcher->name + "'s builds blit's recorder", -1);
+        if (found.cc.empty()) return end("not run: " + not_installed("mpicc", a.host) + ", and " + found.launcher->name + "'s builds blit's recorder", -1);
         state("building the recorder");
         EngineSpec spec = spec_of(mpi_recorder_script(a.state, found));
         spec.input = mpi_recorder_source();

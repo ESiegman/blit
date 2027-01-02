@@ -20,6 +20,7 @@
 #include "buildkeep.hpp"
 #include "fsio.hpp"
 #include "mainqueue.hpp"
+#include "missing.hpp"
 #include "paths.hpp"
 #include "process.hpp"
 #include "remote.hpp"
@@ -86,7 +87,7 @@ std::shared_ptr<SlowBuild> look(const std::string& root, const std::string& dir,
     b->system = fs_kind(dir + "/CMakeCache.txt") == 1 ? "cmake" : fs_kind(dir + "/meson-private") == 2 ? "meson" : "";
 
     const std::string ninja = ninja_of(dir);
-    if (ninja.empty()) b->notes.emplace_back("`ninja` is not on the PATH: without it, what waits for what and which headers each file reads are not known.");
+    if (ninja.empty()) b->notes.emplace_back(not_installed("ninja", "") + ": without it, what waits for what and which headers each file reads are not known.");
     std::map<std::string, std::string> targets;
     if (!ninja.empty() && !ninja_tool(ninja, dir, {"targets", "all"}, {}, stop, [&](std::string t) { targets = ninja_targets_read(t); }))
         b->notes.emplace_back("Ninja could not read the build's `build.ninja`.");

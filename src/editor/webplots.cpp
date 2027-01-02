@@ -230,7 +230,7 @@ class Plotly:
         try:
             from kaleido.scopes.plotly import PlotlyScope  # (kaleido 0.x; 1.x draws with the same browsers)
         except ImportError:
-            raise NoPicture("Plotly's pictures need %s, and none is installed (pip install kaleido, then plotly_get_chrome, fetches one)" % BROWSERS)
+            raise NoPicture("Plotly's pictures need %s, and none is installed (kaleido's plotly_get_chrome fetches one)" % BROWSERS)
         import plotly
         scope = PlotlyScope(plotlyjs=os.path.join(os.path.dirname(plotly.__file__), "package_data", "plotly.min.js"))
         fig = json.loads(json.dumps(self.data()[self.mime]))
@@ -322,7 +322,7 @@ class Altair:
         try:
             import vl_convert
         except ImportError:
-            raise NoPicture("Altair's plots need vl-convert, which is not installed (pip install vl-convert-python)")
+            raise NoPicture("Altair's plots are drawn by vl-convert: vl-convert is not installed in %s" % sys.executable)
         # (the version of Vega-Lite it was made for, else the newest there is)
         try:
             return getattr(vl_convert, what)(self.spec, vl_version="v" + self.version + self.minor, **options)

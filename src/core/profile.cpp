@@ -2055,6 +2055,8 @@ struct ProfileJob::Impl {
         }
         const auto q = [](const std::string& w) { return sh_quote(w); };
         const std::string py = req.python, freq = std::to_string(std::clamp<u32>(req.frequency, 1, 20000));
+        // (Which Python it is not in is said for Install: said_not_installed.)
+        const auto lacks = [&](const char* package) { return "{ echo \"" + std::string(package) + " is not installed in $(" + py + " -c 'import sys; print(sys.executable)')\" >&2; exit 127; }"; };
         std::string sh = sh_path_with_installs() + "\nout=\"$1\"; shift\n";
         for (const std::string& e : req.env) sh += "export " + q(e) + "\n";
         std::string trace_at;  // (VizTracer's file)
@@ -2067,7 +2069,7 @@ struct ProfileJob::Impl {
             std::strftime(when, sizeof when, "-%Y-%m-%d-%H%M%S", &local);
             const std::string kept = req.keep.empty() ? (cwd.empty() ? std::string(".") : cwd) + "/.blit/profiles/trace" : req.keep;
             trace_at = kept + "/" + name + when + ".json";
-            sh += py + " -c 'import viztracer' 2>/dev/null || exit 127\n"
+            sh += py + " -c 'import viztracer' 2>/dev/null || " + lacks("viztracer") + "\n"
                   "echo VizTracer > \"$out.tool\"\n"
                   "mkdir -p -- " + q(kept) + " || exit 1\n"
                   "exec " + py + " -m viztracer --quiet --ignore_frozen -o " + q(trace_at) + " \"$@\"\n";
@@ -2080,7 +2082,7 @@ struct ProfileJob::Impl {
         } else if (memory)
             sh += "if " + py + " -c 'import memray' 2>/dev/null; then memory() { " + py + " -m memray \"$@\"; }\n"
                   "elif command -v memray >/dev/null 2>&1; then memory() { memray \"$@\"; }\n"
-                  "else exit 127; fi\n"
+                  "else " + lacks("memray") + "; fi\n"
                   "echo memray > \"$out.tool\"\n"
                   "memory run -q -o \"$out.bin\" \"$@\"; code=$?\n"
                   "[ -f \"$out.bin\" ] && memory transform speedscope -f -o \"$out.json\" \"$out.bin\" >\"$out.said\" 2>&1\n"
@@ -2123,10 +2125,12 @@ struct ProfileJob::Impl {
         }
         if (code == 127 && p->output.find("profiling.sampling") == std::string::npos) {
             clean();
-            return fail(memory ? "a Python program's memory is recorded by memray, which is not installed" + where + " (pip install memray, in the project's Python)"
-                        : traced ? "a Python program's calls are traced by VizTracer, which is not installed" + where + " (pip install viztracer, in the project's Python)"
+            missing_note(said_not_installed(p->output), host);
+            const std::string not_there = ", which is not installed on " + machine_name(host);
+            return fail(memory ? "a Python program's memory is recorded by memray" + not_there
+                        : traced ? "a Python program's calls are traced by VizTracer" + not_there
                         : req.kind == ProfileRequest::kPyLines && p->output.find("line_profiler is not installed") != std::string::npos
-                            ? "each line's time is measured by line_profiler, which is not installed" + where + " (pip install line_profiler, in the project's Python)"
+                            ? "each line's time is measured by line_profiler" + not_there
                                : "the program's Python could not be run" + where);
         }
         // Which tool wrote what: its file read (there, through the agent).
@@ -2702,7 +2706,7 @@ struct ProfileJob::Impl {
             if (!ran || none) {
                 clean();
                 return fail(rec_err.find("No such file") != std::string::npos || rec_err.find("not found") != std::string::npos
-                                ? tool + " is not installed" + where
+                                ? not_installed(tool, host)
                                 : rec_err);
             }
             const int code = recorded = *ran;
@@ -2717,7 +2721,7 @@ struct ProfileJob::Impl {
             if (again) continue;
             if (code == 127 || (code < 0 && rec_err.empty())) {
                 clean();
-                return fail(code < 0 ? remote_error(req.program) : tool + " is not installed" + where);
+                return fail(code < 0 ? remote_error(req.program) : not_installed(tool, host));
             }
             break;
         }
@@ -3014,7 +3018,7 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
         }
         if (stop.stop_requested()) return *why = "Stopped", false;
         const std::string_view said = mapped ? mapped->text() : std::string_view(text);
-        if (code == 127) return *why = tool + " is not installed" + (host.empty() ? std::string() : " on " + host), false;
+        if (code == 127) return *why = not_installed(tool, host), false;
         if (code != 0 && said.empty()) {
             last_why = tool + " could not read it: " + last_line(err);
             continue;

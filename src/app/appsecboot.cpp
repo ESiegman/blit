@@ -14,6 +14,7 @@
 #include "espparts.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
+#include "missing.hpp"
 #include "secboot.hpp"
 
 namespace blit {
@@ -65,7 +66,7 @@ void EspFeature::secboot_show() {
         Board b;
         b.chip = chip, b.port = port;
         const std::string cmd = board_prelude(b) + esp_efuse_command(b, "summary");
-        tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, in, show](int code, const std::string& out, const std::string& err) {
+        tasks_.host_run({}, {"sh", "-c", cmd}, root, [this, in, show, root](int code, const std::string& out, const std::string& err) {
             status_.unnotify("Reading the chip's eFuses (espefuse summary)\xE2\x80\xA6");
             if (code == 0) {
                 in->efuses = parse_efuses(out);
@@ -74,7 +75,7 @@ void EspFeature::secboot_show() {
             } else {
                 std::string why = tool_error_line(err);
                 if (why.empty()) why = tool_error_line(out);
-                in->efuses_why = code == 127 ? std::string("espefuse is not installed") : "espefuse could not reach the board" + (why.empty() ? std::string() : " (" + why + ")");
+                in->efuses_why = code == 127 ? not_installed_for("espefuse", root) : "espefuse could not reach the board" + (why.empty() ? std::string() : " (" + why + ")");
             }
             show();
         });
@@ -105,7 +106,7 @@ void EspFeature::secboot_make_key() {
     status_.ask("Make the key (Enter runs it; keep the key out of git, and backed up)", typed, [this, root, key](const std::string& cmd) {
         if (cmd.empty()) return;
         tasks_.run_command(root, cmd, "Make a secure boot signing key", [this, key, root](int status) {
-            if (status == 127) return status_.notify("espsecure is not installed (it comes with esptool)", 1);
+            if (status == 127) return status_.notify(not_installed_for("espsecure", root) + " (it comes with esptool)", 1);
             if (status != 0) return status_.notify("espsecure did not make the key: its output is in its tab", 1);
             status_.notify("Made " + key + (key.starts_with(root + "/") ? ": add it to .gitignore, and keep a copy somewhere safe" : ": keep a copy somewhere safe"));
         });

@@ -47,8 +47,8 @@ struct CanReplay::Ui {
     bool going() const { return player && !at.over(); }
 };
 
-CanReplay::CanReplay(PanelHost& panels, TaskRunner& tasks, Status& status, DeviceAccess& devices, std::function<std::string(const CanFrame&)> say)
-    : panels_(panels), tasks_(tasks), status_(status), devices_(devices), say_(std::move(say)), ui_(std::make_shared<Ui>()) {
+CanReplay::CanReplay(PanelHost& panels, TaskRunner& tasks, Status& status, DeviceAccess& devices, PythonAccess& python, Workspace& workspace, std::function<std::string(const CanFrame&)> say)
+    : panels_(panels), tasks_(tasks), status_(status), devices_(devices), python_(python), workspace_(workspace), say_(std::move(say)), ui_(std::make_shared<Ui>()) {
     // (A bus others can be on too is nobody's: watched and replayed onto at once.)
     devices_.devices().holder({
         .name = "can replay",
@@ -145,6 +145,18 @@ void CanReplay::ask_speed() {
 
 void CanReplay::start(double speed, bool stepped) {
     if (!status_.hardware_armed(kWhat)) return;  // (chosen by a script's keys)
+    const std::shared_ptr<const HwGate> gate = status_.hardware_gate_here();
+    std::string interface, channel;
+    const std::string* const root = workspace_.open_folder();
+    if (!root || !can_python(ui_->bus, &interface, &channel)) return play(speed, stepped, gate, {});
+    ui_->loading = true;
+    python_.python_exe_when(*root, [this, speed, stepped, gate](const std::string& python) {
+        ui_->loading = false;
+        play(speed, stepped, gate, python);
+    });
+}
+
+void CanReplay::play(double speed, bool stepped, std::shared_ptr<const HwGate> gate, const std::string& python) {
     Ui& u = *ui_;
     if (u.going() || !u.frames || u.frames->empty()) return;
     if (!can_bus_shared(u.bus))
@@ -152,9 +164,9 @@ void CanReplay::start(double speed, bool stepped) {
     u.fd = std::ranges::any_of(*u.frames, &CanFrame::fd);
     CanPlaySpec spec;
     spec.frames = u.frames;
-    spec.open = [bus = u.bus, fd = u.fd](const std::function<bool()>& stop, std::string* why) { return can_sink(bus, fd, stop, why); };
+    spec.open = [bus = u.bus, fd = u.fd, python](const std::function<bool()>& stop, std::string* why) { return can_sink(bus, fd, stop, why, python); };
     spec.speed = speed, spec.paused = stepped;
-    spec.gate = status_.hardware_gate_here();
+    spec.gate = std::move(gate);
     spec.notify = [] { post_wake(Wake::kCan); };
     u.told = false;
     u.at = {};

@@ -1,5 +1,6 @@
 // The devices scripts hold open, each on its thread (hwlink.hpp).
 #include "hwlink.hpp"
+#include "missing.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -242,7 +243,7 @@ void HwLink::Shared::program() {
     if (spec.input) ps.in = Stdio::kPipe, ::signal(SIGPIPE, SIG_IGN);  // (one that has ended is no reason to)
     Process p;
     std::string no;
-    if (!process_start(ps, &p, &no)) return fail(errno == ENOENT ? spec.argv.front() + " is not installed" : spec.argv.front() + ": " + no);
+    if (!process_start(ps, &p, &no)) return fail(errno == ENOENT ? not_installed(spec.argv.front(), "") : spec.argv.front() + ": " + no);
     if (p.in >= 0) ::fcntl(p.in, F_SETFL, O_NONBLOCK);
     is(kOpen);
     std::string err;

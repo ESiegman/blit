@@ -103,6 +103,8 @@ struct PacketsFeature::Ui {
     u64 looked = 0;
     PacketBook book;
     std::vector<std::string> errors;
+    std::string python;      // the project's, for the links a Python package speaks to ("": the PATH's python3)
+    bool finding = false;    // it is being looked for
     std::map<std::string, PacketValues> values;  // a packet's fields as changed here
     u64 tab = 0;
     std::vector<Row> rows;  // (by the tab's lines)
@@ -134,8 +136,8 @@ struct PacketsFeature::Ui {
     std::jthread ticker;  // last: joined first
 };
 
-PacketsFeature::PacketsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices) {
+PacketsFeature::PacketsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, PythonAccess& python)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), python_(python) {
     const auto of = [this](const DeviceClaim& c) -> Ui::Open* {
         if (ui_)
             for (auto& [name, o] : ui_->open)
@@ -178,7 +180,7 @@ PacketsFeature::~PacketsFeature() {
             if (o.link) o.link->close();
 }
 
-bool PacketsFeature::busy() const { return ui_ && ui_->run; }
+bool PacketsFeature::busy() const { return ui_ && (ui_->run || ui_->finding); }
 
 // ---------------------------------------------------------------- the file
 
@@ -278,10 +280,21 @@ void PacketsFeature::send(const std::string& packet) {
 }
 
 void PacketsFeature::run(PacketSequence s, bool one) {
-    if (!status_.hardware_armed(one ? "send the packet " + s.name : "run the packet sequence " + s.name)) return;
+    if (!status_.hardware_armed(one ? "send the packet " + s.name : "run the packet sequence " + s.name) || ui_->finding) return;
+    // (The gate of who asked: a script's, or the user's own.)
+    const std::shared_ptr<const HwGate> gate = status_.hardware_gate_here();
+    if (std::ranges::none_of(ui_->book.links, [](const PacketLink& l) { return packet_uses_python(l); })) return begin(std::move(s), one, gate);
+    ui_->finding = true;
+    python_.python_exe_when(workspace_.build_root(), [this, s = std::move(s), one, gate](const std::string& exe) {
+        ui_->python = exe, ui_->finding = false;
+        begin(s, one, gate);
+    });
+}
+
+void PacketsFeature::begin(PacketSequence s, bool one, std::shared_ptr<const HwGate> gate) {
     Ui& u = *ui_;
     if (u.run) return status_.notify(u.run->sequence().name + " is still under way (x stops it)", 1);
-    u.gate = status_.hardware_gate_here();
+    u.gate = std::move(gate);
     u.one = one, u.begun = false;
     ++u.runs;
     if (!panels_.tab_open(u.tab) || !one) panels_.view_open(&u.tab, "Packets");
@@ -334,6 +347,7 @@ bool PacketsFeature::open_link(const std::string& name) {
     o.is = l;
     std::string why;
     if (!packet_way(l, port, cfg, &o.way, &why)) return no(why);
+    if (!o.way.module.empty()) o.way.link.argv = python_argv(std::move(o.way.link.argv), u.python, o.way.module);
     static u64 keys = 0;
     o.way.claim.holder = "packets", o.way.claim.key = ++keys;
     o.way.link.gate = u.gate;
@@ -363,7 +377,7 @@ void PacketsFeature::close_links() {
 }
 
 void PacketsFeature::stop() {
-    if (!busy()) return status_.notify("No packets are being sent");
+    if (!ui_ || !ui_->run) return status_.notify("No packets are being sent");
     ui_->run->stop("stopped", now_ns());
     pump();
 }
@@ -432,6 +446,7 @@ void PacketsFeature::pump() {
             }
             if (l.state == HwLink::kClosed && o.why.empty()) {
                 o.why = l.why.empty() ? "closed" : l.why;
+                if (!o.way.module.empty() && python_lacks(o.why, o.way.module)) o.why = python_not_installed(o.way.package, u.python.empty() ? "python3" : u.python, "");
                 say('!', name + ": " + o.why);
                 if (u.run && std::ranges::count(u.run->links(), name)) u.run->stop(name + ": " + o.why, now);
                 else status_.notify("Packets: " + name + ": " + o.why, 1);

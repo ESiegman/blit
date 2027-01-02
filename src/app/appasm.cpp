@@ -1203,7 +1203,7 @@ void AsmFeature::compilers_add(const std::string& cc, const std::string& options
     if (cc.empty()) {
         std::vector<std::string> called;
         const std::vector<std::string> found = compilers_found(&called);
-        if (found.empty()) return status_.notify("No C or C++ compiler on the PATH or in compiler.builds", 1);
+        if (found.empty()) return status_.notify("No C or C++ compiler on the PATH or in compiler.builds: " + not_installed("g++", ""), 1);
         return status_.choose("The compiler to add", called, [this, found, called, id = src->id](int i) {
             if (i < 0) return;
             const std::string pick = found[static_cast<size_t>(i)];

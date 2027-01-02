@@ -15,6 +15,7 @@
 #include "appbookmarks.hpp"
 #include "appcodenotes.hpp"
 #include "appdired.hpp"
+#include "appdoctor.hpp"
 #include "appnoteshere.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
@@ -653,6 +654,7 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
     if (debug().gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
     if (testing().gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
     if (lsp().lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
+    if (doctor_tools().click(b)) return true;  // an absent program's Install, in the toolchains' report (appdoctor.cpp)
     if (git().gutter_click(b)) return true;  // a change's mark beside the line numbers, or what it offers (appgit.cpp)
     TabBar& t = *pane_->bar;
     const int bar = tabs_px();

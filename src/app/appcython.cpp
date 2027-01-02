@@ -10,6 +10,7 @@
 #include "buildscan.hpp"
 #include "cython.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -35,14 +36,14 @@ void CythonFeature::run(const std::string& path) {
     if (!fs_write(html, "", &err)) return status_.notify("Cannot write " + html + ": " + err, 1);
     status_.notify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
     const std::optional<PyFound> py = python_.python_known(parent_of(path));
-    tasks_.host_run({}, {"sh", "-c", cython_command(py ? py->exe : std::string(), path, text, out_c)}, dir, [this, path, name, html](int code, const std::string& out, const std::string& errs) {
+    tasks_.host_run({}, {"sh", "-c", cython_command(py ? py->exe : std::string(), path, text, out_c)}, dir, [this, path, name, html, python = py ? py->exe : std::string()](int code, const std::string& out, const std::string& errs) {
         status_.unnotify("Annotating " + name + " (cython -a)\xE2\x80\xA6");
         std::string page;
         fs_read(html, &page, 64u << 20);
         if (page.empty()) {
             std::string why = errs.empty() ? out : errs;
             while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
-            if (code == 127) return status_.notify("Cython is not installed: pip install cython (in the project's environment)", 1);
+            if (code == 127) return status_.notify("This file needs Cython: " + python_not_installed("cython", python, ""), 1);
             return status_.notify("cython -a failed" + (why.empty() ? std::string() : ": " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1)), 1);
         }
         const std::vector<CythonLine> lines = cython_annotation(page);

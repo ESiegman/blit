@@ -1344,7 +1344,7 @@ def test_known_vulnerable_packages(t):
     os.remove(t.path("bin/pip-audit"))
     out = t.once("workdir:%s;frame;command:Check the packages for known vulnerabilities;messagewait:installed" % P, P + "/requirements.txt", env=env)
     t.check("neither installed", [l for l in out if l.startswith("blit: Neither")],
-            ["blit: Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)"])
+            ["blit: Neither osv-scanner nor pip-audit is installed on %s" % t.machine])
 
 
 def test_cython_is_the_projects(t):

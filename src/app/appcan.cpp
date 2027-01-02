@@ -103,8 +103,8 @@ DeviceClaim can_claim(const std::string& iface) {
 }
 }  // namespace
 
-CanFeature::CanFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices)
-    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices), replay_(std::make_unique<CanReplay>(panels, tasks, status, devices, [this](const CanFrame& f) { return say(f); })) {
+CanFeature::CanFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices, PythonAccess& python)
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices), python_(python), replay_(std::make_unique<CanReplay>(panels, tasks, status, devices, python, workspace, [this](const CanFrame& f) { return say(f); })) {
     devices_.devices().holder({
         .name = "can",
         .claims =
@@ -486,9 +486,23 @@ void CanFeature::watch() {
     std::string typed = ui_ && !ui_->iface.empty() ? ui_->iface : std::string("can0");
     status_.ask("CAN interface (can0, or slcan:/dev/ttyACM0, pcan:PCAN_USBBUS1)", typed, [this](const std::string& iface) {
         if (iface.empty()) return;
-        dbc_then([this, iface](CanNetwork network) { start(iface, std::move(network)); });
+        dbc_then([this, iface](CanNetwork network) {
+            with_python(iface, [this, iface, network = std::move(network)] { start(iface, network); });
+        });
     });
 }
+
+// `then` once the project's Python is known, for a bus that python-can speaks to.
+void CanFeature::with_python(const std::string& bus, std::function<void()> then) {
+    if (std::string interface, channel; !can_python(bus, &interface, &channel)) return then();
+    const std::string* const root = workspace_.open_folder();
+    python_.python_exe_when(root ? *root : std::string(), [this, then = std::move(then)](const std::string& exe) {
+        exe_ = exe;
+        then();
+    });
+}
+
+std::string CanFeature::no_python_can() const { return python_not_installed("python-can", exe_.empty() ? "python3" : exe_, ""); }
 
 void CanFeature::start(const std::string& iface, CanNetwork network) {
     CanUi& u = *ui_;
@@ -496,6 +510,7 @@ void CanFeature::start(const std::string& iface, CanNetwork network) {
     std::string interface, channel;
     JobSpec spec;
     spec.argv = can_watch_argv(iface);
+    if (can_python(iface, &interface, &channel)) spec.argv = python_argv(std::move(spec.argv), exe_, "can");
     if (const std::string who = devices_.devices().in_the_way(can_claim(iface), "can"); !who.empty()) return status_.notify(iface + " is in use: " + who, 1);
     const std::shared_ptr<CanFrames> frames = fresh(iface, std::move(network));
     if (std::string why; !frames->begin(&why)) return status_.notify(why, 1);
@@ -567,10 +582,12 @@ void CanFeature::done() {
     if (!ended) return;
     for (const auto& gone : std::exchange(u.gone, {})) gone({});
     while (!err.empty() && (err.back() == '\n' || err.back() == '\r')) err.pop_back();
+    const bool no_can = python_lacks(err, "can");
     if (const size_t nl = err.rfind('\n'); nl != std::string::npos) err = err.substr(nl + 1);
     std::string interface, channel;
     const bool py = can_python(u.iface, &interface, &channel);
-    if (code == -1 || code == 127) status_.notify(py ? "python3 could not start, or has no python-can (pip install python-can)" : not_installed("candump", "") + " (can-utils)", 1);
+    if (code == -1 || code == 127) status_.notify(py ? not_installed("python3", "") : not_installed("candump", "") + " (can-utils)", 1);
+    else if (code != 0 && no_can) status_.notify("Watching " + u.iface + ": " + no_python_can(), 1);
     else if (code != 0 && code != 128 + 15 && code != 128 + 2) status_.notify("Watching " + u.iface + " stopped" + (err.empty() ? " (status " + std::to_string(code) + ")" : ": " + err), 1);
     else status_.notify("Stopped watching " + u.iface + ": " + std::to_string(u.on->frames) + (u.on->frames == 1 ? " frame" : " frames"));
 }
@@ -588,15 +605,24 @@ void CanFeature::send() {
         if (!status_.hardware_armed("send on the CAN bus")) return {};  // (typed by a script's keys)
         const std::vector<std::string> argv = can_send_argv(bus, frame);
         if (argv.empty()) return "Not a frame: " + frame + " (ID#DATA, the id and bytes in hex)";
-        const std::string* root = workspace_.open_folder();
-        tasks_.host_run({}, argv, root ? *root : std::string(), [this, bus, frame](int code, const std::string& out, const std::string& err) {
-            if (code == 0) return status_.notify("Sent " + frame + " on " + bus);
-            std::string why = err.empty() ? out : err;
-            while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
-            if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
-            status_.notify("Could not send " + frame + " on " + bus + (why.empty() ? " (status " + std::to_string(code) + ")" : ": " + why), 1);
-        });
+        with_python(bus, [this, bus, frame, argv] { send(bus, frame, argv); });
         return {};
+    });
+}
+
+void CanFeature::send(const std::string& bus, const std::string& frame, std::vector<std::string> argv) {
+    std::string interface, channel;
+    const bool py = can_python(bus, &interface, &channel);
+    if (py) argv = python_argv(std::move(argv), exe_, "can");
+    const std::string* const root = workspace_.open_folder();
+    tasks_.host_run({}, std::move(argv), root ? *root : std::string(), [this, bus, frame, py](int code, const std::string& out, const std::string& err) {
+        if (code == 0) return status_.notify("Sent " + frame + " on " + bus);
+        std::string why = err.empty() ? out : err;
+        while (!why.empty() && (why.back() == '\n' || why.back() == '\r')) why.pop_back();
+        if (py && python_lacks(why, "can")) why = no_python_can();
+        else if (code == -1 || code == 127) why = not_installed(py ? "python3" : "cansend", "") + (py ? "" : " (can-utils)");
+        else if (const size_t nl = why.rfind('\n'); nl != std::string::npos) why = why.substr(nl + 1);
+        status_.notify("Could not send " + frame + " on " + bus + (why.empty() ? " (status " + std::to_string(code) + ")" : ": " + why), 1);
     });
 }
 

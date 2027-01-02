@@ -2247,9 +2247,11 @@ bench supply, multimeter, scope or load that speaks SCPI. Type its address:
 - a USBTMC device file (`/dev/usbtmc0`, Linux) or a serial port
   (`/dev/ttyUSB0@9600`; 9600 baud unless given);
 - any other VISA resource (`USB0::0x1AB1::0x04CE::DS1ZA1::INSTR`,
-  `TCPIP::host::INSTR`, `GPIB0::5::INSTR`), opened through PyVISA (`pip
-  install pyvisa pyvisa-py`; `BLIT_VISA_BACKEND=@py` picks pyvisa-py over a
-  system VISA, `BLIT_SCPI_PYTHON` the Python).
+  `TCPIP::host::INSTR`, `GPIB0::5::INSTR`), opened through PyVISA,
+  in the project's Python where it has it, else `python3`; where neither
+  does, the message has an **Install** button (PyVISA and pyvisa-py, into
+  the project's environment). `BLIT_VISA_BACKEND=@py` picks pyvisa-py over a
+  system VISA, `BLIT_SCPI_PYTHON` the Python.
 
 The tab asks `*IDN?` first, and keeps a transcript. `i` (or Enter) sends a
 command; a query (one whose header ends with `?`) has its answer shown under
@@ -3304,7 +3306,9 @@ frames onto a bus again. It asks for the log, which of its buses if it has
 several, the bus to send onto (any that can be watched), and how: at the log's
 own speed, a multiple of it, as fast as the bus takes them, or one frame at a
 time. A SocketCAN bus (`can0`, or a virtual one, `vcan0`) is written to
-directly, any other through python-can.
+directly, any other through python-can: the project's own Python where it
+has it, else `python3` (so for watching and sending too). Where neither
+does, the message has an **Install** button, into the project's environment.
 
 The **CAN replay** tab shows the frames just sent and those next, decoded,
 and how late after the log's times they went out, on average and at most.

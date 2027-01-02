@@ -36,6 +36,7 @@
 #include "elf.hpp"
 #include "fsio.hpp"
 #include "gpukit.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "table.hpp"
 #include "termtabs.hpp"
@@ -404,7 +405,7 @@ void CxxToolsFeature::link_symbol_find() {
     if (symbol.empty()) return status_.notify("No undefined reference among the build's problems", 1);
     const std::string root = workspace_.build_root(), build = build_dir_of(root);
     if (build.empty()) return status_.notify("No build folder to look for " + symbol + " in", 1);
-    if (program_on_path("nm").empty()) return status_.notify("nm is not installed", 1);
+    if (program_on_path("nm").empty()) return status_.notify(not_installed("nm", ""), 1);
     status_.notify("Looking for " + symbol + " in the build's objects and libraries\xE2\x80\xA6");
     const std::string script = "find . \\( -name '*.o' -o -name '*.obj' -o -name '*.a' -o -name '*.so' -o -name '*.so.*' -o -name '*.dylib' \\) -type f -print0 | xargs -0 nm -A -C --defined-only 2>/dev/null";
     tasks_.host_run({}, {"sh", "-c", script}, build, [this, symbol, from, root, build](int, const std::string& out, const std::string&) {

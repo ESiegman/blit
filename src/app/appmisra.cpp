@@ -25,6 +25,7 @@
 #include "fnv.hpp"
 #include "fsio.hpp"
 #include "misra.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "signatures.hpp"
 #include "strutil.hpp"
@@ -101,7 +102,7 @@ void MisraFeature::run(std::shared_ptr<MisraInputs> in) {
         std::string text;
         fs_read(in->out, &text, 64u << 20);
         for (const char* end : {"", ".status"}) (void)::unlink((in->out + end).c_str());
-        if (status == 127) return status_.notify("cppcheck is not installed: install it from your package manager (its misra addon comes with it)", 1);
+        if (status == 127) return status_.notify(not_installed_for("cppcheck", in->root), 1);
         in->status = status;
         if (status) {
             in->failure = misra_failure(text);
