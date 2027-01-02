@@ -2375,6 +2375,77 @@ def test_clock_domain_crossings(t):
     t.check("said", [l for l in got.split(" ;; ") if "crossing" in l], ["blit: 2 clock domains, 5 crossings, 1 with no synchronizer recognized"])
 
 
+CDC_SAME = """module count(input logic clk, input logic rst_n, output logic [3:0] code);
+  logic [3:0] n;
+  always_ff @(posedge clk or negedge rst_n)
+    if (!rst_n) begin n <= 0; code <= 0; end
+    else begin n <= n + 1; code <= n ^ (n >> 1); end
+endmodule
+
+module top(input logic clk_a, input logic clk_b, input logic rst_n, input logic [3:0] din,
+           output logic [3:0] grey_b, output logic [3:0] code_b, output logic [3:0] mode_b, output logic [3:0] raw_b);
+  logic [3:0] ptr_grey, code_a, mode_a, raw_a;
+  count u_count(.clk(clk_a), .rst_n(rst_n), .code(code_a));
+  always_ff @(posedge clk_a or negedge rst_n)
+    if (!rst_n) begin ptr_grey <= 0; mode_a <= 0; raw_a <= 0; end
+    else begin ptr_grey <= din; mode_a <= din; raw_a <= din; end
+  logic [3:0] g1, c1;
+  always_ff @(posedge clk_b or negedge rst_n)
+    if (!rst_n) begin g1 <= 0; grey_b <= 0; c1 <= 0; code_b <= 0; end
+    else begin g1 <= ptr_grey; grey_b <= g1; c1 <= code_a; code_b <= c1; end
+  always_ff @(posedge clk_b) mode_b <= mode_a;
+  always_ff @(posedge clk_b) raw_b <= raw_a;
+endmodule
+"""
+
+
+def test_clock_domains_one_verdict(t):
+    # A Gray bus by name (grey), one made by hand in a module of its own, two
+    # buses as they are and one reset let go into both clocks: what Problems
+    # has is what the report flags, from the sources alone and from yosys's
+    # netlist, before and after a crossing and a reset are accepted.
+    t.init(INIT + 'blit.opt.hdl.lint = "none"\n')
+    t.write("c/top.sv", CDC_SAME)
+    t.write("c/files.f", "top.sv\n")
+    p = t.path("c")
+    have = shutil.which("yosys")
+    t.write("bin/yosys", "#!/bin/sh\nexit 127\n", 0o755)
+    none = {"PATH": t.path("bin") + ":/usr/bin:/bin"}
+
+    def lists(env):
+        got = run(t, "workdir:%s;problemswait:Clock domains;problemsdump;command:Show the clock domains and their crossings;messagewait:clock domains,;frame;mdwait" % p, p + "/top.sv", cwd=p, env=env)
+        problems = {(a, b) for a, b in re.findall(r"W \d+:\d+ (?:Bus )?top\.(\w+) \(clk_a\) (?:is read by|crosses to) top\.(\w+) \(clk_b\)", got)}
+        problems |= set(re.findall(r"Asynchronous reset top\.(\w+) goes to registers on (\w+) and", got))
+        found = glob.glob(t.dir + "/**/clock-domains.md", recursive=True)
+        md = open(found[0]).read().replace("\\_", "_").split("\n## Waived")[0] if found else ""
+        rows = [l for l in md.split("\n") if l.startswith("- \u2717")]
+        report = {(a, b) for l in rows for a, b in re.findall(r"- \u2717 (?:top\.)?(\w+) \(clk_a\) \u2192 (?:top\.)?(\w+) \(clk_b\)", l)}
+        for l in rows:
+            if "**" in l:
+                name = re.search(r"\*\*(?:top\.)?(\w+)\*\*", l)[1]
+                clocks = re.search(r"released asynchronously in ([^(]*) \(", l)
+                clocks = clocks[1].split(", ") if clocks else [re.search(r"\*\* in (\w+):", l)[1]]
+                report |= {(name, c) for c in clocks if "Waived in %s:" % c not in l}
+        return sorted(problems), sorted(report), md
+
+    every = [("mode_a", "mode_b"), ("raw_a", "raw_b"), ("rst_n", "clk_a"), ("rst_n", "clk_b")]
+    left = [("raw_a", "raw_b"), ("rst_n", "clk_b")]
+    accepted = "crossing top.mode_a -> top.mode_b: set once, before clk_b runs\nreset top.rst_n in clk_a: clk_a is stopped while it is held\n"
+    for how, env in (("the sources alone", none), ("yosys", None)):
+        if how == "yosys" and not have:
+            t.skip("no yosys")
+        if os.path.exists(p + "/.blit/accepted.txt"):
+            os.remove(p + "/.blit/accepted.txt")
+        problems, report, md = lists(env)
+        t.check(how + ": the report is made so", "yosys elaborates and flattens it" in md, how == "yosys")
+        t.check(how + ": nothing accepted: Problems, the report", (problems, report), (every, every))
+        t.write("c/.blit/accepted.txt", accepted)
+        problems, report, md = lists(env)
+        t.check(how + ": a crossing and a reset accepted: Problems, the report", (problems, report), (left, left))
+        t.check(how + ": their reasons in the report", ("Waived: set once, before clk_b runs." in md, "clk_a is stopped while it is held." in md), (True, True))
+        t.check(how + ": both Gray-coded buses taken as safe", [bool(re.search(r"- \u2713 \S*%s \(clk_a\).*Gray-coded" % n, md)) for n in ("ptr_grey", "code(?:_a)?")], [True, True])
+
+
 def test_clock_domains_from_the_sources(t):
     # The same design with no yosys: its problems as it is opened (the raw
     # count alone), each signal's width and domain after its declaration,
