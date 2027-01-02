@@ -43,6 +43,7 @@ bool same_run(std::string_view run, std::string_view now) {
 
 // Whether what a cell leaves behind is there for those of `kernel` below it.
 bool reaches(const NoteRunCell& c, std::string_view kernel) {
+    if (note_database(c.kernel)) return c.kernel == kernel && std::ranges::any_of(sql_statements(c.code), [&](const SqlStatement& s) { return sql_writes(std::string_view(c.code).substr(s.from, s.to - s.from)); });
     if (c.kernel == kernel) return true;
     if (!note_frames(kernel)) return false;
     if (kernel == "sql") return note_frames(c.kernel);
@@ -266,7 +267,7 @@ std::string note_kernel(std::string_view lang) {
     return l;
 }
 
-bool note_frames(std::string_view kernel) { return kernel != "bash" && kernel != "zsh" && kernel != "c" && kernel != "cpp" && kernel != "lua" && kernel != "matlab"; }
+bool note_frames(std::string_view kernel) { return !note_database(kernel) && kernel != "bash" && kernel != "zsh" && kernel != "c" && kernel != "cpp" && kernel != "lua" && kernel != "matlab"; }
 
 std::vector<size_t> note_run_above(const std::vector<NoteRunCell>& cells, size_t k) {
     std::vector<size_t> out;
@@ -302,7 +303,6 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text, const NoteUsedFil
     const std::vector<NoteCell>& cells = note.cells;
     const std::vector<std::pair<size_t, size_t>> lines = lines_of(text);
     const auto line = [&](size_t k) { return text.substr(lines[k].first, lines[k].second - lines[k].first); };
-    std::map<std::string, u32> kernels;
     for (size_t c = 0; c < cells.size(); ++c) {
         const NoteCell& cell = cells[c];
         std::string kernel = cell.output() || !cell.closed ? std::string() : note_kernel(cell.lang);
@@ -312,7 +312,6 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text, const NoteUsedFil
         r.kernel = std::move(kernel);
         r.code = note_cell_code(text, cell);
         if (r.code.ends_with('\n')) r.code.pop_back();
-        r.nth = ++kernels[r.kernel];
         r.end = cell.end;
         // What is saved: blocks and pictures one after another (blank lines
         // may be between), the first of them with the run it is of.
@@ -350,6 +349,12 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text, const NoteUsedFil
         out.push_back(std::move(r));
     }
     if (text.find("<<") != kNone || std::ranges::any_of(cells, [](const NoteCell& c) { return c.info.find('=') != std::string::npos; })) put_together(text, note, out);
+    std::map<std::string, u32> kernels;
+    for (NoteRunCell& r : out) {
+        if (r.kernel == "sql")
+            if (const std::string database = sql_cell_database(r.code); !database.empty()) r.kernel += " " + database;
+        r.nth = ++kernels[r.kernel];
+    }
     const std::function<const std::string&(size_t)> code = [&](size_t k) -> const std::string& { return out[k].code; };
     Runs runs(out, code);
     for (size_t k = 0; k < out.size(); ++k) {

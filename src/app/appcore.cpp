@@ -2303,6 +2303,7 @@ struct App::Lent final : AppCore {
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
     std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
     bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }
+    bool sql_cell() override { return app.sql().in_cell(); }
     bool matlab_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.matlab_code().names(asked, from, tail, out); }
     bool matlab_signature(SignatureInfo* out) override { return app.matlab_code().signature(out); }
     std::vector<std::string> matlab_hover(u64 off) override { return app.matlab_code().hover(off); }
@@ -2457,6 +2458,8 @@ struct App::Lent final : AppCore {
     }
     bool gutter_shown() override { return app.gutter_px() != 0; }
     std::string nb_expr_at_cursor() override { return app.notebooks().expr_at_cursor(); }
+    void sql_cell_run(DatabaseAsk ask) override { app.sql().cell_run(std::move(ask)); }
+    u64 sql_cell_rows(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows) override { return app.sql().cell_rows(tab, title, std::move(rows)); }
     void nb_value_at_cursor(bool picture) override { app.note_run().here() ? app.note_run().value_at_cursor(picture) : app.notebooks().value_at_cursor(picture); }
     const std::vector<std::string>* messages_kept() override { return app.script_ ? &app.script_->messages : nullptr; }
     u64 front_split_id() override { return app.pane_ ? app.pane_->id : 0; }

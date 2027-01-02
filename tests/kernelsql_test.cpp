@@ -4,6 +4,7 @@
 #include <string>
 
 #include "kernelsql.hpp"
+#include "json.hpp"
 
 using namespace blit;
 
@@ -34,7 +35,81 @@ static std::string plan(std::vector<const char*> said, const std::vector<std::st
     return out;
 }
 
+// A cell on a database, as it is asked to run it: each statement and the line it is on.
+static std::string on_database(const char* code) {
+    DatabaseSql q;
+    std::string why, out;
+    if (!database_sql_read(code, &q, &why)) return why;
+    for (size_t i = 0; i < q.all.size(); ++i) out += " " + std::to_string(q.line(q.all[i].from)) + "<" + q.statements[i] + ">";
+    return q.address + out;
+}
+
+// What it gave, as its outputs: a table's HTML and text, text, an error's.
+static std::string gave(const char* code, const SqlRun& got, bool write = false) {
+    DatabaseSql q;
+    std::string why, out;
+    if (!database_sql_read(code, &q, &why)) return why;
+    for (const std::string& o : database_outputs(q, "shop.db", got, write)) {
+        json::Doc d;
+        if (!d.parse(o)) return "not JSON: " + o;
+        const json::Value v = d.root();
+        out += (out.empty() ? "" : " ;; ") + std::string(v["output_type"].str()) + ": ";
+        if (v["output_type"].str() == "error") out += v["evalue"].str();
+        else if (v["output_type"].str() == "stream") out += v["text"].str();
+        else out += std::string(v["data"]["text/html"].str()) + " ;; " + std::string(v["data"]["text/plain"].str());
+    }
+    return out;
+}
+
+static SqlAnswer rows_of(std::vector<std::string> names, const std::vector<std::vector<std::string>>& rows, const std::vector<u8>& kinds) {
+    SqlAnswer a;
+    a.rows = std::make_shared<SqlTable>(std::move(names));
+    for (size_t c = 0; c < kinds.size(); ++c) a.rows->saw(c, kinds[c]);
+    for (const auto& r : rows) a.rows->add(r);
+    a.rows->done();
+    return a;
+}
+
+static void databases() {
+    check("a cell on a database: where its statements are", on_database("%%sql\n-- blit: query shop.db\nselect 1;\n\nselect 2"), "shop.db 3<select 1> 5<select 2>");
+    check("nothing in it", on_database("-- blit: query shop.db\n"), "no SQL in this cell");
+    const std::string no = "a database's rows stay under its cell: \"-- blit: as NAME\" is for a query of data frames";
+    check("a name for its rows: said why not, on either line", on_database("-- blit: query shop.db\n-- blit: as t\nselect 1") + "|" + on_database("-- blit: as t\n-- blit: query shop.db\nselect 1"), no + "|" + no);
+
+    SqlRun got;
+    got.answers = {SqlAnswer(), rows_of({"name", "n"}, {{"a<b", "1"}, {"", "12"}}, {4, 1})};
+    check("the last one's rows, numbers to the right", gave("-- blit: query shop.db\nselect 0; select name, n from t", got),
+          "display_data: <table class=\"dataframe\"><thead><tr><th style=\"text-align: left;\">name</th><th style=\"text-align: right;\">n</th></tr></thead><tbody><tr><td style=\"text-align: left;\">a&lt;b</td>"
+          "<td style=\"text-align: right;\">1</td></tr><tr><td style=\"text-align: left;\"></td><td style=\"text-align: right;\">12</td></tr></tbody></table> ;; name   n\na<b    1\n      12 ;; stream: 2 rows \xC3\x97 2 columns\n");
+    std::vector<std::vector<std::string>> many(1200, {"7"});
+    got.answers = {rows_of({"n"}, many, {1})};
+    const std::string all = gave("-- blit: query shop.db\nselect n from t", got);
+    size_t shown = 0;
+    for (size_t at = 0; (at = all.find("<td", at)) != std::string::npos; ++at) ++shown;
+    got.answers[0].cut = true;
+    const std::string cut = gave("-- blit: query shop.db\nselect n from t", got);
+    check("the first 20 of them, and how many", std::to_string(shown) + all.substr(all.rfind(": ")) + cut.substr(cut.rfind(": ")), "20: 1,200 rows \xC3\x97 1 column\n: the first 1,200 rows \xC3\x97 1 column (blit keeps no more of them)\n");
+    SqlAnswer changed;
+    changed.changed = 1;
+    changed.said = "a notice";
+    got.answers = {changed};
+    check("rows changed, and what the database said", gave("-- blit: query shop.db\nupdate t set a = 1", got, true), "stream: 1 row changed\na notice\n");
+    got.answers = {SqlAnswer(), changed};
+    check("a transaction left open", gave("-- blit: query shop.db\nbegin; update t set a = 1", got, true),
+          "stream: 1 row changed\na notice\nThe transaction has no COMMIT: what was written in it was not kept\n");
+
+    got.answers = {SqlAnswer()};
+    got.failed = true;
+    got.fault = {1, 7, 10, "no such column: nme"};
+    check("one that fails: its line, and what stays of those before it", gave("-- blit: query shop.db\ndelete from u;\nselect nme from t", got, true) + " ;; " + gave("-- blit: query shop.db\nselect 1;\nselect\n nme from t", got),
+          "error: shop.db, line 3: no such column: nme\n1 statement before it ran, and what was written stays ;; error: shop.db, line 4: no such column: nme\n1 statement before it ran");
+    SqlRun gone;
+    gone.why = "No such file or directory";
+    check("a database that cannot be asked", gave("-- blit: query shop.db\nselect 1", gone), "error: shop.db: No such file or directory");
+}
+
 int main() {
+    databases();
     check("a cell", read("-- blit: as totals\nselect a from t;\n"), "<select a from t> t as totals");
     check("a notebook's", read("%%sql\nselect 1"), "<select 1>");
     check("several statements", read("create table z as select * from a; insert into z from b; select * from z"), "<create table z as select * from a><insert into z from b><select * from z> z a b");

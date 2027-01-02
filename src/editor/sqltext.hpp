@@ -59,6 +59,13 @@ bool sql_result_name(std::string_view text, std::string* name, std::string* why)
 std::string sql_header(std::string_view text);
 std::string sql_header_line(std::string_view address);
 
+// A SQL cell's (a notebook's, a note's): where its SQL starts, past a
+// notebook's %%sql line; and the address that names its database, in the same
+// words on its first line (or the one after "-- blit: as NAME"). "": none,
+// and it is a query of data frames.
+size_t sql_cell_start(std::string_view code);
+std::string sql_cell_database(std::string_view code);
+
 // A database's tables, as completion needs them.
 struct SqlColumn {
     std::string name, type;

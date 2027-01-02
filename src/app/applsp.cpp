@@ -3180,7 +3180,7 @@ bool LspFeature::note_completion(bool ask) {
     u64 from = 0;
     u32 tail = 0;
     const bool note = code_.note_names(!on, &from, &tail, &items);
-    const bool server = lsp_->ready() && lsp_->can_complete() && lsp_doc_ == docs_.front_doc();  // (one that completes SQL: its own)
+    const bool server = lsp_->ready() && lsp_->can_complete() && lsp_doc_ == docs_.front_doc() && !code_.sql_cell();  // (one that completes SQL: its own)
     const bool argument = !note && code_.matlab_names(ask, &from, &tail, &items);  // (a MATLAB call's: its function says which, a server or not)
     if (!note && !argument && (server || !code_.sql_names(ask, &from, &tail, &items))) {
         if (on) lsp_close(kPopCompletion), status_.redraw();

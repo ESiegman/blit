@@ -255,8 +255,9 @@ std::string new_metadata(const std::string& lang) {
 std::string most_used(std::string_view note) {
     std::vector<std::pair<std::string, int>> all;
     for (const NoteRunCell& c : note_run_cells(note)) {
-        const auto it = std::ranges::find(all, c.kernel, &std::pair<std::string, int>::first);
-        if (it == all.end()) all.emplace_back(c.kernel, 1);
+        const std::string lang = note_cell_language(c.kernel);
+        const auto it = std::ranges::find(all, lang, &std::pair<std::string, int>::first);
+        if (it == all.end()) all.emplace_back(lang, 1);
         else ++it->second;
     }
     const auto it = std::ranges::max_element(all, {}, &std::pair<std::string, int>::second);
@@ -276,7 +277,8 @@ std::vector<NoteNotebookCell> note_notebook_cells(std::string_view note, std::st
     const std::string kernel = note_kernel(lang);
     for (const NoteRunCell& c : runs) {
         if (c.cell.quote || c.cell.indent || c.apart) continue;  // (a named block's code is in the cells that include it)
-        if (c.kernel == kernel || (kernel == "python" && !magic_of(c.kernel).empty()) || !c.said.empty() || second_word_cell(c.cell.info)) code[c.cell.line] = &c;
+        const std::string of = note_cell_language(c.kernel);
+        if (of == kernel || (kernel == "python" && !magic_of(of).empty()) || !c.said.empty() || second_word_cell(c.cell.info)) code[c.cell.line] = &c;
     }
     std::vector<std::string_view> text;  // (a Markdown cell's lines, so far)
     const auto flush = [&] {
@@ -290,7 +292,7 @@ std::vector<NoteNotebookCell> note_notebook_cells(std::string_view note, std::st
         const u32 at = static_cast<u32>(k);
         if (const auto c = code.find(at); c != code.end()) {
             flush();
-            out.push_back({"code", c->second->code, c->second->kernel, c->second->said, second_word_cell(c->second->cell.info)});
+            out.push_back({"code", c->second->code, note_cell_language(c->second->kernel), c->second->said, second_word_cell(c->second->cell.info)});
             k = std::max<size_t>(c->second->end, k + 1);
             continue;
         }

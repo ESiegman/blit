@@ -626,7 +626,8 @@ and "Show the value at the cursor" in the cell opens them all. The kernel
 needs `duckdb` and `pyarrow` (or R's `duckdb`, `DBI` and `arrow`). If the
 notebook has loaded an extension with a `%%sql` of its own (ipython-sql,
 JupySQL), that one runs the cell. Jupyter without such an extension does not
-know `%%sql`.
+know `%%sql`. With `-- blit: query ADDRESS` on the line after `%%sql`, the
+cell runs on [that database](notes.md#sql-on-a-database) and needs no kernel.
 
 In a notebook whose kernel is running and idle, completion asks the
 kernel too (IPython's completer, else `rlcompleter` over its names): a
