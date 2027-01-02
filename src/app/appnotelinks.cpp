@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
+#include <tuple>
 
 #include "appnotes.hpp"
 #include "codenotes.hpp"
@@ -63,7 +65,17 @@ size_t tag_count(const std::vector<NoteTagAt>& uses) {
     return names.size();
 }
 
+// A mention as it is marked: the note, the line, what that says.
+std::tuple<std::string, u32, std::string> mention_key(const NoteHit& h) { return {h.path, h.line, h.text}; }
+
 }  // namespace
+
+// What a link can go to in a note, as it was when last asked.
+struct NoteLinksFeature::Parts {
+    std::string note;
+    u64 doc = 0, seen = 0;  // (the tab it was read from, at which revision; 0: its file, and names_gen_)
+    std::vector<NotePart> parts;
+};
 
 // One of the two tabs: what it shows, its rows, and where one is in them.
 struct NoteLinksFeature::View {
@@ -75,6 +87,7 @@ struct NoteLinksFeature::View {
     bool more = false;
     std::shared_ptr<const NoteNames> names;
     std::set<u8> shut;
+    std::set<std::tuple<std::string, u32, std::string>> marked;  // (the mentions to link together: mention_key's)
     // (Tags)
     std::vector<NoteTagAt> tags;
     std::set<std::string> open;
@@ -155,6 +168,7 @@ bool NoteLinksFeature::complete(bool begin, u64* from, u32* tail, std::vector<Co
     }
     *from = start + at.from;
     *tail = static_cast<u32>(at.tail);
+    if (at.part) return complete_part(at, text, start, in, out);
     const std::vector<NoteNames::Name>& all = names_->names();
     const NoteFolders& folders = names_->folders();
     const std::string typed = text.substr(at.from, cur - start - at.from);
@@ -177,6 +191,47 @@ bool NoteLinksFeature::complete(bool begin, u64* from, u32* tail, std::vector<Co
         out->push_back(std::move(it));
     }
     return true;
+}
+
+// The headings (after ^, the blocks) of the note a link being typed names.
+bool NoteLinksFeature::complete_part(const NoteTyping& at, const std::string& line, u64 start, const std::string& in, std::vector<CompletionItem>* out) {
+    NoteLink to;  // (no name: this note)
+    to.wiki = true;
+    to.target = str_trim(std::string_view(line).substr(at.name, at.name_to - at.name));
+    const i32 i = to.target.empty() ? -1 : names_->find(to, in);
+    if (i < 0 && !to.target.empty()) return false;
+    const std::vector<NotePart>& parts = parts_of(i < 0 ? in : names_->notes()[static_cast<u32>(i)].path);
+    std::string typed = line.substr(at.from, docs_.front_doc()->ed.cursor() - start - at.from);
+    const bool block = typed.starts_with('^');
+    if (block) typed.erase(0, 1);
+    for (const u32 k : note_complete_part(parts, typed, block, kMostOffered)) {
+        const NotePart& p = parts[k];
+        CompletionItem it;
+        it.label = it.filter = block ? p.said : p.text;
+        it.detail = block ? p.text : std::string(p.level, '#');
+        it.kind = 18;  // (the protocol's Reference)
+        it.insert = p.said + (at.more ? "" : "]]");
+        it.replace_from = start + at.from;
+        it.replace_tail = static_cast<u32>(at.tail);
+        out->push_back(std::move(it));
+    }
+    return true;
+}
+
+// As the note's tab has it, if it is open, else its file (read once, and
+// again when the index has found a note changed).
+const std::vector<NotePart>& NoteLinksFeature::parts_of(const std::string& note) {
+    if (!parts_) parts_ = std::make_unique<Parts>();
+    const std::string path = notes_.whole(note);
+    const Doc* d = session_.edit_doc(path);
+    if (d && d->loading) d = nullptr;
+    const u64 doc = d ? d->id : 0, seen = d ? d->ed.revision() : names_gen_;
+    if (parts_->note == note && parts_->doc == doc && parts_->seen == seen) return parts_->parts;
+    std::string text, err;
+    if (d) text = d->ed.buf.text(0, d->ed.buf.size());
+    else (void)fs_read_whole(path, &text, &err, kLargest, {});  // (one that cannot be read has none to offer)
+    *parts_ = {note, doc, seen, note_parts(note_read(text))};
+    return parts_->parts;
 }
 
 // ---------------------------------------------------------------- followed
@@ -601,6 +656,10 @@ void NoteLinksFeature::refresh(Tab t) {
         return [this, took, note, names, links = std::move(links), mentions = std::move(mentions), more]() mutable {
             View& w = *views_[kLinks];
             if (w.note == note) w.backlinks = std::move(links), w.mentions = std::move(mentions), w.more = more, w.names = names;
+            std::set<std::tuple<std::string, u32, std::string>> still;
+            for (const NoteHit& h : w.mentions)
+                if (w.marked.contains(mention_key(h))) still.insert(mention_key(h));
+            w.marked = std::move(still);
             took();
         };
     });
@@ -632,7 +691,7 @@ u64 NoteLinksFeature::gen(Tab t) {
             v.outline = note.empty() ? std::vector<NoteHeading>() : note_read(d->ed.buf.text(0, d->ed.buf.size())).headings;
             if (note != v.note) {
                 v.note = note;
-                v.backlinks.clear(), v.mentions.clear();
+                v.backlinks.clear(), v.mentions.clear(), v.marked.clear();
                 v.sel = v.top = 0;
                 v.known = false;
                 refresh(t);
@@ -672,7 +731,12 @@ void NoteLinksFeature::panel_draw(Tab t, TextBox& box, bool focused) {
         const Ink in = row.kind == NoteRow::kSection ? ink::kHeading : ink::kText;
         if (row.kind == NoteRow::kLine) {
             const NoteHit& h = (row.section == kNoteBacklinks ? v.backlinks : v.mentions)[row.index];
-            put_found(box, font, y, at, room, h.text, h.marks.empty() ? std::pair<u32, u32>() : h.marks[0]);
+            const u32 mark = row.section == kNoteMentions ? 1 : 0;  // (past the mark: its text in line, whichever that is)
+            put_found(box, font, y, at + mark, room > mark ? room - mark : 1, h.text, h.marks.empty() ? std::pair<u32, u32>() : h.marks[0]);
+            if (mark) {
+                const bool marked = v.marked.contains(mention_key(h));
+                put(box, font, y, x, marked ? "\xE2\x9C\x93" : "\xE2\x97\x8B", marked ? ink::kAdded : ink::kMuted);
+            }
         }
         else put(box, font, y, at, fit_text(row.text, room, row.kind == NoteRow::kNote), in);
         if (nw && cols > at + nw) put(box, font, y, cols - nw, row.note, ink::kMuted);
@@ -681,9 +745,13 @@ void NoteLinksFeature::panel_draw(Tab t, TextBox& box, bool focused) {
         else
             for (u32 k = 0; k < cols; ++k) box.cells[static_cast<size_t>(y) * cols + k] |= kCellHover;
     }
-    static constexpr Hint kLinkKeys[] = {{"Enter", "open"}, {"l", "link the mention"}}, kKeys[] = {{"Enter", "open"}};
-    const bool mention = t == kLinks && v.sel < n && v.rows[v.sel].kind == NoteRow::kLine && v.rows[v.sel].section == kNoteMentions;
-    const std::vector<Hint> hints = fit_hints(mention ? std::span<const Hint>(kLinkKeys) : std::span<const Hint>(kKeys), cols, font);
+    const bool mention = t == kLinks && v.sel < n && v.rows[v.sel].section == kNoteMentions && !v.mentions.empty();
+    const std::string linked = v.marked.empty() ? std::string("link") : "link " + std::to_string(v.marked.size());
+    std::vector<Hint> keys;
+    if (mention) keys.push_back({"Space", "mark"}), keys.push_back({"a", v.marked.size() == v.mentions.size() ? "none" : "all"});
+    if (!v.marked.empty() || (mention && v.rows[v.sel].kind == NoteRow::kLine)) keys.push_back({"l", linked});
+    keys.push_back({"Enter", "open"});
+    const std::vector<Hint> hints = fit_hints(keys, cols, font);
     if (rows > 3) put_hints(box, font, rows - 1, 0, hints);
 }
 
@@ -759,6 +827,74 @@ void NoteLinksFeature::link_mention() {
     status_.notify("Linked in " + called);
 }
 
+void NoteLinksFeature::mark_row(u32 row) {
+    View& v = *views_[kLinks];
+    if (row >= v.rows.size() || v.rows[row].section != kNoteMentions || v.mentions.empty()) return;
+    const NoteRow& r = v.rows[row];
+    if (r.kind == NoteRow::kSection) return mark_all();
+    std::vector<std::tuple<std::string, u32, std::string>> of;
+    for (size_t i = r.index; i < v.mentions.size() && v.mentions[i].path == v.mentions[r.index].path && (r.kind == NoteRow::kNote || i == r.index); ++i) of.push_back(mention_key(v.mentions[i]));
+    if (std::ranges::all_of(of, [&](const auto& k) { return v.marked.contains(k); }))
+        for (const auto& k : of) v.marked.erase(k);
+    else v.marked.insert(of.begin(), of.end());
+}
+
+void NoteLinksFeature::mark_all() {
+    View& v = *views_[kLinks];
+    const bool all = v.marked.size() == v.mentions.size();
+    v.marked.clear();
+    if (all) return;
+    for (const NoteHit& h : v.mentions) v.marked.insert(mention_key(h));
+    if (v.more && !v.mentions.empty()) status_.notify("The " + std::to_string(v.mentions.size()) + " listed are marked: there are more, listed once these are links");
+}
+
+// Every mention marked made a link: looked over first, as one change.
+void NoteLinksFeature::link_marked() {
+    View& v = *views_[kLinks];
+    const i32 me = v.names ? v.names->at(v.note) : -1;
+    if (me < 0) return;
+    std::map<std::string, std::vector<NoteMentionRow>> by;
+    for (const NoteHit& h : v.mentions)
+        if (v.marked.contains(mention_key(h)) && !h.marks.empty()) by[h.path].push_back({h.line, h.col, h.text.substr(h.marks[0].first, h.marks[0].second - h.marks[0].first)});
+    auto e = std::make_shared<LspWorkspaceEdit>();
+    e->utf16 = false;
+    size_t gone = 0, unread = 0;
+    for (const auto& [note, rows] : by) {
+        const std::string path = notes_.whole(note);
+        std::string text, err;
+        const Doc* d = session_.edit_doc(path);
+        if (d && !d->loading) text = d->ed.buf.text(0, d->ed.buf.size());
+        else if (!fs_read_whole(path, &text, &err, kLargest, {})) {
+            ++unread;
+            continue;
+        }
+        size_t lost = 0;
+        const std::vector<NoteLinkEdit> edits = note_mention_edits(text, rows, *v.names, static_cast<u32>(me), note, &lost);
+        gone += lost;
+        if (!edits.empty()) e->files.push_back(file_edit(path, text, edits));
+    }
+    std::string left;
+    if (gone) left = std::to_string(gone) + (gone == 1 ? " line has" : " lines have") + " changed since";
+    if (unread) left += (left.empty() ? "" : ", ") + std::to_string(unread) + (unread == 1 ? " note" : " notes") + " could not be read";
+    if (e->empty()) return status_.notify("Not linked: " + left, 1);
+    RefactorAsk ask;
+    ask.title = "Link the mentions of " + notes_.folders().shown(v.note);
+    ask.what = "the links to a note";
+    ask.done = "Linked";
+    if (!left.empty()) ask.note = " (" + left + ")";
+    std::vector<std::string> paths;
+    for (const LspFileEdit& f : e->files) paths.push_back(f.path);
+    ask.edit = e;
+    ask.then = [this, paths](bool made) {
+        if (!made) return;
+        views_[kLinks]->marked.clear();
+        for (const std::string& p : paths) notes_.saved(p);
+    };
+    panels_.panel_focus(false);
+    refactors_.refactor_show(std::move(ask));
+    if (!left.empty()) status_.notify("Left out: " + left, 1);
+}
+
 bool NoteLinksFeature::panel_key(Tab t, const SDL_KeyboardEvent& k) {
     if (k.mod & (kPrimaryMod | SDL_KMOD_ALT | SDL_KMOD_CTRL)) return false;
     View& v = *views_[t];
@@ -776,7 +912,17 @@ bool NoteLinksFeature::panel_key(Tab t, const SDL_KeyboardEvent& k) {
         case SDLK_KP_ENTER: open_row(t); break;
         case SDLK_L:
             if (t != kLinks) return false;
-            link_mention();
+            if (v.marked.empty()) link_mention();
+            else link_marked();
+            break;
+        case SDLK_SPACE:
+        case SDLK_X:
+            if (t != kLinks) return false;
+            mark_row(v.sel);
+            break;
+        case SDLK_A:
+            if (t != kLinks) return false;
+            mark_all();
             break;
         default: return false;
     }
@@ -786,14 +932,15 @@ bool NoteLinksFeature::panel_key(Tab t, const SDL_KeyboardEvent& k) {
     return true;
 }
 
-void NoteLinksFeature::panel_click(Tab t, int row, const SDL_MouseButtonEvent& b) {
+void NoteLinksFeature::panel_click(Tab t, int row, int col, const SDL_MouseButtonEvent& b) {
     View& v = *views_[t];
     if (b.button != SDL_BUTTON_LEFT || row < 2 || static_cast<u32>(row) - 2 >= v.body) return;
     const u32 i = v.top + static_cast<u32>(row) - 2;
     if (i >= v.rows.size()) return;
     v.sel = i;
     const bool folds = v.rows[i].kind == NoteRow::kSection || v.rows[i].kind == NoteRow::kTag;
-    if (folds || b.clicks >= 2) open_row(t);  // (a line, twice: it opens)
+    if (t == kLinks && v.rows[i].kind == NoteRow::kLine && v.rows[i].section == kNoteMentions && col >= 2 && col < 4) mark_row(i);  // (its mark)
+    else if (folds || b.clicks >= 2) open_row(t);  // (a line, twice: it opens)
     ++v.gen;
     status_.redraw();
 }
@@ -808,7 +955,9 @@ void NoteLinksFeature::panel_wheel(Tab t, float dy) {
 
 std::string NoteLinksFeature::dump(Tab t) {
     std::string out;
-    for (const NoteRow& r : views_[t]->rows) out += (out.empty() ? "" : " | ") + std::string(2 * r.depth, ' ') + r.text + (r.note.empty() ? "" : " " + r.note);
+    const View& v = *views_[t];
+    const auto marked = [&](const NoteRow& r) { return t == kLinks && r.kind == NoteRow::kLine && r.section == kNoteMentions && v.marked.contains(mention_key(v.mentions[r.index])); };
+    for (const NoteRow& r : v.rows) out += (out.empty() ? "" : " | ") + std::string(2 * r.depth, ' ') + (marked(r) ? "\xE2\x9C\x93 " : "") + r.text + (r.note.empty() ? "" : " " + r.note);
     return out.empty() ? "none" : out;
 }
 

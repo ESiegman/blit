@@ -91,6 +91,37 @@ bool word_byte_at(std::string_view s, size_t i) {
     return !(s.substr(start).starts_with("\xE2\x80") || s.substr(start).starts_with("\xE2\x81"));
 }
 
+// How well a name goes with what is typed (both in small letters): 0 it is
+// that, 1 it starts so, 2 a word in it does, 3 it has it anywhere, -1 not.
+int tier_of(std::string_view name, std::string_view typed) {
+    size_t k = name.find(typed);
+    if (k == kNone) return -1;
+    if (k == 0) return name.size() == typed.size() ? 0 : 1;
+    for (; k != kNone; k = name.find(typed, k + 1))
+        if (!word_byte_at(name, k - 1)) return 2;
+    return 3;
+}
+
+// How well its letters in order do (-1: they are not all there).
+int letters_score(const std::vector<FuzzyTerm>& terms, std::string_view text) {
+    int score = 0;
+    for (const FuzzyTerm& t : terms) {
+        const int s = fuzzy_score(t, text);
+        if (s < 0) return -1;
+        score += s;
+    }
+    return score;
+}
+
+// A heading as a web page's anchor: small letters and digits, - for each space.
+std::string anchor_of(std::string_view s) {
+    std::string out;
+    for (const char c : str_lower(s))
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || (c & 0x80)) out += c;
+        else if (c == ' ') out += '-';
+    return out;
+}
+
 // Whether a [[link]] can say this name.
 bool sayable(std::string_view name) { return !name.empty() && name.find_first_of("[]|#\\\n") == kNone; }
 
@@ -306,15 +337,29 @@ bool note_typing(std::string_view line, size_t at, NoteTyping* out) {
     const std::string_view before = line.substr(0, at);
     const size_t open = before.rfind("[[");
     if (open == kNone) return false;
-    const size_t from = open + 2;
-    if (before.find_first_of("[]|#", from) != kNone) return false;
+    const size_t name = open + 2;
+    if (before.find_first_of("[]|", name) != kNone) return false;
     // (A backslash before it, or a ` still open: text, not a link.)
     if (open > 0 && line[open - 1] == '\\') return false;
     if (std::ranges::count(before.substr(0, open), '`') % 2) return false;
-    out->from = from;
-    out->tail = 0;
+    *out = {};
+    out->from = name;
     const std::string_view after = line.substr(at);
-    if (const size_t end = after.find_first_of("[]|#"); end != kNone && after.substr(end).starts_with("]]")) out->tail = end + 2;
+    if (const size_t hash = before.find('#', name); hash != kNone) {
+        out->part = true;
+        out->name = name, out->name_to = hash;
+        out->from = before.rfind('#') + 1;  // ("Parsing#Trees": the last is the one it goes to)
+    }
+    const size_t end = after.find_first_of(out->part ? "[]|" : "[]|#");
+    if (end == kNone) return true;
+    if (after.substr(end).starts_with("]]")) {
+        out->tail = end + 2;
+    } else if (out->part && after[end] == '|') {
+        const size_t shut = after.find_first_of("[]", end);
+        if (shut == kNone || !after.substr(shut).starts_with("]]")) return true;
+        out->more = true;
+        out->tail = end > 0 && after[end - 1] == '\\' ? end - 1 : end;  // (a table's "\|")
+    }
     return true;
 }
 
@@ -351,16 +396,8 @@ std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, s
     std::vector<Match> found;
     for (u32 i = 0; i < all.size(); ++i) {
         if (!goes[folder(i)]) continue;
-        const std::string& s = all[i].low;
-        size_t k = s.find(low);
-        if (k == kNone) {
-            if (begun[folder(i)] && !all[i].alias) found.push_back({5, 0, i});
-            continue;
-        }
-        int tier = k == 0 ? (s.size() == low.size() ? 0 : 1) : 3;
-        for (; tier == 3 && k != kNone; k = s.find(low, k + 1))
-            if (k > 0 && !word_byte_at(s, k - 1)) tier = 2;
-        found.push_back({tier, 0, i});
+        if (const int tier = tier_of(all[i].low, low); tier >= 0) found.push_back({tier, 0, i});
+        else if (begun[folder(i)] && !all[i].alias) found.push_back({5, 0, i});
     }
     // (The letters in order only where little has them together: they are
     // looked for in every name.)
@@ -371,16 +408,7 @@ std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, s
         for (const Match& m : found) have[m.name] = true;
         for (u32 i = 0; i < all.size() && !terms.empty(); ++i) {
             if (have[i] || !goes[folder(i)]) continue;
-            int score = 0;
-            for (const FuzzyTerm& t : terms) {
-                const int s = fuzzy_score(t, all[i].text);
-                if (s < 0) {
-                    score = -1;
-                    break;
-                }
-                score += s;
-            }
-            if (score >= 0) found.push_back({4, score, i});
+            if (const int score = letters_score(terms, all[i].text); score >= 0) found.push_back({4, score, i});
         }
     }
     const size_t n = std::min(most, found.size());
@@ -394,6 +422,56 @@ std::vector<u32> note_complete(const NoteNames& names, std::string_view typed, s
     });
     for (size_t i = 0; i < n; ++i) out.push_back(found[i].name);
     return out;
+}
+
+std::vector<NotePart> note_parts(const Note& note) {
+    std::vector<NotePart> out;
+    std::set<std::string> texts, anchors, ids;  // (as note_heading_line compares them: any text before any anchor)
+    for (const NoteHeading& h : note.headings) texts.insert(str_lower(h.text));
+    std::set<std::string> had;
+    for (const NoteHeading& h : note.headings) {
+        const std::string low = str_lower(h.text), as = anchor_of(h.text);
+        const bool first = had.insert(low).second, first_as = anchors.insert(as).second;
+        if (first && sayable(h.text) && !h.text.starts_with('^')) out.push_back({h.text, h.text, h.line, std::max(h.level, 1u)});
+        else if (first && first_as && !as.empty() && !texts.contains(as)) out.push_back({as, h.text, h.line, std::max(h.level, 1u)});
+    }
+    for (const NoteBlock& b : note.blocks)
+        if (!b.id.empty() && ids.insert(str_lower(b.id)).second) out.push_back({"^" + b.id, b.text, b.line, 0});
+    return out;
+}
+
+std::vector<u32> note_complete_part(const std::vector<NotePart>& parts, std::string_view typed, bool block, size_t most) {
+    const std::string low = str_lower(str_trim_left(typed));
+    const std::vector<FuzzyTerm> terms = plain_terms(low);
+    struct Match {
+        int tier, score;
+        u32 part;
+    };
+    std::vector<Match> found;
+    for (u32 i = 0; i < parts.size(); ++i) {
+        const NotePart& p = parts[i];
+        if (p.block() != block) continue;
+        if (low.empty()) {
+            found.push_back({0, 0, i});
+            continue;
+        }
+        const int text = tier_of(str_lower(p.text), low);
+        // (A block's name before what it says; a heading typed as its anchor.)
+        const int said = tier_of(str_lower(block ? std::string_view(p.said).substr(1) : std::string_view(p.said)), low);
+        int tier = block && text >= 0 ? text + 4 : text;
+        if (said >= 0 && (tier < 0 || said < tier)) tier = said;
+        if (tier >= 0) found.push_back({tier, 0, i});
+        else if (const int score = terms.empty() ? -1 : letters_score(terms, block ? p.said + " " + p.text : p.text); score >= 0) found.push_back({8, score, i});
+    }
+    std::ranges::stable_sort(found, [](const Match& a, const Match& b) { return a.tier != b.tier ? a.tier < b.tier : a.score > b.score; });
+    std::vector<u32> out;
+    for (size_t i = 0; i < std::min(most, found.size()); ++i) out.push_back(found[i].part);
+    return out;
+}
+
+std::string note_link_part(std::string_view link, std::string_view said) {
+    const size_t bar = std::min(link.find('|'), link.size());
+    return std::string(link.substr(0, bar)) + "#" + std::string(said) + std::string(link.substr(bar));
 }
 
 const NoteLink* note_link_at(const Note& note, size_t at) {
@@ -436,19 +514,11 @@ i64 note_heading_line(const Note& note, std::string_view heading) {
     if (const NoteBlock* b = note_block(note, heading)) return b->line;
     if (const size_t hash = heading.rfind('#'); hash != kNone) heading = heading.substr(hash + 1);
     const std::string want = str_lower(str_trim(heading));
-    // As a page's anchor: small letters and digits, - for each space.
-    const auto anchor = [](std::string_view s) {
-        std::string out;
-        for (const char c : str_lower(s))
-            if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || (c & 0x80)) out += c;
-            else if (c == ' ') out += '-';
-        return out;
-    };
     for (const NoteHeading& h : note.headings)
         if (str_lower(h.text) == want) return h.line;
-    const std::string as = anchor(note_target_text(want));
+    const std::string as = anchor_of(note_target_text(want));
     for (const NoteHeading& h : note.headings)
-        if (!as.empty() && anchor(h.text) == as) return h.line;
+        if (!as.empty() && anchor_of(h.text) == as) return h.line;
     return -1;
 }
 
@@ -491,6 +561,32 @@ std::vector<NoteMention> note_mentions(std::string_view text, const std::vector<
         last = m.to;
         out.push_back(m);
     }
+    return out;
+}
+
+std::vector<NoteLinkEdit> note_mention_edits(std::string_view text, const std::vector<NoteMentionRow>& rows, const NoteNames& names, u32 to, std::string_view in, size_t* gone) {
+    std::vector<std::string> called{std::string(note_title(names.folders().inner(names.notes()[to].path)))};
+    for (const std::string& a : names.notes()[to].aliases) called.push_back(a);
+    std::map<u32, std::vector<NoteMention>> on;  // (by line)
+    for (const NoteMention& m : note_mentions(text, called)) on[m.line].push_back(m);
+    const auto line_start = [&](u32 at) {
+        const size_t nl = at ? text.rfind('\n', at - 1) : kNone;
+        return nl == kNone ? 0 : nl + 1;
+    };
+    *gone = 0;
+    std::set<u32> lines;
+    for (const NoteMentionRow& r : rows) {
+        const auto it = on.find(r.line);
+        const bool there = it != on.end() && std::ranges::any_of(it->second, [&](const NoteMention& m) { return m.from - line_start(m.from) == r.col && text.substr(m.from, m.to - m.from) == r.said; });
+        if (there) lines.insert(r.line);
+        else ++*gone;
+    }
+    std::vector<NoteLinkEdit> out;
+    for (const u32 l : lines)
+        for (const NoteMention& m : on[l]) {
+            const bool table = str_trim_left(text.substr(line_start(m.from))).starts_with('|');
+            out.push_back({m.from, m.to, names.link_to(to, in, text.substr(m.from, m.to - m.from), table)});
+        }
     return out;
 }
 

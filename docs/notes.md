@@ -186,8 +186,10 @@ note.
 by; the one chosen is linked to at the cursor (typing `[[` does the same,
 [below](#links-between-notes)). Text that is selected becomes
 the link's text: `[[Compilers|the class]]`. A note is linked by its name,
-and by its path where two have the same name. A name typed that no note has
-is linked to all the same, for a note to come.
+and by its path where two have the same name. Where the note has headings
+other than its name, or blocks with a name, a second list asks what to link
+to: **The whole note** (Enter), a heading or a [block](#links-to-one-block).
+A name typed that no note has is linked to all the same, for a note to come.
 
 ## Live note editing
 
@@ -613,6 +615,15 @@ and link as `[[Compilers|COP 4020]]`. Return or Tab takes one and closes its
 A name with a `#` in it, which `[[ ]]` cannot say, is put in as a Markdown
 link.
 
+After the note's name, `#` lists its headings, and `#^` its
+[blocks with a name](#links-to-one-block), found by that name or by what they
+say: `[[Compilers#Parsing]]`, `[[Receiver#^sampling]]`. `[[#` lists those of
+the note you are in. They are the headings and blocks of the note as it is
+now, with changes you have not saved, in any folder of notes that this one may
+link to. A heading that `[[ ]]` cannot say is put in as on a web page,
+`#c-basics` for "C# basics"; of two headings with the same text a link goes to the first, and
+that one is listed.
+
 **Following one.** With the cursor on a link, **Follow the link to a note**
 (`\Ng`), F12, Cmd+click (Ctrl+click on Linux) and Vim's `gd`, `gf` and `gx`
 open the note, at the heading if the link names one (`[[Compilers#Parsing]]`,
@@ -636,7 +647,13 @@ note** (`\Nb`), is of the note in front, and has three parts, each shut and open
 - **Links here**: the notes with a link to it, and the lines with them.
 - **Mentioned, not linked**: the lines of other notes that say its name, or
   another it goes by, as whole words, with no link there. `l` on one makes it
-  a link, with the text as it was written. (Names under three characters are not
+  a link, with the text as it was written. To link several, mark them: `Space`
+  (or a click on the circle) marks a line, on a note's name all of its lines,
+  and `a` marks them all, or none. `l` then opens
+  [the changes as one diff](code.md#changes-looked-over-first),
+  where `x` leaves one out and Cmd+Enter (Ctrl+Enter on Linux) makes them. All
+  the mentions on a marked line become links. **Undo the last change to
+  files** takes them all back. (Names under three characters are not
   looked for, and the first 200 are listed.)
 
 Enter or a double click on a row goes there. In a code window, and with
