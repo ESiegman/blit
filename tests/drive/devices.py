@@ -303,10 +303,11 @@ def test_why_not(t):
         t.check("held: by whom, beside the probe", out[-2].startswith("in use: the serial monitor on ttyACM9") or out, True)
         t.check("and that it is lent", "Lent to a flash or a debug session" in out[-1] or out, True)
         out = b("key:Escape;" + pick % "J-Link")
-        t.check("one that is not the user's to open", out[-2], "not yours to open")
+        t.check("one that is not the user's to open", out[-2].split(" | ")[0], "not yours to open")
         t.check("and where the fix is", '"Check the probe and serial port permissions" says how' in out[-1] or out, True)
         out = b("key:Escape;" + pick % "Digilent")
-        t.check("a free one: nothing", out[-2], "")
+        # (The first row's: letters of a temporary folder's name can match too, further down.)
+        t.check("a free one: nothing", out[-2].split(" | ")[0], "")
         got = page(t, b, "key:Escape;command:Show the devices")
         t.check("on its row of the Devices tab", row(got, "J-Link"), "Probe · J-Link · 000801234567 · not yours to open")
         # Enter on it: the fix first (the Permissions tab on Linux; a Mac needs none, and says so).
