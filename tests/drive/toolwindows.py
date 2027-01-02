@@ -3,6 +3,10 @@ the Inspector is: the Outline (the file's symbols, the cursor's marked and
 followed), History and Messages; each shown and hidden by its button.
 """
 
+import os
+import re
+import time
+
 MD = "# Intro\n\ntext\n\n## Setup\n\nmore\n\n## Use\n\nend\n"
 
 
@@ -49,6 +53,87 @@ def test_history_of_the_tab_in_front(t):
     script = "frame;right:history;text:X;frame;save;historydump;settle;frame;right:?;open:%s;frame;wait:100;frame;right:?;key:cmd+W;frame;wait:100;frame;right:?" % t.path("t.csv")
     out = [l for l in t.once(script, t.path("h.txt"), size="1400x900", env={"BLIT_HISTORY_DIR": t.path("data")}) if l.startswith("right:")]
     t.check("the file's, none, the file's again", out, ["right: history 2", "right: history 0", "right: history 2"])
+
+
+def past(lines):
+    """The docked History's rows as the last dump has them: the chosen one
+    marked, each its kind, its clock and its lines since; and the diff."""
+    at = max(i for i, l in enumerate(lines) if l.startswith("right: history"))
+    rows = [l.split(" | ") for l in lines[at + 1:] if l[:2] in ("  ", "> ")]
+    return rows, "".join(l[2:] for l in lines[at + 1:] if l.startswith("= "))
+
+
+def test_history_is_one_list(t):
+    # Undo states, saved versions and discarded text in one list by time, each
+    # with its clock to the second, its lines in and out since and its diff.
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n")
+    f = t.write("h.txt", "one\ntwo\n")
+    now = int(time.time())
+    real = os.path.realpath(f)
+    t.write("sessions/discarded/%d-1-1" % (now - 3600), "blit discarded\t%d\t%s\none\nlost\ntwo\n" % (now - 3600, real))
+    t.write("sessions/discarded/%d-1-2" % (now - 3500), "blit discarded\t%d\t%s\nnot this file's\n" % (now - 3500, t.path("other.txt")))
+    b = t.blit(f, size="1400x2400", env={"BLIT_HISTORY_DIR": t.path("data")})  # (tall: only the rows on show are counted)
+    b("frame;right:history;frame;frame")
+    rows, diff = past(b("historydump;right:?"))
+    t.check("a discarded text of this file, before anything is done to it", ([r[0] for r in rows], rows[0][2], diff), (["> recovered, discarded"], "+0 \u22121", "@@ -1 +1 @@ /  one / -lost /  two / "))
+    # Three saves within a minute, and a change not saved.
+    for text in ("a", "b;key:Return;text:b", "c;key:Return;text:c;key:Return;text:c"):
+        b("text:%s;save;frame;wait:1100;frame" % text)
+    b("text:d;frame")
+    rows, diff = past(b("historydump;frame;historydump;right:?"))
+    kinds = [r[0][2:] for r in rows]
+    t.check("the change not saved, the saves, the text before them, what was discarded", (kinds[0].startswith("undo step "), kinds[0].endswith(", now"), [k for k in kinds if not k.startswith("undo step")]),
+            (True, True, ["saved", "saved", "saved", "saved", "recovered, discarded"]))
+    saves = [r for r in rows if r[0][2:] == "saved"]
+    t.check("each clock to the second", all(re.fullmatch(r"\w+ \d+ \w+ \d\d:\d\d:\d\d", r[1]) for r in saves), True)
+    t.check("the three saves at three times", len({r[1] for r in saves[:3]}), 3)
+    t.check("and told apart by their lines since", [r[2] for r in saves[:3]], ["+1 \u22121", "+3 \u22121", "+4 \u22121"])
+    t.check("the newest is the text now", rows[0][2], "as now")
+    t.check("the one before it chosen, its diff shown", (rows[1][0][:2], "+cd" in diff and "-cone" in diff), ("> ", True))
+    # Edited: the list and the diff follow, the row chosen kept.
+    rows, diff = past(b("right:focus;frame;key:Down;key:Down;frame;right:focus;frame;historydump;right:?"))
+    chosen = [r for r in rows if r[0].startswith(">")]
+    b("key:Escape;frame;text:e;frame")
+    rows, after = past(b("historydump;frame;historydump;right:?"))
+    t.check("typed in since: the same row chosen, its diff of the text as it is now", ([r[:2] for r in rows if r[0].startswith(">")] == [r[:2] for r in chosen], "+cde" in after, "+cde" in diff), (True, True, False))
+    b.close()
+
+
+def test_history_goes_back_in_one_step(t):
+    # Whichever store a text is from, going to it is one undo step, and is so
+    # while text is being inserted too.
+    f = t.write("h.txt", "one\n")
+    real = os.path.realpath(f)
+    when = int(time.time()) - 3600
+    t.write("sessions/discarded/%d-1-1" % when, "blit discarded\t%d\t%s\nlost\n" % (when, real))
+    for modal in ("false", "true"):
+        t.init("blit.opt.lsp.enabled = false\nblit.opt.editor.modal = %s\n" % modal)
+        t.write("h.txt", "one\n")
+        b = t.blit(f, size="1400x900", env={"BLIT_HISTORY_DIR": t.path("data-" + modal)})
+        undo = "key:Escape;text:u" if modal == "true" else "key:cmd+z"
+        b("frame;%stext:x;save;frame;key:Return;text:y;key:Return;text:z;frame;right:history;frame" % ("text:i;" if modal == "true" else ""))
+        want = b.last("lsptext")
+        rows, _ = past(b("historydump;frame;historydump;right:?"))
+        for kind, text in (("recovered, discarded", "lost / "), ("saved", "xone / ")):
+            at = [r[0][2:] for r in rows].index(kind)
+            b("right:focus;" + "key:Up;" * len(rows) + "key:Down;" * at + "frame;key:r;key:Escape;frame")
+            t.check("modal %s: %s put back" % (modal, kind), b.last("lsptext"), text)
+            b(undo + ";frame")
+            t.check("modal %s: one undo, and the text is as it was" % modal, b.last("lsptext"), want)
+            if modal == "true":
+                b("text:A;frame")  # (inserting again, as it was)
+            rows, _ = past(b("historydump;frame;historydump;right:?"))
+        b.close()
+
+
+def test_history_of_a_tab_with_no_file(t):
+    # Its undo states are its past.
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n")
+    b = t.blit(size="1400x900", env={"BLIT_HISTORY_DIR": t.path("data")})
+    b("key:cmd+n;frame;text:a;key:Return;text:b;frame;right:history;frame;frame")
+    rows, _ = past(b("historydump;right:?"))
+    t.check("the states", (rows[0][0][2:].endswith(", now"), rows[-1][0][2:], rows[-1][1], rows[-1][2]), (True, "as opened", "", "+2 \u22120"))
+    b.close()
 
 
 def test_messages(t):

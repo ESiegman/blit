@@ -131,6 +131,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
 - `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
+- `filepast.cpp, filepast.hpp`: A file's past as one list by time
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has

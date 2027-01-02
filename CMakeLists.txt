@@ -925,6 +925,11 @@ if(BLIT_DEV)
     add_executable(blit_recovered_test tests/recovered_test.cpp src/editor/changepick.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp)
     target_link_libraries(blit_recovered_test PRIVATE blit_core)
     add_test(NAME recovered COMMAND blit_recovered_test)
+    # A file's undo states, saved versions and discarded text as one list by
+    # time, and every undo state's text read without going to it.
+    add_executable(blit_filepast_test tests/filepast_test.cpp)
+    target_link_libraries(blit_filepast_test PRIVATE blit_core)
+    add_test(NAME filepast COMMAND blit_filepast_test)
     add_executable(blit_trust_test tests/trust_test.cpp src/editor/trust.cpp)
     target_include_directories(blit_trust_test PRIVATE src/editor)
     target_link_libraries(blit_trust_test PRIVATE blit_core blit_monocypher)

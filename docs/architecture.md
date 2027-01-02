@@ -203,6 +203,7 @@ Quick lookup for the most common targets:
 | Files saved by themselves (editor.autosave) | src/app/appautosave.cpp |
 | Unsaved text kept for a crash, sessions | src/core/unsaved.* (the files, and which run they are of); `App::snap_save`, `App::snap_restore` (src/app/appsession.cpp) |
 | Text a crash left, looked over against the disk; what of it was discarded | src/app/apprecovery.*; src/core/discarded.* |
+| A file's past as one list (versions kept, undo states, discarded text) | src/core/filepast.* (the list), `Editor::undo_texts` (src/core/undo.cpp), src/app/apphistory.* (the list and the docked History's), drawn by src/app/appright.cpp |
 | Which folders and which of their scripts are trusted | src/editor/trust.*; the box and the message: `App::trust_ask` (src/app/appsession.cpp); a box that asks for one thing says what else it allows: `App::trust_lets`. Before a run configuration's program, arguments or environment run: `BuildAccess::run_config_trusted`; before what a file of the folder's .blit says runs (sim.json, cosim.json, hostlogic.json): `BuildAccess::trusted_to_run` |
 | Temporary files | `private_tmp` (src/core/fsio.hpp), this run of blit's own folder; `private_tmp_new` for what must outlive it. On another machine, `Remote::cache`. Never a fixed name in /tmp |
 | A command in a terminal tab, and what follows its end | `TaskRunner::run_command`; closed before its end, `ended` is given `TaskRunner::kClosed` (`App::run_closed`) |
