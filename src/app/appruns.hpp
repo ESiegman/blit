@@ -81,8 +81,8 @@ private:
     void began(const RunHandle& r);
     void ended(const RunHandle& r);
     // A run kept on a worker, its files with it, and the list read again.
-    // (program: what a build made, "" nothing; doc: its output's tab, 0 none.)
-    void keep(FeedRun r, const std::string& proj, const std::string& program, u64 doc, std::vector<RunResult> results, bool head_read);
+    // (program: what a build made, "" nothing; doc: its output's tab, 0 none; told: RunUnderWay::kept.)
+    void keep(FeedRun r, const std::string& proj, const std::string& program, u64 doc, std::vector<RunResult> results, bool head_read, std::function<void(const std::vector<RunFile>&)> told);
     void reshow(i64 chosen = 0);  // rows_ made again, the run `chosen` (its id) chosen still
     const FeedRun* row(size_t i) const { return i < rows_.size() ? &(*runs_)[rows_[i]] : nullptr; }
     void show_result(const FeedRun& r, const RunFile& f);

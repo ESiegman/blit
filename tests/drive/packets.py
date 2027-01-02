@@ -243,6 +243,11 @@ def test_bus_timing(t):
     t.check("SPI: under its ceiling", ("at most 450 kbit/s from 16 MHz" in got, "▸ 250 kbit/s -44.44 %" in got, "500 kbit/s" in got), (True, True, False))
     got = words(b("key:r;settle;frame;key:cmd+a;text:16MHz 1k;key:Return;settle;frame;docdump:40"))
     t.check("SPI: none slow enough, and the closest said", ("▸" in got, "closest: 125 kbit/s (n = 128), too fast: not chosen" in got), (False, True))
+    # A divider said to be 0 is checked, not worked out as if it were left out.
+    got = words(b("key:o;settle;frame;text:ATmega TWI;settle;frame;key:Return;settle;frame;key:cmd+a;text:16MHz 400k pre=1 n=0;key:Return;settle;frame;docdump:40"))
+    t.check("I2C: a count of 0 kept", ("▸ 1 Mbit/s +150.00 % 1 0 500 ns 500 ns !" in got, "TWBR 0 TWPS 0" in got), (True, True))
+    got = words(b("key:r;settle;frame;key:cmd+a;text:16MHz 400k pre=0 n=72;key:Return;settle;frame;docdump:40"))
+    t.check("and a prescaler of 0 refused", ("▸" in got, "! pre = 0 is none it can be (1 to 64, not all)" in got), (False, True))
     got = words(b("key:o;settle;frame;text:bxCAN;settle;frame;key:Return;settle;frame;key:Return;settle;frame;docdump:40"))
     t.check("CAN, its clock from CubeMX's file", ("500 kbit/s from 42 MHz (PCLK1)" in got, "▸ 500 kbit/s 0 %" in got), (True, True))
     t.write("proj/.blit/bus-timing.json", '{"units": [{"name": "my SoC", "bus": "uart", "clock": "sys_clk", "hz": 50000000, "modes": [{"n": {"from": 1, "to": 65536}, "set": {"DIV": "n - 1"}}]}]}')

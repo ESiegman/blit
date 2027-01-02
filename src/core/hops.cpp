@@ -7,6 +7,7 @@
 
 #include "common.hpp"
 #include "fnv.hpp"
+#include "paths.hpp"
 #include "shell.hpp"
 #include "uri.hpp"
 
@@ -88,17 +89,65 @@ Words wsl_args(const Words& parts, const std::string& user, const Words& command
     return with(std::move(w), command);
 }
 
+// Kubernetes's pods that run, in every namespace; or, where that may not be
+// asked, in the one kubectl is in: a line each, its columns apart.
+constexpr const char* kPodList =
+    "g() { \"$p\" get pods \"$@\" --field-selector=status.phase=Running --request-timeout=10s --no-headers "
+    "-o 'custom-columns=NS:.metadata.namespace,POD:.metadata.name,NODE:.spec.nodeName,IN:.spec.containers[*].name'; }; "
+    "g --all-namespaces 2>/dev/null || g";
+
+// A batch system's jobs of the user's that run, a line each: its number,
+// nodes, time and queue between bars, and its name last, which may hold one.
+constexpr const char* kSlurmList = "exec \"$p\" --me --noheader --states=RUNNING --format=\"%i|%N|%M|%P|%j\"";
+constexpr const char* kCondorList =
+    "exec \"$p\" -constraint \"JobStatus == 2\" -format \"%d.\" ClusterId -format \"%d|\" ProcId -format \"%s|||\" RemoteHost "
+    "-format \"%s\\n\" \"ifThenElse(JobBatchName is undefined, Cmd, JobBatchName)\"";
+
+// The folder's flake.nix, and its shell.nix (or default.nix), or the nearest
+// folder's above it that has one; and the shells the flake has for this
+// system (nothing built, nothing written; not asked for where it is to be quick,
+// as the flake is then read by Nix).
+constexpr const char* kNixList =
+    "d=$1; [ -n \"$d\" ] || exit 0; "
+    "while :; do found=; [ -f \"$d/flake.nix\" ] && found=1; for f in shell.nix default.nix; do [ -f \"$d/$f\" ] && { found=1; echo \"file $d/$f\"; break; }; done; "
+    "[ -n \"$found\" ] && break; case \"$d\" in /|.|\"\") exit 0;; esac; d=$(dirname \"$d\"); done; "
+    "[ -f \"$d/flake.nix\" ] || exit 0; echo \"flake $d\"; [ -z \"${2:-}\" ] || exit 0; "
+    "e=$(mktemp) || exit 0; "
+    "if s=$(\"$p\" eval --extra-experimental-features 'nix-command flakes' --no-write-lock-file --impure --json \"$d#devShells\" "
+    "--apply 's: builtins.attrNames (s.${builtins.currentSystem} or {})' 2>\"$e\"); then echo \"shells $s\"; "
+    "else w=$(grep 'error:' \"$e\" | tail -n 1); case \"$w\" in *'does not provide attribute'*) ;; *) echo \"why $w\";; esac; fi; rm -f \"$e\"";
+
 constexpr HopKind kKinds[] = {
-    {.scheme = "docker", .program = "docker", .own = "BLIT_DOCKER", .called = "docker exec", .over = {}, .here = true, .args = container_args},
-    {.scheme = "podman", .program = "podman", .own = "BLIT_PODMAN", .called = "podman exec", .over = {}, .here = true, .args = container_args},
-    {.scheme = "k8s", .program = "kubectl", .own = "BLIT_KUBECTL", .called = "kubectl exec", .over = {}, .args = pod_args},
-    {.scheme = "slurm", .program = "srun", .own = "BLIT_SRUN", .called = "srun", .job = true, .holds = true, .over = "xpired or invalid job", .args = srun_args},
-    {.scheme = "condor", .program = "condor_ssh_to_job", .own = "BLIT_CONDOR_SSH", .called = "condor_ssh_to_job", .job = true, .over = "is it still in the queue", .args = condor_args},
-    {.scheme = "distrobox", .program = "distrobox", .own = "BLIT_DISTROBOX", .called = "distrobox enter", .slow = true, .here = true, .same_home = true, .args = distrobox_args},
-    {.scheme = "lima", .program = "limactl", .own = "BLIT_LIMACTL", .called = "limactl shell", .here = true, .args = lima_args},
-    {.scheme = "orbstack", .program = "orbctl", .own = "BLIT_ORBCTL", .called = "orbctl run", .here = true, .args = orbstack_args},
-    {.scheme = "nix", .program = "nix", .own = "BLIT_NIX", .called = "nix develop", .slow = true, .here = true, .same_home = true, .path = true, .keeps_env = true, .args = nix_args},
-    {.scheme = "wsl", .program = "wsl.exe", .own = "BLIT_WSL", .called = "wsl.exe", .idles = true, .windows = true, .over = {}, .args = wsl_args},
+    {.scheme = "docker", .program = "docker", .own = "BLIT_DOCKER", .called = "docker exec",
+     .what = "Docker container", .group = MachineGroup::kContainers, .list = "exec \"$p\" ps --no-trunc --format '{{json .}}'",
+     .over = {}, .here = true, .args = container_args},
+    {.scheme = "podman", .program = "podman", .own = "BLIT_PODMAN", .called = "podman exec",
+     .what = "Podman container", .group = MachineGroup::kContainers, .list = "exec \"$p\" ps --format json",
+     .over = {}, .here = true, .args = container_args},
+    {.scheme = "k8s", .program = "kubectl", .own = "BLIT_KUBECTL", .called = "kubectl exec",
+     .what = "Kubernetes pod", .group = MachineGroup::kPods, .list = kPodList,
+     .over = {}, .args = pod_args},
+    {.scheme = "slurm", .program = "srun", .own = "BLIT_SRUN", .called = "srun",
+     .what = "Slurm job's node", .group = MachineGroup::kJobs, .list = kSlurmList, .lister = "squeue",
+     .job = true, .holds = true, .over = "xpired or invalid job", .args = srun_args},
+    {.scheme = "condor", .program = "condor_ssh_to_job", .own = "BLIT_CONDOR_SSH", .called = "condor_ssh_to_job",
+     .what = "HTCondor job's node", .group = MachineGroup::kJobs, .list = kCondorList, .lister = "condor_q",
+     .job = true, .over = "is it still in the queue", .args = condor_args},
+    {.scheme = "distrobox", .program = "distrobox", .own = "BLIT_DISTROBOX", .called = "distrobox enter",
+     .what = "Distrobox", .group = MachineGroup::kEnvs, .list = "exec \"$p\" list --no-color",
+     .slow = true, .here = true, .same_home = true, .args = distrobox_args},
+    {.scheme = "lima", .program = "limactl", .own = "BLIT_LIMACTL", .called = "limactl shell",
+     .what = "Lima virtual machine", .group = MachineGroup::kEnvs, .list = "exec \"$p\" list --json",
+     .here = true, .args = lima_args},
+    {.scheme = "orbstack", .program = "orbctl", .own = "BLIT_ORBCTL", .called = "orbctl run",
+     .what = "OrbStack machine", .group = MachineGroup::kEnvs, .list = "exec \"$p\" list --format json",
+     .here = true, .args = orbstack_args},
+    {.scheme = "nix", .program = "nix", .own = "BLIT_NIX", .called = "nix develop",
+     .what = "Nix shell", .group = MachineGroup::kEnvs, .list = kNixList,
+     .slow = true, .here = true, .same_home = true, .path = true, .keeps_env = true, .args = nix_args},
+    {.scheme = "wsl", .program = "wsl.exe", .own = "BLIT_WSL", .called = "wsl.exe",
+     .what = "WSL distribution", .group = MachineGroup::kWsl, .list = "--list --verbose",
+     .idles = true, .windows = true, .over = {}, .args = wsl_args},
 };
 
 // NAME of "SCHEME:NAME@MACHINE", at its +.
@@ -148,6 +197,27 @@ std::string hop_label(std::string_view host) {
     return std::string(k->scheme) + ":" + (at.size() > 1 ? at.substr(at.rfind('/') + 1) : "/") + which + (on == std::string_view::npos ? std::string() : std::string(host.substr(on)));
 }
 
+std::string_view hop_what(std::string_view host) {
+    const HopKind* k = hop_kind(host);
+    return k ? std::string_view(k->what) : std::string_view("ssh");
+}
+
+std::vector<std::string> hop_list(const HopKind& k, const std::string& folder, bool quick) {
+    if (k.windows) {  // (Windows's own: there may be no sh)
+        Words w = {k.program};
+        for (std::string_view rest = k.list; !rest.empty();) {
+            const size_t space = rest.find(' ');
+            w.emplace_back(rest.substr(0, space));
+            rest.remove_prefix(space == std::string_view::npos ? rest.size() : space + 1);
+        }
+        return w;
+    }
+    const std::string program = k.lister ? sh_word(k.lister) : hop_program(k);
+    Words w = {"/bin/sh", "-c", sh_path_with_installs() + "p=" + program + "; command -v \"$p\" >/dev/null 2>&1 || { echo " + std::string(kHopNone) + "; exit 0; }; " + k.list, "sh", folder};
+    if (quick) w.emplace_back("quick");
+    return w;
+}
+
 std::string hop_program(const HopKind& k) { return std::string("\"${") + k.own + ":-" + k.program + "}\""; }
 
 std::string hop_agent_folder(std::string_view host) {
@@ -188,7 +258,11 @@ std::vector<std::string> hop_exec(std::string_view host, const std::string& user
     const Words args = k->args(parts, user, command);
     if (!there && hold.empty()) {
         const char* own = std::getenv(k->own);
-        return with({own && *own ? own : k->program}, args);
+        std::string program = own && *own ? own : k->program;
+        // (One hop_list finds off the PATH, as a blit started from the Dock has it: by its full path.)
+        if (program == k->program && program_on_path(program).empty())
+            if (std::string at = program_on_path(program, path_with_installs()); !at.empty()) program = std::move(at);
+        return with({std::move(program)}, args);
     }
     std::string text = "exec " + hop_program(*k) + " \"$@\"";
     // (Apart: in a session of its own where there is a setsid, and nobody's

@@ -7,7 +7,9 @@
 // rows are among them: the FPGA boards and cables openFPGALoader sees
 // (boards.cpp), each after its USB device's. On a project on another
 // machine the devices are that machine's (blit-agent --usb, and
-// openFPGALoader run there). The
+// openFPGALoader run there). Beside each row is who has it or that it is not
+// the user's to open, by what the Devices tab is made from (devicelist.hpp),
+// and under the list what to do about it. The
 // devices are read, and the file written, on a thread of the picker's own:
 // IOKit, sysfs, the agent and a file on another machine all take a while.
 #include <SDL3/SDL.h>
@@ -18,11 +20,13 @@
 #include <unordered_map>
 #include <utility>
 
+#include "appdevices.hpp"
 #include "appprobe.hpp"
 #include "boarddebug.hpp"
 #include "boards.hpp"
 #include "build.hpp"
 #include "builds.hpp"
+#include "devicelist.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "probes.hpp"
@@ -38,6 +42,7 @@ namespace blit {
 struct ProbesFound {
     std::string root;  // the folder it was asked for
     std::vector<ProbeRow> rows;
+    DeviceHost seen;  // (the machine they are on: who has each)
     std::string why;  // (the devices could not be listed)
     std::string missing;  // (openFPGALoader is not there to name an FPGA's board: said, with the rows)
     bool fpga = true;     // (the board may be an FPGA's: else the FPGA cables listed last)
@@ -49,9 +54,12 @@ struct ProbesMatched {
     Board board;
     std::vector<ProbeRow> rows;
     std::function<void(const Board*)> go;
+    DeviceHost seen;  // (several: as ProbesFound's)
 };
 
 namespace {
+
+constexpr int kLookMs = 5'000;  // who has each device, asked no longer than this: the list is waited for
 
 struct Wrote {
     std::string said;  // what was written, or why it could not be
@@ -80,10 +88,11 @@ ProbesFound list_for(const std::string& root, bool fpga) {
     f.fpga = fpga;
     std::string host, there;
     split_remote(root, &host, &there);
-    std::vector<UsbDevice> devices;
-    if (!usb_list_at(root, &devices, &f.why)) return f;
-    f.rows = probe_rows(devices, host);
-    if (fpga) f.rows = ofl_merge(f.rows, fpga_boards(host, f.rows, 15'000, &f.missing));  // (the Boards view: what openFPGALoader sees, where it is installed)
+    f.seen = DevicesFeature::look_at(host, kLookMs);
+    f.why = f.seen.why;
+    if (!f.why.empty()) return f;
+    f.rows = probe_rows(f.seen.usb, host);
+    if (fpga) f.seen.fpga = fpga_boards(host, f.rows, 15'000, &f.missing), f.rows = ofl_merge(f.rows, f.seen.fpga);  // (the Boards view: what openFPGALoader sees, where it is installed)
     return f;
 }
 
@@ -200,7 +209,7 @@ void ProbesFeature::match(const Board& board, std::function<void(const Board*)> 
     if (u.busy) return go(nullptr);
     u.busy = u.matching = true;
     tasks_.job([this, root = workspace_.build_root(), at = build_.boards_root(), board, go = std::move(go)](std::stop_token) -> std::function<void()> {
-        ProbesMatched m{root, board, {}, go};
+        ProbesMatched m{root, board, {}, go, {}};
         std::vector<UsbDevice> devices;
         std::string why, there, host;
         split_remote(at, &host, &there);
@@ -210,6 +219,7 @@ void ProbesFeature::match(const Board& board, std::function<void(const Board*)> 
         // ROM through it.)
         if (m.rows.empty() && str_lower(m.board.chip).starts_with("rp2") && host.empty())
             if (std::vector<ProbeRow> ports = board_ports(m.board, devices); ports.size() == 1) m.board.flash = "picotool", m.board.touch = true, m.board.port = ports.front().port;
+        if (m.rows.size() > 1) m.seen = DevicesFeature::look_at(host, kLookMs);  // (to be chosen from)
         return [this, m = std::move(m)] { matched(m); };
     });
 }
@@ -258,7 +268,23 @@ void ProbesFeature::matched(const ProbesMatched& m) {
         probeui_->picked[root] = {r.usb, r.serial};
         with(r);
     });
+    say_why_not(m.seen, m.rows);
     return status_.choose_dropped([go = m.go] { go(nullptr); });
+}
+
+// The list just opened, a row for each of `rows`: who has it, or that it is
+// not the user's to open, beside it, and under the list what to do about it.
+void ProbesFeature::say_why_not(const DeviceHost& seen, const std::vector<ProbeRow>& rows) {
+    const std::vector<DeviceRow> devices = device_rows({seen}, {}, devices_.devices().claims());
+    std::vector<std::string> notes, whys;
+    for (const ProbeRow& r : rows) {
+        DeviceSays s = device_says(devices, r);
+        notes.push_back(std::move(s.note));
+        whys.push_back(std::move(s.why));
+    }
+    if (std::ranges::all_of(notes, &std::string::empty)) return;
+    status_.find_notes(std::move(notes));
+    status_.find_reasons(std::move(whys));
 }
 
 // The devices plugged in: one of them chosen.
@@ -275,10 +301,11 @@ void ProbesFeature::found(const ProbesFound& f) {
     std::vector<std::string> items;
     for (const ProbeRow& r : probes) items.push_back(r.text);
     std::function<void()> after = std::exchange(u.after, {});  // (a picker still open is dropped by this one, with what that was for)
-    status_.choose("Probe", std::move(items), [this, rows = std::move(probes), root = f.root](int i) {
+    status_.choose("Probe", std::move(items), [this, rows = probes, root = f.root](int i) {
         if (i >= 0 && static_cast<size_t>(i) < rows.size()) take(root, rows[static_cast<size_t>(i)]);
         else probeui_->after = {};
     });
+    say_why_not(f.seen, probes);
     status_.choose_dropped([this] { probeui_->after = {}; });
     u.after = std::move(after);
 }

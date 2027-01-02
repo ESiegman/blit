@@ -145,22 +145,14 @@ def say(b, command, wait):
     return found[-1] if found else ""
 
 
-def told(t, w, script, env):
-    """What blit says once the jobs of box have been asked for."""
-    b = t.blit(w.path("ssh://box"), env=env)
-    b("remotewait;frame")
-    lines = []
-
-    def asked():
-        a = b._send({"script": script})
-        lines.extend(a.get("log", []) + a.get("out", []))
-        return len(lines) > 1
-
-    asked()
-    script = "wait:100;frame"
-    drive.wait_for(asked)
+def why_none(t, w, env, has):
+    """What the list of machines says once the jobs of box have been asked for."""
+    b = t.blit(w.path("ssh://box"), size="2400x900", env=env)
+    b("remotewait;frame;command:Open a job's node…;frame")
+    drive.wait_for(lambda: has in b.one("findfoot"))
+    got = b.one("findfoot")
     b.close()
-    return lines[-1]
+    return got
 
 
 def works(t, w, how, variable, value):
@@ -429,9 +421,10 @@ def test_a_jobs_node_chosen(t):
         b = t.blit(w.path("ssh://box"), size="1600x900", env=env)
         b("remotewait;frame;command:Open a job's node…;frame")
         drive.wait_for(lambda: "48213" in b.one("finddump"))
-        t.check("each running job's nodes, both batch systems'", b.one("finddump"),
-                "pick [] 4 : >48211  train net  n4 48213  sweep|a    n1 48213  sweep|a    n2 7.0    fit        far.example")
-        t.check("and its queue and time", b.one("findnotes"), "main 1:04 | gpu 2:10:00 | gpu 2:10:00 | ")
+        drive.wait_for(lambda: "Looking" not in b.one("findfoot") and "fit" in b.one("finddump"))
+        t.check("each running job's nodes, both batch systems'", b.one("finddump").split(" : ", 1)[1].split(" Jobs' nodes on " + t.machine)[0],
+                "Jobs' nodes on box >48211  train net  n4  on box 48213  sweep|a    n1  on box 48213  sweep|a    n2  on box 7.0  fit  far.example  on box")
+        t.check("and its queue and time", b.one("findnotes").split(" | ")[1:5], ["Slurm job's node, main 1:04", "Slurm job's node, gpu 2:10:00", "Slurm job's node, gpu 2:10:00", "HTCondor job's node"])
         b("text:48213 n2;frame;key:Return;remotewait;frame")
         t.check("the one chosen opens, at the folder it was asked from", states(b), "box: ready; slurm:48213+n2@box: ready")
         b(TERM)
@@ -440,10 +433,9 @@ def test_a_jobs_node_chosen(t):
             t.check("squeue as it was asked", f.read().strip(), "--me --noheader --states=RUNNING --format=%i|%N|%M|%P|%j")
         b.close()
 
-        ask = "command:Open a job's node…;frame"
-        t.check("no batch system there: said", told(t, w, ask, stand_ins(w)), "blit: No batch system (Slurm, HTCondor) is on box")
-        t.check("no job running: said", told(t, w, ask, stand_ins(w, "exit 0\n")), "blit: No job of yours is running on box")
-        t.check("squeue failed: its words", told(t, w, ask, stand_ins(w, 'echo "slurm_load_jobs error: Unable to contact slurm controller (connect failure)" >&2\nexit 1\n')),
-                "blit: The jobs on box could not be listed: slurm_load_jobs error: Unable to contact slurm controller (connect failure)")
+        t.check("no batch system there: said", why_none(t, w, stand_ins(w), "No batch"), "No batch system (Slurm, HTCondor) is on box and %s" % t.machine)
+        t.check("no job running: said", why_none(t, w, stand_ins(w, "exit 0\n"), "No job"), "No job of yours is running on box and %s" % t.machine)
+        t.check("squeue failed: its words", why_none(t, w, stand_ins(w, 'echo "slurm_load_jobs error: Unable to contact slurm controller (connect failure)" >&2\nexit 1\n'), "could not"),
+                "The jobs on box could not be listed: slurm_load_jobs error: Unable to contact slurm controller (connect failure)")
     finally:
         w.end()

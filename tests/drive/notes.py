@@ -11,8 +11,8 @@ and the mouse, tasks and sections moved to other notes and to the archive.
 The cards in notes asked, graded and found again wherever they were moved. A
 comment moved or copied from code to a note, each found from the other once
 both have changed. Links between notes: names completed
-after [[, a link followed (its note made, if there is none), peeked at and
-its uses listed, the Links and Tags tabs, and a note renamed with every link
+after [[, a note's headings and blocks after its # and ^, a link followed (its note made, if there is none), peeked at and
+its uses listed, the Links and Tags tabs, mentions linked together, and a note renamed with every link
 to it. The side panel's Notes tab: the notes about where the cursor is, in
 C++, VHDL and a PDF, and those hidden from it. The notes checked for problems, and their
 fixes looked over, made and undone. Notes and sections embedded in
@@ -843,6 +843,57 @@ def test_link_completed(t):
     t.check("a file that is no note: none", "Groups" in out, False)
 
 
+def test_link_parts_completed(t):
+    # After a # the headings of the note named, after #^ its blocks: of a note
+    # that is not open, of one that is, as it is typed, and of this one.
+    d = linked(t)
+    with open(os.path.join(d, "math/Rings.md"), "w") as f:
+        f.write("# Rings\n\n## Ideals\n\nA kernel is one. ^kernel\n\n## Is it C#?\n\n- Every field ^fields\n")
+    note = os.path.join(d, "Inbox.md")
+    b = window(t, d, note)
+    first = lambda: read(note).split("\n")[0].replace("- [[Nobody yet]]", "")
+    b("notesdump:start;noteswait")
+    out = b("text:[;text:[;text:rings;noteswait;compwait:Rings;text:#;compwait:Ideals;compdump")[-1]
+    t.check("#: its headings", ([h in out for h in ("Rings", "Ideals", "Is it C#?")], "kernel" in out, "Compilers" in out), ([True] * 3, False, False))
+    b("text:ide;frame;key:Return;save;settle")
+    t.check("taken, and closed", first(), "[[rings#Ideals]]")
+    out = b("key:Home;text:[;text:[;text:Rings#;text:^;compwait:kernel;compdump")[-1]
+    t.check("^: its blocks", ("^kernel" in out and "A kernel is one." in out, "^fields" in out, "Ideals" in out), (True, True, False))
+    b("text:fi;frame;key:Return;text: ;save;settle")
+    t.check("one of those", first(), "[[Rings#^fields]] [[rings#Ideals]]")
+    b("key:cmd+A;text:[[Rings#Id|an ideal]];key:Home;" + ";".join(["key:Right"] * 10) + ";text:e;compwait:Ideals;key:Return;save;settle")
+    t.check("a text after it: kept", read(note).rstrip("\n"), "[[Rings#Ideals|an ideal]]")
+    b("key:cmd+A;text:[[Rings#is;compwait:Is it;key:Return;save;settle")
+    t.check("one no link can say: as an anchor", read(note).rstrip("\n"), "[[Rings#is-it-c]]")
+    b("open:%s;frame;%s;text:\n## Modules;frame;open:%s;frame" % (os.path.join(d, "math/Rings.md"), DOCEND, note))
+    b("key:cmd+A;text:[[Rings#mod;compwait:Modules;key:Return;save;settle")
+    t.check("one typed and not saved", read(note).rstrip("\n"), "[[Rings#Modules]]")
+    b("key:cmd+A;text:# Mine\n\n[[#mi;compwait:Mine;key:Return;save;settle")
+    t.check("this note's own", read(note).rstrip("\n"), "# Mine\n\n[[#Mine]]")
+    out = b("key:cmd+A;text:[[Nobody#;frame;compdump")[-1]
+    t.check("no such note: no list", out, "no completions")
+
+
+def test_link_part_chosen(t):
+    # "Insert a link to a note…": the note, then what of it.
+    d = linked(t)
+    with open(os.path.join(d, "math/Rings.md"), "w") as f:
+        f.write("# Rings\n\n## Ideals\n\nA kernel is one. ^kernel\n")
+    note = os.path.join(d, "Inbox.md")
+    b = window(t, d, note)
+    box = "key:cmd+A;text:it;key:cmd+A;command:Insert a link to a note…;noteswait;settle:5000;frame;text:%s;key:Return;settle;frame;"
+    out = " ".join(b(box % "Rings" + "finddump"))
+    t.check("asked", [s in out for s in ("The whole note", "Ideals", "^kernel", "A kernel is one.")], [True] * 4)
+    b("key:Return;settle;save;settle")
+    t.check("all of it", read(note).rstrip("\n"), "[[Rings|it]]")
+    b(box % "Rings" + "text:ideals;key:Return;settle;save;settle")
+    t.check("a heading", read(note).rstrip("\n"), "[[Rings#Ideals|it]]")
+    b(box % "Rings" + "text:kernel;key:Return;settle;save;settle")
+    t.check("a block", read(note).rstrip("\n"), "[[Rings#^kernel|it]]")
+    b(box % "Groups" + "save;settle")
+    t.check("a note with its name alone: not asked", read(note).rstrip("\n"), "[[Groups|it]]")
+
+
 def test_link_followed(t):
     # Followed by each of its keys, to its note, a heading there, or a note
     # made for it; peeked at in a box.
@@ -876,6 +927,11 @@ def test_links_tab(t):
     show = "command:Show the links to this note;frame;noteswait;frame;"
     rows = b(show + "notesdump:links")[-1]
     t.check("its three parts", rows, "notes Outline 2 | Compilers |   Parsing | Links here 1 | math/Groups |   Used by [[Compilers#Parsing|the class]] and [it](../Compilers.md). | Mentioned, not linked 1 | Inbox |   - read on compilers")
+    info = subprocess.run([t.binary, "--offscreen", "1600x1000", "--info"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=60).stdout
+    scale, cw, ch = (float(v) for v in re.search(r"at scale ([0-9.]+), cell ([0-9]+) x ([0-9]+) px", info).groups())
+    x, _, y = drive.Layout(b("frame;layoutdump")).panel
+    circle = "click:%d,%d;frame;notesdump:links" % (x + 3.5 * cw / scale, y + 10.75 * ch / scale)  # (the mention's, the ninth row under the title)
+    t.check("a click on its circle marks it, and another not", (b(circle)[-1].endswith("\u2713 - read on compilers"), "\u2713" in b(circle)[-1]), (True, False))
     b("key:End;key:l;noteswait;settle:5000;frame")
     t.check("l: the mention is a link, as it was written", read(d, "Inbox.md"), "- [[Nobody yet]]\n- read on [[compilers]]\n")
     came = drive.wait_for(lambda: "Mentioned, not linked 0" in b("noteswait;frame;notesdump:links")[-1])
@@ -887,6 +943,50 @@ def test_links_tab(t):
     # In a code window: listed as places are.
     out = t.once("notesdump:start;noteswait;command:Show the links to this note;noteswait;settle:5000;frame;qfdump", os.path.join(d, "Compilers.md"))
     t.check("a code window: a list of places", any("Links to Compilers" in l for l in out), True)
+
+
+def test_mentions_linked_together(t):
+    # Twenty mentions in five notes marked, looked over, linked as one change
+    # and taken back as one.
+    d = linked(t)
+    was = {}
+    for n in range(1, 6):
+        was["Week %d.md" % n] = "# Week %d\n\n" % n + "".join("- compilers, item %d\n" % k for k in range(1, 5))
+    was["Inbox.md"] = "Nothing said.\n"
+    for name, text in was.items():
+        with open(os.path.join(d, name), "w") as f:
+            f.write(text)
+    now = lambda: {name: read(d, name) for name in was}
+    made = {name: text.replace("compilers,", "[[compilers]],") for name, text in was.items()}
+    week = os.path.join(d, "Week 5.md")
+    b = window(t, d, week, size="1600x1000")
+    b("open:%s;frame" % os.path.join(d, "Compilers.md"))
+    rows = b("command:Show the links to this note;frame;noteswait;frame;notesdump:links")[-1]
+    t.check("all listed", "Mentioned, not linked 20" in rows, True)
+    rows = b("key:End;key:Space;frame;notesdump:links")[-1]
+    t.check("one marked", (rows.count("\u2713"), rows.endswith("\u2713 - compilers, item 4")), (1, True))
+    rows = b("key:Up;key:Up;key:Up;key:Up;key:Space;frame;notesdump:links")[-1]
+    t.check("a note's row: all of its", rows.count("\u2713"), 4)
+    rows = b("key:Space;frame;notesdump:links")[-1]
+    t.check("and none", rows.count("\u2713"), 0)
+    rows = b("key:a;frame;notesdump:links")[-1]
+    t.check("a: every one", rows.count("\u2713"), 20)
+    t.check("nothing changed by that", now(), was)
+    shown = " ".join(b("key:l;settle;frame;lsptext"))
+    t.check("l: looked over first", (shown.count("[x]"), shown.count("[[compilers]],"), now() == was), (25, 20, True))
+    make = "key:cmd+Return" if t.mac else "key:ctrl+Return"
+    out = " ".join(b(make + ";settle;frame;toastdump"))
+    t.check("made, and said", "Linked: " in out, True)
+    t.check("all twenty are links", now(), made)
+    t.check("in the one open too", "[[compilers]], item 4" in " ".join(b("open:%s;frame;lsptext" % week)), True)
+    b("command:Undo the last change to files;settle;frame")
+    t.check("one undo: none is", now(), was)
+    # One left out in the preview stays as it is.
+    b("open:%s;frame;command:Show the links to this note;frame;noteswait;frame" % os.path.join(d, "Compilers.md"))
+    came = drive.wait_for(lambda: "Mentioned, not linked 20" in b("noteswait;frame;notesdump:links")[-1])
+    t.check("listed again", came, True)
+    b("key:a;key:l;settle;frame;key:x;%s;settle;frame" % make)
+    t.check("one unticked: the others alone", (sum(x.count("[[compilers]]") for x in now().values()), read(d, "Week 1.md")), (19, made["Week 1.md"].replace("[[compilers]], item 1", "compilers, item 1")))
 
 
 def test_tags_tab(t):

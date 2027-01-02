@@ -202,8 +202,8 @@ BLIT_PANEL(Links, 910) {
     tab.mark = "L";
     tab.gen = [this] { return std::array<u64, 2>{note_links().gen(NoteLinksFeature::kLinks), 0}; };
     tab.key = [this](const SDL_KeyboardEvent& k) { return note_links().panel_key(NoteLinksFeature::kLinks, k); };
-    tab.click = [this](int row, int, const SDL_MouseButtonEvent& b) {
-        note_links().panel_click(NoteLinksFeature::kLinks, row, b);
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        note_links().panel_click(NoteLinksFeature::kLinks, row, col, b);
         return true;
     };
     tab.wheel = [this](float dy) { note_links().panel_wheel(NoteLinksFeature::kLinks, dy); };
@@ -216,8 +216,8 @@ BLIT_PANEL(Tags, 920) {
     tab.mark = "#";
     tab.gen = [this] { return std::array<u64, 2>{note_links().gen(NoteLinksFeature::kTags), 0}; };
     tab.key = [this](const SDL_KeyboardEvent& k) { return note_links().panel_key(NoteLinksFeature::kTags, k); };
-    tab.click = [this](int row, int, const SDL_MouseButtonEvent& b) {
-        note_links().panel_click(NoteLinksFeature::kTags, row, b);
+    tab.click = [this](int row, int col, const SDL_MouseButtonEvent& b) {
+        note_links().panel_click(NoteLinksFeature::kTags, row, col, b);
         return true;
     };
     tab.wheel = [this](float dy) { note_links().panel_wheel(NoteLinksFeature::kTags, dy); };

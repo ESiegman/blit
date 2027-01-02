@@ -126,6 +126,24 @@ std::vector<i64> runs_to_clean(StateDb& db, ResultsClean which, i64 now) {
     return runs;
 }
 
+// A file or a folder moved: renamed, or where that cannot be (another disk)
+// copied whole and then taken away.
+bool move_whole(const std::string& from, const std::string& to, std::string* why) {
+    std::error_code ec;
+    fs::rename(from, to, ec);
+    if (!ec) return true;
+    ec.clear();
+    fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
+    std::error_code left;
+    if (ec) {
+        *why = "cannot move " + from + ": " + ec.message();
+        fs::remove_all(to, left);
+        return false;
+    }
+    fs::remove_all(from, left);
+    return true;
+}
+
 }  // namespace
 
 std::string results_folder(const StateDb& db) { return parent_of(db.path()) + "/results"; }
@@ -173,23 +191,48 @@ bool results_keep(StateDb& db, i64 run, std::vector<RunResult> files, u64 limit,
         (void)rows(RunFile::kNoRoom);
         return false;
     };
-    if (!room() || !rows(RunFile::kUnfinished)) return false;
+    if (!room()) {
+        // (Without what is to be moved, which is the large one and stays where it is, there may be.)
+        std::vector<RunResult> rest = files;
+        if (!std::erase_if(rest, [](const RunResult& f) { return f.moved; }) || rest.empty()) return false;
+        std::string left;
+        for (const RunResult& f : files)
+            if (f.moved) left += (left.empty() ? "" : ", ") + f.from;
+        const std::string full = *why;
+        if (results_keep(db, run, std::move(rest), limit, stop, why)) *why = full + ". Left where it was: " + left;
+        return false;
+    }
+    if (!rows(RunFile::kUnfinished)) return false;
 
     std::string err;
+    // What was copied or written is taken away again, and what was moved put back.
+    size_t moved = 0;
+    const auto undone = [&] {
+        std::string lost;
+        bool back = true;
+        for (size_t i = 0; i < moved; ++i)
+            if (files[i].moved && !move_whole(folder + "/" + own + "/" + named[i].first, files[i].from, &lost)) back = false;
+        if (back) (void)removed(folder, own, nullptr);
+    };
     bool ok = fs_mkdirs(folder + "/" + own, &err);
     for (size_t i = 0; ok && i < files.size(); ++i) {
         const std::string to = folder + "/" + own + "/" + named[i].first;
+        if (files[i].moved) {
+            if (stop.stop_requested()) ok = false;
+            else if (ok = move_whole(files[i].from, to, &err); ok) moved = i + 1;
+            continue;
+        }
         ok = files[i].from.empty() ? fs_write(to, files[i].text, &err) : fs_copy(files[i].from, to, &err, stop);
         if (ok && !files[i].from.empty()) size += bytes_of(to) - named[i].second, named[i].second = bytes_of(to);
     }
     if (ok && stop.stop_requested()) ok = false, err = "blit was closing";
     if (!ok) {
-        (void)removed(folder, own, nullptr);  // (the rows stay: the run says that its files are not whole)
+        undone();  // (the rows stay: the run says that its files are not whole)
         *why = err;
         return false;
     }
     if (!room() || !rows(RunFile::kKept)) {  // (they grew as they were copied, or another blit pinned more meanwhile)
-        (void)removed(folder, own, nullptr);
+        undone();
         return false;
     }
     (void)results_trim(db, limit);

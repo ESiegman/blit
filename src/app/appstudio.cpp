@@ -378,8 +378,9 @@ void StudioFeature::ui_cells(FrameDesc& fd) {
                 while (to < p.cols && blank(row[to])) ++to;
                 const int limit = left + static_cast<int>(to) * cw - (to < p.cols ? cw / 2 : 0);
                 int pen = left + static_cast<int>(runs[a].c0) * cw;
-                // What ends at the row's end (keys, counts) is set flush right.
-                if (to >= p.cols && runs[e - 1].last + 2 >= p.cols && runs[a].c0 * 2 > p.cols) {
+                // What ends at the row's end (keys, counts), or is said to, is set flush right.
+                const bool said = p.right_from && runs[a].c0 == p.right_from[r];
+                if (said || (to >= p.cols && runs[e - 1].last + 2 >= p.cols && runs[a].c0 * 2 > p.cols)) {
                     int width = 0;
                     for (size_t j = a; j < e; ++j) width += ui.text_w(runs[j].text, size, runs[j].bold) + (j > a && runs[j].gap ? space : 0);
                     pen = std::max(pen - cw * 2, left + static_cast<int>(runs[e - 1].last + 1) * cw - width);

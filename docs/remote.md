@@ -4,7 +4,7 @@ A folder on another machine (`ssh://`), in a container (`docker://`, `podman://`
 
 On this page:
 
-- [Working on another machine](#working-on-another-machine): [What a save there finds](#what-a-save-there-finds) · [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Local Linux environments](#local-linux-environments) · [A throwaway container](#a-throwaway-container) · [Windows machines](#windows-machines) · [A WSL distribution](#a-wsl-distribution) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
+- [Working on another machine](#working-on-another-machine): [Every machine in one list](#every-machine-in-one-list) · [What a save there finds](#what-a-save-there-finds) · [Saved while the machine is away](#saved-while-the-machine-is-away) · [How far away it is](#how-far-away-it-is) · [Each machine's colour](#each-machines-colour) · [Room on its disk](#room-on-its-disk) · [The agent outlives the connection](#the-agent-outlives-the-connection) · [Through another machine](#through-another-machine) · [Ports on that machine](#ports-on-that-machine) · [The Ports tab](#the-ports-tab) · [Files a build sends back](#files-a-build-sends-back) · [A host's own settings](#a-hosts-own-settings) · [Passwords asked there](#passwords-asked-there) · [On a cluster's compute node](#on-a-clusters-compute-node) · [Batch jobs](#batch-jobs) · [An interactive allocation](#an-interactive-allocation) · [Dev containers](#dev-containers) · [Local Linux environments](#local-linux-environments) · [A throwaway container](#a-throwaway-container) · [Windows machines](#windows-machines) · [A WSL distribution](#a-wsl-distribution) · [Sharing a session](#sharing-a-session) · [Limits there](#limits-there)
 - [The network](#the-network): [Sharing a session is the one thing that listens](#sharing-a-session-is-the-one-thing-that-listens)
 
 ## Working on another machine
@@ -25,14 +25,9 @@ The host is anything `ssh` itself takes (a name from `~/.ssh/config`, or
 (`ssh://devbox:2222/home/me`, given to ssh as `-p 2222`). With no `ssh`
 on this machine (no `docker`, for a container), the status bar says so
 where it would name the host. From the start screen, `r` (Connect to a
-server…) opens the box that chooses a folder at `ssh://` (its field says
-Server), which lists the
-hosts `~/.ssh/config` names, each with ⇄ (not a folder's sign) (and the files it includes, `Include`): those
-gone to lately first, each followed by the last three folders opened
-there, then the rest by name; one it does not name is typed
-(`ssh://me@devbox`) and offered as it is.
-Going into a host (Enter or Tab) connects and lists
-its home folder, and Enter on its first row ("this folder") works there. In that box, and
+server…) lists [every machine there is to open](#every-machine-in-one-list),
+ssh's hosts first. The box that opens folders then lists the host's home
+folder, and Enter on its first row ("this folder") works there. In that box, and
 in the one that opens files, `ssh://` typed anywhere starts the path again
 there, and `~` is the home folder on the other machine.
 
@@ -169,6 +164,36 @@ and goes then. One that could not be made when a file or folder there was
 opened (from the command line, say): connected again, it opens then
 (unless another file or folder has been opened since, which the status
 bar then shows instead).
+
+### Every machine in one list
+
+"Open a machine…" (`\ R e`) lists every machine blit can find, one a row,
+under a heading for each kind and for the machine it is on:
+
+| | Listed by | A command that lists it first |
+|---|---|---|
+| Servers | `~/.ssh/config` (and the files it includes), `remote.hosts`, those connected, and those gone to lately, each with the last three folders opened there | "Connect to a server…" (`\ R c`) |
+| Containers that run | `docker ps`, `podman ps` | "Open a container…" (`\ R K`) |
+| Kubernetes pods that run | `kubectl get pods`, in every namespace, or in kubectl's own where the cluster refuses that | |
+| [Jobs' nodes](#on-a-clusters-compute-node) | `squeue`, `condor_q` | "Open a job's node…" (`\ R n`) |
+| [Linux environments](#local-linux-environments) | `distrobox`, `limactl`, `orbctl`, and the folder's Nix files | |
+| [WSL distributions](#a-wsl-distribution) | `wsl.exe --list` | "Open a WSL distribution…" (`\ R L`) |
+
+Each program is asked on this machine, on the machine of the tab in front
+and on those connected, all at once, and its rows come as it answers. No
+other machine is connected to for it, but the Windows machine whose WSL
+distributions are asked for. A program that could not list its own is named
+under their heading, with the reason; one that is not installed only when its
+kind was the one asked for, and a `kubectl` with no cluster set up not at all. Type to narrow the list. An address is
+taken as typed: a host (`me@box`, `box:2222/work`), or a whole one
+(`k8s://dev+api/srv`).
+
+The machine chosen opens in the box that chooses a folder, at its home. A
+row that names a folder opens it, and a job's node, a Distrobox and a Nix
+shell open at the folder in front, which they have too.
+
+In the Targets tab, each machine connected or in `remote.hosts` has a card
+that says what it is, and its Connect goes straight to it.
 
 ### What a save there finds
 
@@ -588,8 +613,8 @@ then need no ssh of their own.
 ```
 
 "Open a job's node…" (`\ R n`) lists your running jobs on the machine of
-the file in front (or of the open folder), each with its node, queue and
-time, and opens the one chosen at the same folder there. A job on several
+the file in front (or of the open folder) and on those connected, each with its
+node, queue and time, and opens the one chosen at the same folder there. A job on several
 nodes has a row for each: `slurm://48211+n2@login/path` is its node `n2`
 (without one, Slurm chooses the first). An array's task is its own number or
 `48211_3`.
@@ -873,9 +898,9 @@ opened through that machine: `wsl://NAME@HOST/path`.
 
 "Open a WSL distribution…" (`\ R L`) lists those of the Windows machine of
 the file in front (or of the open folder; with neither, of the Windows
-machines blit has been to), each with whether it runs and its WSL version, and
-opens the one chosen at its home folder, or at the folder in front, which it
-has under `/mnt` (`C:\Users\me\x` is `/mnt/c/Users/me/x`).
+machine blit has been to, or a row for each to ask it by), each with whether it
+runs and its WSL version. The one chosen opens in the box that chooses a folder,
+at its home, or straight at the folder in front, which it has under `/mnt` (`C:\Users\me\x` is `/mnt/c/Users/me/x`).
 
 The agent there is Linux's, run by `wsl.exe` on the Windows machine, so
 everything works as on a Linux machine: a shell, tasks, language servers, git

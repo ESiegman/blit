@@ -53,6 +53,13 @@ constexpr u64 kAgain = 1'000'000'000;  // ns between two tries to reach a BLE de
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
+// Whether a port is the board's: the one its run configuration names, else
+// one of the probe it names.
+bool boards_port(const std::string& port, const std::string& probe, const SerialPortId& id) {
+    if (!port.empty()) return id.path == port || serial_device(id.path) == serial_device(port);
+    return !probe.empty() && id.serial == probe;
+}
+
 std::string unhex(std::string_view h) {
     std::string out;
     const auto v = [](char c) { return c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10; };
@@ -158,7 +165,7 @@ void DeviceUpdateFeature::pick() {
     const u32 baud = c && c->board.baud > 0 ? static_cast<u32>(c->board.baud) : 0;
     tasks_.job([this, mine, serial_no, board, baud](std::stop_token) -> std::function<void()> {
         std::vector<PortRow> rows = port_rows(usb_list(), {});
-        const auto is_mine = [&](const PortRow& r) { return (!mine.empty() && (r.id.path == mine || serial_device(r.id.path) == serial_device(mine))) || (mine.empty() && !serial_no.empty() && r.id.serial == serial_no); };
+        const auto is_mine = [&](const PortRow& r) { return boards_port(mine, serial_no, r.id); };
         const auto rest = std::ranges::stable_partition(rows, is_mine);
         const size_t boards = static_cast<size_t>(rest.begin() - rows.begin());
         return [this, rows = std::move(rows), boards, board, baud] {
@@ -179,6 +186,14 @@ void DeviceUpdateFeature::pick() {
             status_.find_ask_footer("A port's path may be typed too, with a speed: /dev/ttyAMA0 921600");
         };
     });
+}
+
+void DeviceUpdateFeature::open_on(const SerialPortId& id) {
+    then_update_ = false;
+    const BuildTask* const c = workspace_.build_root().empty() ? nullptr : build_.board_config();
+    SerialConfig cfg;
+    cfg.baud = c && c->board.baud > 0 && boards_port(c->board.port, c->board.probe, id) ? static_cast<u32>(c->board.baud) : workspace_.config().serial_baud;
+    serial(id, cfg);
 }
 
 // "/dev/ttyAMA0", "/dev/ttyUSB0 921600", "ble:C0:FF:EE:00:11:22".

@@ -5,7 +5,6 @@
 // the text are looked for by the worker in finder.cpp; this is the box, its
 // keys and what choosing something does.
 #include <dirent.h>
-#include <glob.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -39,6 +38,7 @@
 #include "appscriptdocs.hpp"
 #include "appworkset.hpp"
 #include "luma.hpp"
+#include "machines.hpp"
 #include "paths.hpp"
 #include "scripthooks.hpp"
 #include "safewrite.hpp"
@@ -409,60 +409,6 @@ std::string in_full(std::string_view typed, const std::string& base) {
     if (typed == "~" || typed.starts_with("~/")) return home_dir() + std::string(typed.substr(1));
     if (typed.starts_with("/")) return std::string(typed);
     return base + "/" + std::string(typed);
-}
-
-// The machines ~/.ssh/config names (each "Host" that is not a pattern), and
-// the files it includes (Include, a pattern of names, those not from / from
-// ~/.ssh; as deep as ssh allows, 16), for "ssh://" typed into the box that
-// opens a file or a folder. (Match names no machine: it is ssh's to apply.)
-void ssh_hosts_in(const std::string& file, int depth, std::vector<std::string>& out) {
-    size_t n = 0;
-    char* text = static_cast<char*>(SDL_LoadFile(file.c_str(), &n));
-    if (!text) return;
-    std::string_view all(text, n);
-    const auto word = [](std::string_view& line) {
-        while (!line.empty() && (line.front() == ' ' || line.front() == '\t' || line.front() == '=')) line.remove_prefix(1);
-        size_t k = 0;
-        if (!line.empty() && line.front() == '"') {
-            k = line.find('"', 1);
-            const std::string_view w = line.substr(1, k == std::string_view::npos ? std::string_view::npos : k - 1);
-            line.remove_prefix(k == std::string_view::npos ? line.size() : k + 1);
-            return w;
-        }
-        while (k < line.size() && line[k] != ' ' && line[k] != '\t' && line[k] != '\r' && line[k] != '=') ++k;
-        const std::string_view w = line.substr(0, k);
-        line.remove_prefix(k);
-        return w;
-    };
-    while (!all.empty()) {
-        const size_t nl = all.find('\n');
-        std::string_view line = all.substr(0, nl);
-        all = nl == std::string_view::npos ? std::string_view{} : all.substr(nl + 1);
-        const std::string_view key = word(line);
-        if (SDL_strncasecmp(std::string(key).c_str(), "include", 8) == 0 && key.size() == 7) {
-            if (depth >= 16) continue;
-            for (std::string_view pat = word(line); !pat.empty(); pat = word(line)) {
-                std::string full(pat);
-                if (full.starts_with("~/")) full = home_dir() + full.substr(1);
-                else if (full[0] != '/') full = home_dir() + "/.ssh/" + full;
-                glob_t g{};
-                if (::glob(full.c_str(), 0, nullptr, &g) == 0)
-                    for (size_t i = 0; i < g.gl_pathc; ++i) ssh_hosts_in(g.gl_pathv[i], depth + 1, out);
-                globfree(&g);
-            }
-            continue;
-        }
-        if (key.size() != 4 || SDL_strncasecmp(key.data(), "host", 4) != 0) continue;
-        for (std::string_view name = word(line); !name.empty(); name = word(line))
-            if (name.find_first_of("*?!") == std::string_view::npos && std::ranges::find(out, name) == out.end()) out.emplace_back(name);
-    }
-    SDL_free(text);
-}
-
-std::vector<std::string> ssh_hosts() {
-    std::vector<std::string> out;
-    ssh_hosts_in(home_dir() + "/.ssh/config", 0, out);
-    return out;
 }
 
 void pop_char(std::string* s) {
@@ -2306,26 +2252,7 @@ void App::find_query() {
         std::string look = tree_address(f.dir) ? full_path(f.dir) : f.dir;
         if (f.dir.starts_with("fw:///") && fs_kind(f.dir.substr(5)) == 2) look = f.dir.substr(5);
         if (f.dir == "ssh://") {  // the machines there are to go to: those gone to lately first, each with the folders Recent holds there
-            std::vector<std::string> hosts, rest = ssh_hosts();
-            std::vector<std::pair<std::string, std::string>> folders;  // (host, path there), the latest first
-            for (const std::string& r : recent_remote_folders()) {
-                std::string host, there;
-                if (!split_remote(r, &host, &there) || hop_host(host)) continue;
-                if (std::ranges::find(hosts, host) == hosts.end()) hosts.push_back(host);
-                folders.emplace_back(host, there);
-            }
-            std::erase_if(rest, [&](const std::string& h) { return std::ranges::find(hosts, h) != hosts.end(); });
-            std::sort(rest.begin(), rest.end(), [](const std::string& a, const std::string& b) {
-                const int c = SDL_strcasecmp(a.c_str(), b.c_str());
-                return c != 0 ? c < 0 : a < b;
-            });
-            for (const std::string& h : hosts) {
-                f.listing.push_back({h, true, Find::Entry::kPlain, 0});
-                int n = 0;
-                for (const auto& [fh, there] : folders)
-                    if (fh == h && n++ < 3) f.listing.push_back({h + there, true, Find::Entry::kPlain, 0});
-            }
-            for (std::string& h : rest) f.listing.push_back({std::move(h), true, Find::Entry::kPlain, 0});
+            for (KnownMachine& m : server_machines(recent_remote_folders(), ssh_hosts())) f.listing.push_back({std::move(m.name), true, Find::Entry::kPlain, 0});
         } else if (is_remote(look)) {  // a folder on another machine: listed on a thread, and here when it has been (see find_remote_ready)
             if (remote().listing(look, &list))
                 for (RemoteEntry& e : list) f.listing.push_back({std::move(e.name), e.dir, Find::Entry::kPlain, 0});
@@ -3492,7 +3419,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         f.list_cols = f.pv_beside ? lc : 0;
         // In the UI face but for what is typed, the lines found (paths and
         // code) and the preview: those in the code font.
-        f.code_from.assign(rows, 0xFFFF);
+        f.code_from.assign(rows, 0xFFFF), f.right_from.assign(rows, 0xFFFF);
         // (A label longer than half of it is cut: what is typed starts there.)
         for (u32 r = 0; r < fields && r < rows; ++r) f.code_from[r] = static_cast<u16>(std::min<u32>(std::min(label_w, std::max<u32>(cols / 2, 8)) + 2, 0xFFFE));
         for (u32 r = fields; r < rows - 1; ++r) {
@@ -3652,7 +3579,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 u32 kw = width_of(keys);
                 if (kw + 2 + 8 + 3 > lc) kw = 0;
                 const u32 col = marked(row, 3, e.name, at, shift, ink::kText, (kw ? lc - kw - 2 : lc) - 3) + 2;
-                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted);
+                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted), f.right_from[row] = static_cast<u16>(lc - kw);
                 else if (!e.folder.empty() && lc > col + 4) put(box, font, row, col, fit_text(e.folder, lc - col, e.kind == Find::Near::kFile), ink::kMuted);
             } else if (names) {
                 const std::string_view full = f.shown->index->path(f.shown->hits[i].file);
@@ -3703,7 +3630,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 if (kw + 2 + 8 > lc) kw = 0;
                 if (swatched && e.index < f.swatch.size() && f.swatch[e.index]) put(box, font, row, 0, swatch_glyph, Ink{f.swatch[e.index], 0});
                 marked(row, swatched, e.name, at, 0, ink::kText, (kw ? lc - kw - 2 : lc) - std::min(swatched, lc));
-                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted);
+                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted), f.right_from[row] = static_cast<u16>(lc - kw);
             } else {
                 const Find::Entry& e = f.entries[i];
                 icon(row, 0, file_icon(e.kind == Find::Entry::kHere || e.kind == Find::Entry::kParent ? std::string_view() : std::string_view(e.name), e.dir, false));
@@ -3832,7 +3759,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     p.palette = &f.palette[0][0];
     p.ui = true;
     p.code_inks = ((1u << kInkSyntaxEnd) - 1) & ~((1u << kInkSwatch) - 1);  // (the swatches' and the preview's)
-    if (f.code_from.size() == p.rows) p.code_from = f.code_from.data();
+    if (f.code_from.size() == p.rows) p.code_from = f.code_from.data(), p.right_from = f.right_from.data();
     f.rect = {p.x, p.y, p.w, p.h};
     paint_ground(fd, PaintPart::kFinder, {0, 0, w, h}, "shuts it");
     paint_hit(fd, PaintPart::kFinder, {p.x, p.y, p.x + p.w, p.y + p.h}, "box");
