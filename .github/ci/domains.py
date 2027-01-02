@@ -113,7 +113,7 @@ DOMAINS = {
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
         objcode coroframe vtables excost cxxobject appcxxlayout
         bindiff binmoved elfdiff hexdiff bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts fwtree
-        checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
+        checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinearlier appbinsize""",
     "fpga": """hdllint axicompose appaxicompose vivadoproj hdlblocks hdlexpr hdlgen hdlgenamaranth hdlgenspinal hdlgenveryl hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
@@ -164,7 +164,7 @@ DOMAINS = {
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
     "tests": "tests testresults testrows testtally cargotests gotests bazeltests jstests checkfail littests dejagnutests testmatch unittests testpick mutation hwtests goldenfiles stressrun comparerun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
-    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail revisions rangediff sourcestate disposable gitpanel patchfiles syntaxdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
+    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail revisions rangediff sourcegit sourcestate keptbuilds disposable gitpanel patchfiles syntaxdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
         appgit appgithunk appgitmore appgitabsorb appgitclone appgitremotes appgitmail apprevision apprangediff appcomparerun apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets secretlook
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
     "forge": "forgeread forgetab giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",

@@ -100,7 +100,7 @@ def test_the_other_checker(t):
     try:
         b("settle;binwait:Sections;key:8;frame")
         t.check("nothing compared yet", [l.strip() for l in page(b) if l.endswith("  installed")], ["\u25cf libabigail  installed", "\u25cb abi-compliance-checker  installed"])
-        b("key:m;frame;key:Down;key:Return;frame;key:c;frame;key:ctrl+U;text:" + old + "/out/libshape.so;key:Return;binwait:by abi-compliance-checker;frame")
+        b("key:m;frame;key:Down;key:Return;frame;key:c;settle;frame;key:ctrl+U;text:" + old + "/out/libshape.so;key:Return;binwait:by abi-compliance-checker;frame")
         lines = page(b)
         t.check("the same three, judged alike", (has(lines, "  removed  removed_one"), has(lines, "  changed  struct Point"), has(lines, "  added    added_one")),
                 ("  removed  removed_one(int)  shape.cpp:10", "  changed  struct Point  shape.h:5", "  added    added_one(int)  shape.cpp:13"))
@@ -143,7 +143,7 @@ def test_a_commit(t):
         b("workdir:" + p + ";buildsettle;command:Check the ABI against an earlier commit\u2026;buildwait;settle;binwait:;settle;frame")
         rows = b.one("finddump")
         t.check("the commits, a tag with its own", "The first version" in rows and "tag: v1.0" in rows, True)
-        b("text:first version;frame;key:Return;settle;frame;key:Return;buildwait;settle;binwait:by libabigail;frame")
+        b("text:first version;frame;key:Return;settle;buildwait;settle;binwait:by libabigail;frame")
         lines = page(b)
         t.check("against that commit's build", lines[0], "libshape.so at v1.0 \u2192 libshape.so: 11 break, 3 harmless  by libabigail")
         t.check("in Problems, by the commit's name", "removed_one(int) was removed (libshape.so at v1.0 has it here)" in b.one("problemsdump"), True)
@@ -166,7 +166,7 @@ def test_the_real_ones(t):
     b = t.blit(p + "/out/libshape.so", size="1600x900", cwd=p)
     try:
         for keys, name in (("", "libabigail"), ("key:m;frame;key:Down;key:Return;frame;", "abi-compliance-checker")):
-            b("settle;binwait:Sections;key:8;frame;" + keys + "key:c;frame;key:ctrl+U;text:" + old + "/out/libshape.so;key:Return;binwait:by " + name + ";frame")
+            b("settle;binwait:Sections;key:8;frame;" + keys + "key:c;settle;frame;key:ctrl+U;text:" + old + "/out/libshape.so;key:Return;binwait:by " + name + ";frame")
             lines = page(b)
             gone = "removed_one(int)  shape.cpp:10"
             t.check(name + ", run", ([l.startswith("  removed  ") for l in lines if l.endswith(gone)], has(lines, "  changed  struct Point") is not None), ([True], True))

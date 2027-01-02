@@ -45,6 +45,30 @@ struct RevisionList {
     std::vector<std::string> left;  // branches and tags past the most that are listed: taken when typed whole
 };
 
+// A question: what is asked, which revisions answer it, the one it starts on
+// ("": the first row), and who hears the answer.
+struct RevisionAsk {
+    // An answer that is no revision, listed before them: the revision whose
+    // message and files are beside it, or else a line about it.
+    struct Other {
+        std::string row, rev, about;
+    };
+    std::string prompt;
+    RevisionWants wants;
+    std::string start;
+    bool typed = true;  // what is typed and no row has is an answer too
+    bool hash = false;  // the answer is the commit's whole hash, and one there is
+    std::string none;   // said when there is nothing to choose ("": the list opens all the same)
+    std::string note;   // said under the list, where it has nothing of its own to say there
+    std::function<void(const std::string& rev)> chose;
+    std::vector<Other> others;
+    std::function<void(size_t i)> chose_other;
+    // What is typed that is no revision but an answer all the same (a file):
+    // what Enter does with it ("": it is none), and it given.
+    std::function<std::string(const std::string& typed)> reads;
+    std::function<void(const std::string& typed)> chose_typed;
+};
+
 constexpr size_t kRevisionsMost = 5000;  // branches listed, and tags
 constexpr size_t kRevisionsUsed = 5;     // of those last used, so many go first
 

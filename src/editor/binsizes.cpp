@@ -111,17 +111,25 @@ std::string bin_map_beside(const std::string& program) {
 // library of them, or bytes alone.
 static bool linked(const BinFile& f) { return f.kind != "object" && !f.ranges && f.parts.empty() && !f.sections.empty(); }
 
-bool bin_map_of(const std::string& program, const BinFile& f, SizeTree* t, std::string* name, std::stop_token stop) {
-    if (program.empty() || is_remote(program) || !linked(f)) return false;
+std::string bin_own_map(const std::string& program, std::string* text, std::stop_token stop) {
+    if (program.empty() || is_remote(program)) return {};
     const std::string map = bin_map_beside(program), base(path_base(program));
-    std::string text, why;
-    if (map.empty() || !fs_read_whole(map, &text, &why, u64{1} << 30, stop)) return false;
+    if (map.empty()) return {};
     const std::string_view of = path_base(map);
-    const size_t dot = base.rfind('.');
-    if (of != base + ".map" && of != base.substr(0, dot) + ".map") {
-        if (path_base(size_map_program(text)) != base) return false;
-    }
-    *name = of;
+    const bool named = of == base + ".map" || of == base.substr(0, base.rfind('.')) + ".map";
+    if (named && !text) return map;
+    std::string held, why;
+    std::string* const to = text ? text : &held;
+    if (!fs_read_whole(map, to, &why, u64{1} << 30, stop)) return {};
+    return named || path_base(size_map_program(*to)) == base ? map : std::string();
+}
+
+bool bin_map_of(const std::string& program, const BinFile& f, SizeTree* t, std::string* name, std::stop_token stop) {
+    if (!linked(f)) return false;
+    std::string text, why;
+    const std::string map = bin_own_map(program, &text, stop);
+    if (map.empty()) return false;
+    *name = path_base(map);
     return size_from_map(text, f.elf.get(), t, &why);
 }
 
@@ -136,10 +144,12 @@ std::string share(u64 part, u64 whole) {
 
 constexpr size_t kMost = 20'000;  // (rows under one node)
 
-// Another build's file, to set a file's sizes against.
+// Another build, to set a file's sizes against: its file, or the linker's
+// map alone that was kept of it.
 struct Other {
-    std::string path, name;
+    std::string path, map, name;
     std::shared_ptr<const BinFile> file;
+    bool none() const { return path.empty() && map.empty(); }
 };
 
 // A file's bytes, each given to what it is, once for all the ways to add
@@ -158,8 +168,8 @@ public:
 
     std::string keys() const override {
         std::string k = "Enter opens and shuts, or goes to the source \xC2\xB7 ";
-        if (bin_breaks(*v_.file)) k += "b by " + std::string(kBy[next()]) + " \xC2\xB7 ";
-        if (compares()) k += other_.path.empty() ? "c against another build \xC2\xB7 " : "c by itself \xC2\xB7 ";
+        if (ways()) k += "b by " + std::string(kBy[next()]) + " \xC2\xB7 ";
+        if (compares()) k += other_.none() ? "c against another build \xC2\xB7 " : "c by itself \xC2\xB7 ";
         return k + "t the treemap " + (map_ == 0 ? "over it all" : map_ == 1 ? "away" : "beside") + " \xC2\xB7 Backspace it out \xC2\xB7 s sorts \xC2\xB7 / filters \xC2\xB7 T as a table";
     }
 
@@ -167,12 +177,22 @@ public:
         const auto& was = static_cast<const Size&>(tab);
         by_name_ = was.by_name_, map_ = was.map_, filter_ = was.filter_, by_ = was.by_;
         if (by_ != 0 && !bin_breaks(*v_.file)) by_ = 0;
-        other_.path = was.other_.path, other_.name = was.other_.name;  // (read again: it may be another by now)
+        other_.path = was.other_.path, other_.map = was.other_.map, other_.name = was.other_.name;  // (read again: it may be another by now)
     }
 
     const BinSizes* sizes() const override { return s_.tree ? &s_ : nullptr; }
 
     void expect() override { ways_[0] = {}, ways_[0].asked = true, by_ = 0, other_ = {}, s_ = {}; }
+
+    // Every way read again, against another build (none: by itself).
+    void against(const EarlierBuild& b) override {
+        other_ = {b.path, b.path.empty() ? b.map : std::string(), b.name, nullptr};
+        other_spans_ = nullptr;
+        for (Way& w : ways_) w = {};
+        s_ = {};
+        if (!other_.map.empty()) by_ = 0;
+        if (v_.front() == "Size") v_.refresh(BinView::kHead);
+    }
 
     void failed(const std::string& why) override {
         ways_[0].failed = why;
@@ -196,8 +216,8 @@ public:
         const SizeTree& t = *w.tree;
         if (map_ != 2) p.tree = w.tree, p.node = w.zoom;
         p.tree_whole = map_ == 1;
-        if (w.memory) p.tree_from = other_.path.empty() ? 55 : 68;  // (the numbers, and enough of the names after them)
-        const std::string against = by_ == 0 ? s_.compared : other_.path.empty() ? std::string() : other_.name;
+        if (w.memory) p.tree_from = other_.none() ? 55 : 68;  // (the numbers, and enough of the names after them)
+        const std::string against = by_ == 0 ? s_.compared : other_.none() ? std::string() : other_.name;
         const bool cmp = !against.empty();
         std::string head;
         for (const SizeRegion& r : t.regions) {
@@ -260,16 +280,13 @@ public:
     }
 
     bool key(const BinKey& k) override {
-        if (k.key == 'b' && !k.shift && bin_breaks(*v_.file)) {
+        if (k.key == 'b' && !k.shift && ways()) {
             by_ = next();
             return v_.refresh(BinView::kHead), true;
         }
         if (k.key == 'c' && !k.shift && compares()) {
-            if (!other_.path.empty()) return against({}), true;
-            v_.host.ask_file("Set the sizes of " + v_.name + " against (an earlier build, another program)", [this](const std::string& path) {
-                if (!path.empty()) against(path);
-            });
-            return true;
+            if (!other_.none()) return against({}), true;
+            return v_.host.earlier("Size", "Compare the sizes of " + v_.name + " with"), true;
         }
         Way& w = ways_[by_];
         if (!w.tree) return false;
@@ -343,6 +360,7 @@ private:
         u32 zoom = 0;  // (the node whose children the treemap shows)
     };
 
+    bool ways() const { return bin_breaks(*v_.file) && other_.map.empty(); }  // (against a map alone there are only the regions)
     size_t next() const {
         const size_t n = (by_ + 1) % kWays;
         return n || v_.file->loaded() ? n : 1;
@@ -371,21 +389,12 @@ private:
 
     void sort(Way& w, bool own) const {
         auto sorted = std::make_shared<SizeTree>(*w.tree);  // (its own copy: a linker map's tree is the file's, the page has the last)
-        size_sort(sorted.get(), by_name_, own ? !other_.path.empty() : !s_.compared.empty());
+        size_sort(sorted.get(), by_name_, own ? !other_.none() : !s_.compared.empty());
         // (Those edited at one size come before those that are the same.)
         if (own && !by_name_ && !w.edited.empty())
             for (SizeNode& n : sorted->nodes)
                 std::ranges::stable_sort(n.kids, {}, [&](u32 k) { return growth(*sorted, k) ? 0 : w.is_edited(k) ? 1 : 2; });
         w.tree = std::move(sorted);
-    }
-
-    // Every way read again, against another build ("": by itself).
-    void against(const std::string& path) {
-        other_ = {path, std::string(path_base(path)), nullptr};
-        other_spans_ = nullptr;
-        for (Way& w : ways_) w = {};
-        s_ = {};
-        v_.refresh(BinView::kHead);
     }
 
     // The way in front, read when it is first shown. The regions: a linker
@@ -433,14 +442,14 @@ private:
                 done->tree = t.file, done->memory = t.memory, done->symbol = std::move(t.symbol);
             }
             return [this, by, done, from, why, spans, other, other_spans] {
-                if (other.path != other_.path) return;  // (another was chosen meanwhile)
+                if (other.path != other_.path || other.map != other_.map) return;  // (another was chosen meanwhile)
                 Way& to = ways_[by];
                 if (to.tree) return;  // (given meanwhile)
                 spans_ = spans, other_.file = other.file, other_spans_ = other_spans;
                 if (!why.empty()) {
                     to.failed = why;
                 } else if (by == 0) {
-                    take({std::make_shared<SizeTree>(*done->tree), from, other.path.empty() ? std::string() : other.name});
+                    take({std::make_shared<SizeTree>(*done->tree), from, other.none() ? std::string() : other.name});
                     sort(to, false);
                 } else {
                     to = std::move(*done);
@@ -457,6 +466,13 @@ private:
         SizeTree was;
         std::string unused;
         bool mapped = bin_map_of(path, f, t.get(), from, stop);
+        if (!other.map.empty()) {
+            std::string text;
+            if (!mapped) return void(*why = std::string(path_base(path)) + " has no linker's map to set beside the one kept of that build");
+            if (!fs_read_whole(other.map, &text, why, u64{1} << 30, stop) || !size_from_map(text, f.elf.get(), &was, why)) return void(*why = other.name + ": " + *why);
+            size_compare(t.get(), was);
+            return void(done->tree = std::move(t));
+        }
         if (mapped && other.file) mapped = bin_map_of(other.path, *other.file, &was, &unused, stop);
         if (!mapped) {
             *t = {}, was = {}, from->clear();
@@ -480,7 +496,7 @@ private:
     void as_table(const Way& w) {
         const SizeTree& t = *w.tree;
         static constexpr const char* kKinds[] = {"all", "region", "section", "object", "part", "symbol", "rest", "discarded", "load copy"};
-        const bool cmp = by_ == 0 ? !s_.compared.empty() : !other_.path.empty();
+        const bool cmp = by_ == 0 ? !s_.compared.empty() : !other_.none();
         std::string out = std::string("Name\tIn\tKind\t") + (w.memory ? "File\tMemory" : "Size") + (cmp ? "\tBefore\tChange" : "") + "\n";
         const std::vector<char> shown = matches(t, row_filter(filter_));
         const auto walk = [&](const auto& self, u32 n) -> void {

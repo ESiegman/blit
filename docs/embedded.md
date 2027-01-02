@@ -1945,11 +1945,12 @@ by size, and **/** shows only the nodes whose names have what is typed,
 with those above them. The other tabs have the firmware's
 [sections, bytes, symbols and instructions](binaries.md).
 
-Each showing keeps the map in `sizes/<configuration>/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
-(the last ten that differ). **Compare the sizes with an earlier build…**
-lists the earlier ones by when they were made; the one chosen is compared with this
-build, and each node says how much it grew or shrank (new or gone), the
-biggest movers first.
+Each build blit runs, and each showing, keeps the firmware and its map at
+the commit they were built from. **Compare the sizes with an earlier build…**
+lists them, with the project's commits: the one chosen, which blit builds if
+it was not kept, is compared with this build ([An earlier build](binaries.md#an-earlier-build)),
+and each node says how much it grew or shrank (new or gone), the
+biggest movers first. The maps an older blit kept by date are listed too.
 
 ## Linker scripts
 
@@ -3749,7 +3750,8 @@ The [Contents](binaries.md#contents), [Checksums](binaries.md#checksums) and
 check the CRCs and hashes stored in it, and list the libraries it is made of.
 
 **Compare the firmware image with another build…** compares the image in front (else the
-board's firmware) with one chosen, in the inspector's
+board's firmware, else the project's program) with [an earlier build](binaries.md#an-earlier-build)
+of it or any other image, in the inspector's
 [Compare tab](binaries.md#compare): it says they are the same, or lists
 the address ranges where bytes differ and those only one of them has.
 Enter on one shows both images' bytes there.

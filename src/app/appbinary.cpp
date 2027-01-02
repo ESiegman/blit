@@ -145,7 +145,7 @@ struct BinaryFeature::Tab : BinHost {
     bool source(const std::string& want, u32 line, const std::string& symbol) override {
         const std::string root = f.workspace_.build_root(), base = base_of(want);
         // (A relative path is from where it was compiled: looked for from the folder.)
-        std::string p = want.starts_with('/') ? want : (root.empty() ? parent_of(path) : root) + "/" + std::string(want.starts_with("./") ? want.substr(2) : want);
+        std::string p = want.starts_with('/') || is_remote(want) ? want : (root.empty() ? parent_of(path) : root) + "/" + std::string(want.starts_with("./") ? want.substr(2) : want);
         if (fs_kind(p) != 1 && !path.empty() && !is_remote(path)) {
             if (const std::string beside = parent_of(path) + "/" + base; fs_kind(beside) == 1) p = beside;
             else if (!root.empty() && !is_remote(root))
@@ -198,7 +198,14 @@ struct BinaryFeature::Tab : BinHost {
         return dir;
     }
     std::string root() override { return f.workspace_.build_root(); }
-    void earlier() override { f.abi_commit(path); }
+    void earlier(const std::string& tab, const std::string& prompt) override {
+        if (!path.empty() && !is_remote(path)) return f.earlier(path, tab, prompt);
+        // (Bytes that are no file here: nothing builds them.)
+        ask_file(prompt, [this, tab](const std::string& other) -> std::string {
+            if (BinTab* const t = view->tab(tab)) t->against({.path = other, .name = std::string(path_base(other))});
+            return {};
+        });
+    }
     void problems(const std::string& title, std::vector<BuildProblem> found) override { f.panels_.problems(&f.abi_problems_[path], title, std::move(found)); }
 
     void open_bytes(const std::string& part, std::shared_ptr<const std::string> bytes, const std::string& tab) override {
@@ -289,8 +296,8 @@ private:
     static bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 };
 
-BinaryFeature::BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame, WriteAccess& writes)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), views_(views), frame_(frame), writes_(writes) {}
+BinaryFeature::BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame, WriteAccess& writes, GitAccess& repo)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), views_(views), frame_(frame), writes_(writes), repo_(repo) {}
 BinaryFeature::~BinaryFeature() = default;
 
 // ---------------------------------------------------------------- opening
@@ -481,31 +488,40 @@ void BinaryFeature::browse() {
 }
 void BinaryFeature::parts() { to_tab("Parts", "List the parts (SBOM) of"); }
 
-void BinaryFeature::compare_ask() {
-    const auto ask = [](BinView& v) { v.show("Compare"), v.key({'c', false, 0, 0}); };
-    if (Tab* const t = front(); t && t->view) return ask(*t->view);
-    std::string path = docs_.front_path();
-    if (!reads(path)) path = board_elf();
-    if (path.empty()) return status_.notify("Open an image first, or give a run configuration a board", 1);
-    if (far(path) || fs_kind(path) != 1) return status_.notify(base_of(path) + " is not here to compare: Build makes it", 1);
-    open(path, ask);
+// The file a comparison is of.
+std::string BinaryFeature::program_here() {
+    if (const Tab* const t = front(); t && t->view && !t->path.empty()) return t->path;
+    const auto here = [](const std::string& p) { return !p.empty() && !far(p) && fs_kind(p) == 1; };
+    const std::string root = workspace_.build_root();
+    const BuildTask* const c = build_.run_config();
+    for (const std::string& p : {docs_.front_path(), board_elf(), build_.build_program(), c ? c->elf(root) : std::string()})
+        if (!p.empty() && here(path_in(root, p)) && reads(path_in(root, p))) return path_in(root, p);
+    return {};
 }
 
-void BinaryFeature::compare_builds() {
-    const auto full = [this](const std::string& p) { return p[0] == '/' ? p : workspace_.build_root() + "/" + p; };
-    const std::string here = docs_.front_path();
-    status_.ask_file("Compare the sizes of (the older build)", here.empty() ? workspace_.build_root() + "/" : here, [this, full](const std::string& a) {
-        if (a.empty()) return;
-        const std::string older = full(a);
-        status_.ask_file("with (the newer build)", parent_of(older) + "/", [this, full, older](const std::string& b) {
-            if (b.empty()) return;
-            open(full(b), [older](BinView& v) {
-                if (BinTab* const t = v.tab("Compare")) static_cast<BinCompareTab*>(t)->put_file(older);
-                v.show("Compare");
-            });
-        });
+void BinaryFeature::with_program(const std::string& prompt, const std::string& tab) {
+    const auto ask = [tab](BinView& v) {
+        if (!v.tab(tab)) return v.show(tab);  // (which says why not)
+        v.show(tab);
+        v.host.earlier(tab, tab == "Size" ? "Compare the sizes of " + v.name + " with" : "Compare " + v.name + " with");
+    };
+    if (Tab* const t = front(); t && t->view) return ask(*t->view);
+    if (const std::string path = program_here(); !path.empty()) return void(open(path, ask));
+    const std::string elf = board_elf();
+    if (!elf.empty() && !far(elf)) return status_.notify(base_of(elf) + " is not here to compare: Build makes it", 1);
+    status_.ask_file(prompt, workspace_.build_root() + "/", [this, ask](const std::string& typed) -> std::string {
+        if (typed.empty()) return {};
+        const std::string path = typed_path(workspace_.build_root(), typed);
+        if (far(path)) return "A file on another machine is not read here: copy it to this one first";
+        open(path, ask);
+        return {};
     });
 }
+
+void BinaryFeature::compare_ask() { with_program("Compare which image or program with an earlier build", "Compare"); }
+void BinaryFeature::compare_builds() { with_program("Compare the sizes of (the newer build)", "Compare"); }
+// "Compare the sizes with an earlier build…", in the Size tab.
+void BinaryFeature::sizes_pick() { with_program("Compare the sizes of", "Size"); }
 
 // "Open the file as hex" on one of these: its Hex tab, the whole file. One
 // with nothing in it but its bytes, or that could not be read as what it

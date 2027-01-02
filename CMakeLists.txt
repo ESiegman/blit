@@ -857,6 +857,10 @@ if(BLIT_DEV)
   add_executable(blit_disposable_test tests/disposable_test.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp src/editor/engine.cpp)
   target_link_libraries(blit_disposable_test PRIVATE blit_core)
   add_test(NAME disposable COMMAND blit_disposable_test)
+  # The builds kept of a program by commit, and the maps kept before them (tests/keptbuilds_test.cpp).
+  add_executable(blit_keptbuilds_test tests/keptbuilds_test.cpp src/editor/keptbuilds.cpp src/editor/sourcegit.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_keptbuilds_test PRIVATE blit_core)
+  add_test(NAME keptbuilds COMMAND blit_keptbuilds_test)
   add_executable(blit_comparerun_test tests/comparerun_test.cpp src/editor/comparerun.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/engine.cpp
     src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_comparerun_test PRIVATE blit_core)
@@ -2920,6 +2924,8 @@ if(BLIT_DEV)
     blit_drive_test(graphics)
     # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).
     blit_drive_test(abi)
+    # An earlier build for Size, Compare and ABI, chosen in one way, and the builds kept for it (appbinearlier.cpp).
+    blit_drive_test(earlierbuilds)
     # What is inside a firmware image down to its files, taken out; checksums; the parts list exported (appbinary.cpp).
     blit_drive_test(unpacking)
     # Commits and firmware images browsed as folders (git://, fw://): in the file tree, Go to file, Search in files and compared.

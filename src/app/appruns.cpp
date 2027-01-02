@@ -87,19 +87,18 @@ void RunsFeature::over(const BuildRunOver& o, const std::vector<std::string>& en
     r.ended = static_cast<i64>(std::time(nullptr));
     r.started = o.started_at > 0 ? o.started_at : r.ended - static_cast<i64>(o.seconds);
     // (A build that went well: the program it made, its size kept with its numbers.)
-    std::string program;
-    if (r.kind == "build" && o.status == 0 && !o.stopped) {
-        program = build_.build_program();
-        // (Firmware is none of this machine's programs: the one the run configuration names, the chosen one's or the only one's.)
-        if (program.empty()) {
-            const auto names_one = [](const BuildTask& t) { return t.config && t.matlab.empty() && t.python.empty() && !t.program.empty(); };
-            const std::vector<BuildTask> tasks = build_.build_tasks();
-            const BuildTask* c = build_.run_config();
-            if (!c && std::ranges::count_if(tasks, names_one) == 1) c = &*std::ranges::find_if(tasks, names_one);
-            if (c && names_one(*c)) program = c->program;
-        }
-    }
+    const std::string program = r.kind == "build" && o.status == 0 && !o.stopped ? program_made() : std::string();
     keep(std::move(r), proj, program, o.doc, {}, false, {});
+}
+
+std::string RunsFeature::program_made() {
+    if (std::string program = build_.build_program(); !program.empty()) return program;
+    // (Firmware is none of this machine's programs: the one the run configuration names, the chosen one's or the only one's.)
+    const auto names_one = [](const BuildTask& t) { return t.config && t.matlab.empty() && t.python.empty() && !t.program.empty(); };
+    const std::vector<BuildTask> tasks = build_.build_tasks();
+    const BuildTask* c = build_.run_config();
+    if (!c && std::ranges::count_if(tasks, names_one) == 1) c = &*std::ranges::find_if(tasks, names_one);
+    return c && names_one(*c) ? c->program : std::string();
 }
 
 // The commit checked out as a run begins: one that goes on for hours may
