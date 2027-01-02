@@ -24,6 +24,7 @@
 #include "process.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -324,7 +325,13 @@ void NotesFeature::link_part(u64 id, const std::string& place, const std::string
     tasks_.main_queue().post([this, id, link, put_in, name = folders().shown(place), parts = std::move(parts)] {
         if (docs_.front_id() != id) return;
         std::vector<std::string> rows{"The whole note"}, notes{{}};
-        for (const NotePart& p : parts) rows.push_back(p.block() ? p.said + "   " + p.text : p.text), notes.emplace_back(p.level, '#');
+        size_t wide = 0;  // (the blocks' names', what they say in a column after them)
+        for (const NotePart& p : parts)
+            if (p.block()) wide = std::max(wide, std::min<size_t>(utf8_count(p.said), 24));
+        for (const NotePart& p : parts) {
+            const size_t own = p.block() ? utf8_count(p.said) : 0;
+            rows.push_back(p.block() ? p.said + std::string(wide > own ? wide - own : 0, ' ') + "   " + p.text : p.text), notes.emplace_back(p.level, '#');
+        }
         status_.choose("Link to what in " + name + "?", std::move(rows), [link, put_in, parts](int i) {
             if (i == 0) put_in(link);
             else if (i > 0 && static_cast<size_t>(i) <= parts.size()) put_in(note_link_part(link, parts[static_cast<size_t>(i) - 1].said));
