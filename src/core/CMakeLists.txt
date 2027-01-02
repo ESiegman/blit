@@ -30,6 +30,7 @@ add_library(blit_core STATIC
   commandcheck.cpp
   commanduse.cpp
   compiletimes.cpp
+  numberchange.cpp
   config.cpp
   settingdocs.cpp
   crashscan.cpp

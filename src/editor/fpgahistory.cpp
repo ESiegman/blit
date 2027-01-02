@@ -11,6 +11,7 @@
 
 #include "fpgaresults.hpp"
 #include "json.hpp"
+#include "numberchange.hpp"
 #include "statedb.hpp"
 #include "strutil.hpp"
 
@@ -25,7 +26,7 @@ TrendMetric metric_of(const FeedMetric& m) {
     TrendMetric t{m.name, m.unit, true, false, UseKind::kLut};
     for (size_t k = 0; k < kUseKinds; ++k)
         if (use_kind_name(static_cast<UseKind>(k)) == m.name) t.resource = true, t.kind = static_cast<UseKind>(k);
-    if (m.unit == "ns" || m.unit == "MHz") t.more_is_worse = false;
+    t.more_is_worse = number_rule(m.name, m.unit).better != BetterWay::kMore;
     return t;
 }
 
@@ -134,14 +135,9 @@ bool fpga_run_modules(StateDb& db, i64 id, ModuleUse* out) {
 
 // ---------------------------------------------------------------- the trend
 
-bool trend_worse(const TrendMetric& m, double before, double now) {
-    if (std::isnan(before) || std::isnan(now)) return false;
-    const double by = m.more_is_worse ? now - before : before - now;
-    if (by <= 0) return false;
-    if (m.unit == "ns") return by >= 0.05 || (before >= 0 && now < 0);
-    if (m.resource && by < 1 && before >= 1) return false;
-    return by >= 0.02 * std::fabs(before);
-}
+NumberVerdict trend_verdict(const TrendMetric& m, double before, double now) { return number_change({before}, {now}, number_rule(m.name, m.unit)).verdict; }
+
+bool trend_worse(const TrendMetric& m, double before, double now) { return trend_verdict(m, before, now) == NumberVerdict::kWorse; }
 
 FpgaTrend fpga_trend(const std::string& task, const std::vector<FpgaRun>& runs, const std::vector<HistoryCommit>& history, const std::string& head) {
     FpgaTrend t;
@@ -429,7 +425,8 @@ TrendText fpga_trend_text(const FpgaTrend& t, const std::vector<HistoryCommit>& 
             if (!std::isnan(was) && !std::isnan(x.value[m]) && was != x.value[m]) {
                 const double by = x.value[m] - was;
                 c.change = t.metrics[m].resource ? use_change(by) : signed_number(by, t.metrics[m].unit == "MHz" ? 1 : 3);
-                c.style = trend_worse(t.metrics[m], was, x.value[m]) ? 2 : trend_worse(t.metrics[m], x.value[m], was) ? 1 : 4;
+                const NumberVerdict v = trend_verdict(t.metrics[m], was, x.value[m]);
+                c.style = v == NumberVerdict::kWorse ? 2 : v == NumberVerdict::kBetter ? 1 : 4;
             }
             vw[m] = std::max(vw[m], width(c.value)), cw[m] = std::max(cw[m], width(c.change));
             cells[p].push_back(std::move(c));

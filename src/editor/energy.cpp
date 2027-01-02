@@ -8,6 +8,7 @@
 
 #include "amount.hpp"
 #include "csv.hpp"
+#include "runfeed.hpp"
 
 namespace blit {
 
@@ -118,10 +119,16 @@ void EnergyReader::take(std::string_view line) {
             };
             for (const auto& [x, y] : closed_[k]) ended += within(x, y);
             if (level_[k]) going = within(rose_[k], b1);
-            const bool any_ended = !closed_[k].empty();
+            const size_t n_ended = closed_[k].size();
+            const bool any_ended = n_ended > 0;
             closed_[k].clear();
             double part = ended + going;
-            if (any_ended) passes_uj_[k] += open_uj_[k], open_uj_[k] = 0;  // (the pass that was under way ended)
+            const double begun = any_ended ? std::exchange(open_uj_[k], 0) : 0;  // (the pass that was under way ended)
+            passes_uj_[k] += begun;
+            if (any_ended) {  // (several in one bin: the bin's energy is theirs alike)
+                const double each = (begun + (part > 0 ? uj * ended * std::min(part, dt) / part / dt : 0)) / static_cast<double>(n_ended);
+                squares_[k] += each * each * static_cast<double>(n_ended);
+            }
             if (part <= 0) continue;
             EnergyRegion* g = nullptr;
             for (EnergyRegion& e : r_.regions)
@@ -173,6 +180,10 @@ EnergyReport EnergyReader::report() {
         const size_t k = static_cast<size_t>(g.channel);
         g.passes = passes_[k], g.longest_us = longest_[k], g.shortest_us = shortest_[k];
         g.passes_uj = passes_uj_[k];
+        if (const double n = g.passes; n > 1) {
+            const double mean = g.passes_uj / n;
+            g.error_uj = std::sqrt(std::max(0.0, squares_[k] / n - mean * mean) / (n - 1));
+        }
     }
     std::ranges::sort(r_.regions, [](const EnergyRegion& a, const EnergyRegion& b) { return a.channel < b.channel; });
     return r_;
@@ -209,6 +220,15 @@ std::string energy_markdown(const EnergyReport& r, const std::string& what) {
     if (md.back() == ';') md.back() = '.';
     md += "\n";
     return md;
+}
+
+std::vector<FeedMetric> energy_metrics(const EnergyReport& r) {
+    std::vector<FeedMetric> out;
+    if (!r.why.empty()) return out;
+    for (const EnergyRegion& g : r.regions)
+        if (g.passes) out.push_back({"energy a pass: " + g.name, g.passes_uj / g.passes / 1e6, "J", g.error_uj >= 0 ? g.error_uj / 1e6 : -1});
+    if (r.regions.empty() && r.span_us > 0) out.push_back({"power: the board", r.uj / r.span_us, "W"});  // (microjoules a microsecond)
+    return out;
 }
 
 bool EnergyCsv::feed(std::string_view part, std::string* out) {

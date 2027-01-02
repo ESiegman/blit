@@ -161,6 +161,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `netlog.cpp, netlog.hpp`: Every request blit itself makes of the network, kept
 - `npy.cpp, npy.hpp`: NumPy's array files (.npy)
 - `nsysfind.hpp`: The sh lines that find Nsight Systems' nsys on a machine, on the PATH or where NVIDIA's packages put it
+- `numberchange.cpp, numberchange.hpp`: Whether a number measured at two commits has changed
 - `openmp.cpp, openmp.hpp`: OpenMP in a CPU profile
 - `openwhy.cpp, openwhy.hpp`: Why something opened
 - `overrides.cpp, overrides.hpp`: overrides.conf, beside init.lua

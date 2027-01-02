@@ -48,8 +48,9 @@ struct CompileGrowth {
     std::string all_commit;
     i64 all_at = 0;
 };
-// A file has grown where it takes at least 1.3 times as long, and 200 ms
-// more, at every commit from one on than at those before it.
+// A file has grown where it takes longer by a time's limit (numberchange.hpp:
+// 1.3 times as long, and 200 ms more) at every commit from one on than at
+// those before it.
 CompileGrowth compile_growth(const std::vector<CompileTime>& kept);
 
 }  // namespace blit

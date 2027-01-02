@@ -7,6 +7,7 @@
 #include <string>
 
 #include "rapl.hpp"
+#include "runfeed.hpp"
 
 using namespace blit;
 
@@ -46,6 +47,19 @@ int main() {
     check("the package's row", has(md, "| energy-pkg (the CPU package) | 12.5 J | 1.2% | 2.5 J | 10 J | 5 W | +25.0% |") ? "yes" : md, "yes");
     check("the cores' row, no last time", has(md, "| energy-cores (its cores) | 9 J | 1.5% | 1 J | 8 J | 4 W | \xE2\x80\x94 |") ? "yes" : md, "yes");
     check("the time", has(md, "5 runs, each 2 s") && has(md, "(-20.0% now)") ? "yes" : md, "yes");
+    // (As numbers of a commit: a domain each, perf's spread with it.)
+    const auto kept = [](const RaplMeasure& x) {
+        std::string s;
+        for (const FeedMetric& f : rapl_metrics(x, "app")) {
+            char v[96];
+            std::snprintf(v, sizeof v, " %g %s +- %.3f; ", f.value, f.unit.c_str(), f.error);
+            s += f.name + v;
+        }
+        return s;
+    };
+    check("kept by commit", kept(m), "energy: app (pkg) 12.5 J +- 0.150; energy: app (cores) 9 J +- 0.135; ");
+    check("kept: not a VM's zeros", kept(rapl_output(std::string("blit: status 0\nblit: run\n") + vm)), "");
+    check("kept: not a program's that failed", kept(rapl_output("blit: status 1\n" + out.substr(out.find("blit: run")))), "");
     check("a VM's zeros said", has(rapl_markdown(rapl_output(std::string("blit: status 0\nblit: run\n") + vm), "x", {}, 5), "Every counter read 0") ? "yes" : "no", "yes");
 
     check("no power PMU", rapl_why(rapl_output("blit: no rapl\n")).substr(0, 40), "this machine has no RAPL energy counters");
