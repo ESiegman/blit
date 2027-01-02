@@ -6,7 +6,7 @@ one place for it (so that a fix there reaches every use), and fails for
 any other file of src/ that has it, with the place to use instead. Also: no
 two flags of one enum with the same bit, no test that makes its folder in
 /tmp itself, and nothing left unfinished in src/ (a comment that begins
-"TODO:", FIXME, XXX or HACK, code behind #if 0).
+"TODO:", FIXME, XXX or HACK, code behind #if 0), and no message that tells the reader to run pip.
 """
 
 import os
@@ -153,16 +153,43 @@ def unfinished(text, code):
         yield m.start(), "code turned off with #if 0: take it out"
 
 
+# A message that names a pip command by hand, where blit can offer to install
+# the package: missing.hpp's python_not_installed (or said_not_installed's
+# words, from a program of blit's), with a row in install.cpp. Not a command
+# that blit runs or shows to be run ("python -m pip install", "uv pip
+# install"), nor what is written into a project for whoever has no blit.
+PIP = re.compile(r"(?<!-m )(?<!uv )\bpip3? install\b")
+PIP_WRITTEN = {"src/editor/project.cpp", "src/editor/tbgen.cpp"}
+
+
+def pip_by_hand(rel, text):
+    """Where a string of a source file, or a line of a Python helper, says pip install."""
+    if rel in PIP_WRITTEN:
+        return
+    if rel.endswith(".py"):
+        said = re.finditer(r"^[^#\n]+", text, re.M)
+    else:
+        said = (m for m in STRIP.finditer(text) if m.group(0).startswith(('"', "R")))
+    for s in said:
+        for m in PIP.finditer(s.group(0)):
+            yield s.start() + m.start(), "a pip command in a message: say what is missing with python_not_installed (missing.hpp), which offers Install, and give it a row in install.cpp"
+
+
 def main():
     top = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     bad = 0
     for root, _, files in os.walk(os.path.join(top, "src")):
         for f in sorted(files):
-            if not f.endswith((".cpp", ".hpp", ".h", ".m", ".c")):
+            if not f.endswith((".cpp", ".hpp", ".h", ".m", ".c", ".py")):
                 continue
             path = os.path.join(root, f)
             rel = os.path.relpath(path, top)
             text = open(path, errors="ignore").read()
+            for at, why in pip_by_hand(rel, text):
+                print(f"{rel}:{text.count(chr(10), 0, at) + 1}: {why}")
+                bad += 1
+            if f.endswith(".py"):
+                continue
             code = code_of(text)
             for pattern, allowed, why, *only_in in RULES:
                 if rel in allowed or not rel.startswith(only_in[0] if only_in else ""):

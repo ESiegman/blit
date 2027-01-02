@@ -63,7 +63,7 @@ def test_a_rename_looked_over_first(t):
     out = run(t, P, RENAME + ";lsptext")
     t.check("one diff of the files, a checkbox for each and for each change", out[-1].split(" / ", 2)[0::2],
             ["Rename to common  · 4 changes in 3 files",
-             " / [x] a.cpp  (2 changes) /   [x] 1 - int shared = 1; /         + int common = 1; /       2   int other; /   [x] 3 - int more = shared; /         + int more = common;"
+             " / [x] a.cpp  2 changes / [x] b.py   1 change / [x] d.cpp  1 change /  / [x] a.cpp  (2 changes) /   [x] 1 - int shared = 1; /         + int common = 1; /       2   int other; /   [x] 3 - int more = shared; /         + int more = common;"
              " /  / [x] b.py  (1 change) /   [x] 1 - shared = 2 /         + common = 2"
              " /  / [x] d.cpp  (1 change) /   [x] 1 - shared in d, not open /         + common in d, not open"])
     t.check("nothing changed yet", texts(P), (A, B, D))
@@ -74,8 +74,8 @@ def test_a_rename_looked_over_first(t):
 def test_a_file_unticked_is_left_alone(t):
     P = setup(t)
     env = {"BLIT_STATE_DB": t.path("state/state.db")}
-    # (The cursor starts on a.cpp's first change: ] to its second, then to b.py's; x there; and a.cpp's second.)
-    pick = ";key:];key:];key:x;key:[;key:x;frame;lsptext;"
+    # (The cursor starts on a.cpp in the list: ] to its first change, its second, then to b.py's; x there; and a.cpp's second.)
+    pick = ";key:];key:];key:];key:x;key:[;key:x;frame;lsptext;"
     out = run(t, P, RENAME + pick + ENTER + ";settle", env=env)
     shown = [l for l in out if l.startswith("Rename to")][-1]
     t.check("how much is ticked", shown.split(" / ")[0], "Rename to common  · 2 of 4 changes in 2 of 3 files")
@@ -89,19 +89,49 @@ def test_a_file_unticked_is_left_alone(t):
 def test_the_checkboxes(t):
     P = setup(t)
     count = lambda out: [l.split(" / ")[0].split("· ")[1] for l in out if l.startswith("Rename to")]
-    out = run(t, P, RENAME + ";clickat:4,2;release;frame;lsptext;clickat:12,5;release;frame;lsptext;clickat:4,8;release;frame;lsptext;key:a;lsptext;key:a;lsptext;" + ENTER)
+    out = run(t, P, RENAME + ";clickat:8,2;release;frame;lsptext;clickat:16,5;release;frame;lsptext;clickat:8,8;release;frame;lsptext;key:a;lsptext;key:a;lsptext;" + ENTER)
     t.check("a click on a file's, on a change's, on a name (nothing), a: all, a: none", count(out),
             ["2 of 4 changes in 2 of 3 files", "1 of 4 changes in 1 of 3 files", "1 of 4 changes in 1 of 3 files", "4 changes in 3 files", "0 of 4 changes in 0 of 3 files"])
     t.check("nothing ticked: nothing made", (texts(P), said(out)[-1]), ((A, B, D), "Nothing is ticked"))
-    out = run(t, P, RENAME + ";key:];key:Return;frame;dump;statusdump")
+    out = run(t, P, RENAME + ";key:];key:];key:Return;frame;dump;statusdump")
     t.check("Enter goes to the place", (out[-2], "Ln 3" in out[-1]), (">[a.cpp* Rename to common]", True))
     # The same with Vim's keys on, by the leader's commands and ]c.
     P = setup(t, modal=True)
-    out = run(t, P, "vim:5l;command:Rename the symbol, showing each edit…;lspwait;key:ctrl+U;text:common;key:Return;lspwait;settle;key:];key:c;command:Preview: tick the change, or untick it;lsptext;"
+    out = run(t, P, "vim:5l;command:Rename the symbol, showing each edit…;lspwait;key:ctrl+U;text:common;key:Return;lspwait;settle;key:];key:c;key:];key:c;command:Preview: tick the change, or untick it;lsptext;"
               "command:Preview: make the changes ticked;settle")
     t.check("Vim's ]c, and the commands", (count(out), read(P + "/a.cpp")), (["3 of 4 changes in 3 files"], "int common = 1;\nint other;\nint more = shared;\n"))
     out = run(t, P, "command:Preview: make the changes ticked")
     t.check("with no preview in front: said", said(out)[-1], "No preview of changes in front: a rename, a code action or Replace in files opens one")
+
+
+def test_many_files(t):
+    """Forty files: a list with how many changes each has, and keys that go
+    from file to file."""
+    t.init("blit.opt.lsp.enabled = false\n" + BASE % "false")
+    for i in range(40):
+        t.write("many/src/f%02d.txt" % i, "needle\nx\n" + "needle again\n" * (i % 3))
+    t.write("many/readme.txt", "nothing\n")
+    w = t.path("many")
+    ask = "workdir:%s;frame;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:alt+Return;settle;frame;" % w
+    at = "frame;resultsdump;"
+    cursor = lambda out: [next(i for i, x in enumerate(l.split(": ", 1)[1].split("|"), 1) if x.startswith(">")) for l in out if l.startswith("Replace ") and "|" in l]
+    out = t.once(ask + "lsptext;" + at + "key:shift+];" + at + "key:shift+];" + at + "key:];" + at + "key:shift+[;" + at + "key:shift+[;" + at + "key:shift+[;" + at + "key:shift+[;" + at,
+                 w + "/readme.txt", size="1400x800")
+    shown = [l for l in out if l.startswith("Replace") and " / " in l][-1].split(" / ")
+    t.check("how much in all", shown[0], "Replace needle with pin  · 79 changes in 40 files")
+    t.check("then each file and its count", (shown[3:6], shown[42], len([l for l in shown if l.startswith("[x]")])),
+            (["[x] src/f00.txt  1 change", "[x] src/f01.txt  2 changes", "[x] src/f02.txt  3 changes"], "[x] src/f39.txt  1 change", 80))
+    first, second = shown.index("[x] src/f00.txt  (1 change)") + 1, shown.index("[x] src/f01.txt  (2 changes)") + 1
+    t.check("on the list; }, } to the files, ] to a change; { to its file, the one before, the list, and there it stays", cursor(out),
+            [4, first, second, second + 1, second, first, 4, 4])
+    t.check("said there", said(out)[-1], "The first file")
+    out = t.once(ask + "key:Down;key:x;key:Return;" + at + "key:shift+];key:x;" + ENTER + ";settle", w + "/readme.txt", size="1400x800")
+    t.check("x on a row of the list is its file, Enter goes to it", (cursor(out), said(out)[-1]), ([second], "Replaced: 74 edits in 38 files"))
+    t.check("those two left alone", (read(w + "/src/f01.txt"), read(w + "/src/f02.txt").count("needle"), read(w + "/src/f39.txt")), ("needle\nx\nneedle again\n", 3, "pin\nx\n"))
+    # With Vim's keys on, the same two.
+    t.init("blit.opt.lsp.enabled = false\n" + BASE % "true")
+    out = t.once("workdir:%s;frame;command:Replace in files, showing each change first;text:needle again;key:Tab;text:pin;findwait;%s;settle;key:shift+];key:shift+];%s" % (w, ENTER, at), w + "/readme.txt", size="1400x800")
+    t.check("and with Vim's keys", cursor(out), [[l for l in out if l.startswith("Replace ") and "|" in l][-1].split(": ", 1)[1].split("|").index(">[x] src/f02.txt  (2 changes)") + 1])
 
 
 def test_a_preview_out_of_date(t):
@@ -148,6 +178,23 @@ def test_a_code_action(t):
     t.check("or shown first, when asked", (shown[-2].split(" / ")[0], shown[-1].startswith("// fake / ")), ("Add a comment above  · 1 change in 1 file", True))
 
 
+def test_a_key_in_the_list_shows_the_edit_first(t):
+    """Option+Enter on an action: its edit first, in a list of one sort too."""
+    shown = lambda out: [l.split(" / ")[0] for l in out if "1 change in 1 file" in l]
+    for opens in ("key:alt+Return", "command:Refactor…"):
+        for title, done in (("comment above", "// fake\n" + A), ("capitals", A.replace("shared = 1", "SHARED = 1"))):  # (a command's edit, and one filled in when asked for)
+            P = setup(t)
+            out = run(t, P, right(5) + ";" + opens + ";lspwait;text:" + title + ";key:alt+Return;lspwait;settle;lsptext;" + ENTER + ";settle;lsptext")
+            t.check("%s, %s: the edit first, then made" % (opens, title), (len(shown(out)), out[-1].replace(" / ", "\n").strip()), (1, done.strip()))
+    P = setup(t)
+    out = run(t, P, right(5) + ";command:Refactor…;lspwait;text:comment above;key:Return;lspwait;settle;lsptext")
+    t.check("Enter alone makes it at once", (shown(out), out[-1].startswith("// fake / ")), ([], True))
+    # The list opened again has the key too.
+    P = setup(t)
+    out = run(t, P, right(5) + ";key:alt+Return;lspwait;text:comment above;key:Escape;command:Reopen the last finder;key:alt+Return;lspwait;settle;lsptext")
+    t.check("reopened: the same", len(shown(out)), 1)
+
+
 def test_replace_in_files(t):
     t.init("blit.opt.lsp.enabled = false\n" + BASE % "false")
     env = {"BLIT_STATE_DB": t.path("state/state.db")}
@@ -165,11 +212,11 @@ def test_replace_in_files(t):
 
     fresh()
     ask = "workdir:%s;frame;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;" % w
-    out = t.once(ask + "key:alt+Return;settle;frame;lsptext;key:];key:x;%s;settle" % ENTER, w + "/readme.txt", size="1400x800", env=env)
+    out = t.once(ask + "key:alt+Return;settle;frame;lsptext;key:];key:];key:x;%s;settle" % ENTER, w + "/readme.txt", size="1400x800", env=env)
     shown = [l for l in out if l.startswith("Replace")][-1]
     t.check("Option+Enter: every change first, those on one line together", shown.split(" / ", 2)[0::2],
             ["Replace needle with pin  · 4 changes in 3 files",
-             " / [x] one.txt  (2 changes) /   [x] 1 - the needle /         + the pin /   [x] 2 - and needle again needle /         + and pin again pin"
+             " / [x] one.txt   2 changes / [x] open.txt  1 change / [x] two.txt   1 change /  / [x] one.txt  (2 changes) /   [x] 1 - the needle /         + the pin /   [x] 2 - and needle again needle /         + and pin again pin"
              " /  / [x] open.txt  (1 change) /   [x] 1 - needle /         + pin /  / [x] two.txt  (1 change) /   [x] 1 - a needle /         + a pin"])
     t.check("one unticked, the rest made", (now(), said(out)[-1]), (("the pin\nand needle again needle\n", "pin\n", "a pin\n"), "Replaced: 3 edits in 3 files"))
     out = t.once("workdir:%s;frame;%s" % (w, UNDO), w + "/readme.txt", size="1400x800", env=env)

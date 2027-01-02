@@ -806,7 +806,8 @@ preview, here or on another machine. The picture is fitted to the tab; a
 small one (an icon, pixel art) is drawn larger by whole steps, its pixels
 sharp squares, to about half the room; see-through parts show over a
 checkerboard; the row at the bottom says what it is, how large, and how
-far it is zoomed.
+far it is zoomed, and the pixel under the mouse: its place, and its red,
+green, blue and alpha from 0 to 255 (`12,40  R 255  G 128  B 0  A 255`).
 
 | | |
 |---|---|
@@ -830,6 +831,14 @@ for when they are drawn small. A picture whose file changes is read again
 when blit comes back to the front. A picture larger than 4096 pixels on a
 side is read at 4096 (the row at the bottom says its own size), and one
 not drawn for a minute is let go.
+
+The values under the mouse are the picture's own, not the smaller copy's: a
+PNG's as its file has them, another kind's as the system reads it (in
+sRGB), an animation's those of the frame on show. They are read the first
+time the mouse is over the picture, for one picture at a time. Those of a
+picture of more than 64 million pixels, and of an animation whose frames
+would take more than 128 MB, are a smaller copy's. A drawing with a bottom
+row of its own (a diagram, a schematic) keeps that row as it is.
 
 **Animations** (GIF, animated PNG and WebP, HEIC sequences on a Mac) play, as many
 times as the file says, each frame for as long as it says (one that says
@@ -882,6 +891,11 @@ the colour ones are shown as they are, scaled by the exposure (HDR values
 above 1 are white until it is brought down), through sRGB's curve unless
 the file's values are already for display (a PNG's or a JPEG's).
 
+One channel, in viridis or in grey, has a **colour bar** beside it, from the least
+value (at its foot) to the most: the array's, or after `r` those of the part
+on show. Compared side by side or by a swipe, A's is on the left and B's on
+the right where their ranges differ. A tab too narrow for it has none.
+
 The file is read on a thread of its own, here or on another machine. What
 is on show is made into tiles of 512 texels a side, each a texture of its
 own, on as many threads as there are cores (up to sixteen): zoomed out,
@@ -921,7 +935,9 @@ chosen in an inspector tab of their own, A and B; the diff of a picture
 in git (a changed PNG in the Git tab, its staged changes, or "Git: Compare
 the file with" a commit) shows its two versions the same way, the
 index's (or HEAD's, or the commit's) against the file now (or the
-index's), instead of text. Any picture can be compared: those the
+index's), instead of text. ["Compare with another file…"](#comparing-files),
+a [folder compare](#two-folders) and `blit --diff` open it for two pictures
+too, side by side at first. Any picture can be compared: those the
 inspector reads, and the others as the system reads them.
 
 | | |
@@ -936,7 +952,7 @@ The row at the bottom says the error figures: the mean squared
 difference (MSE), the PSNR (over A's range of values, or 1 for a PNG's or
 a JPEG's), the largest difference, and how many pixels differ in any
 channel; "the same" where none does. Two of different sizes are not
-compared (A is shown, and the row says why).
+subtracted (each is shown, and the row says why).
 
 ## Shaders, run live
 
@@ -2045,7 +2061,8 @@ percent format, each code cell's output in a `#>` line under it, so that
 the JSON's lines and execution counts do not show), counted as changed,
 added and taken out (a cell whose output alone changed is not counted
 changed); two PDFs as their text page by page (PDFKit's on a Mac,
-poppler's `pdftotext` on Linux), the pages counted likewise; two binary
+poppler's `pdftotext` on Linux), the pages counted likewise; two pictures
+[as pictures](#comparing-two-pictures), side by side; two binary
 files as their bytes; and other files as their lines. "Compare the bytes
 with another file…" compares any two as bytes. Git's diff of a notebook,
 a PDF or a binary file (one with a NUL in its first 8,000 bytes, or an

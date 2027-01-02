@@ -34,6 +34,7 @@
 #include "gfxpage.hpp"
 #include "gfxpicture.hpp"
 #include "grid.hpp"
+#include "missing.hpp"
 #include "picture.h"
 #include "pngwrite.hpp"
 #include "process.hpp"
@@ -493,7 +494,7 @@ void GraphicsFeature::shader_open(const Shared& v, u64 of) {
                 spec.in = Stdio::kPipe;
                 const int got = process_run(spec, &text, 30'000, stop, bytes);
                 if (got == 0 && !text.empty()) lang = "spirv";
-                else text.clear(), said = got == kProcessFailed || got == 127 ? "SPIR-V Tools (spirv-dis) are not installed here: these are " + title + "'s bytes" : "spirv-dis could not read " + title + ": these are its bytes";
+                else text.clear(), said = got == kProcessFailed || got == 127 ? not_installed("spirv-dis", "") + " (SPIR-V Tools): these are " + title + "'s bytes" : "spirv-dis could not read " + title + ": these are its bytes";
             }
             if (text.empty()) {
                 const std::string dir = cache_dir() + "/graphics", path = dir + "/" + file_word(name) + " " + file_word(title) + (spirv ? ".spv" : ".dxbc");

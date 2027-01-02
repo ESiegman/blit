@@ -973,7 +973,7 @@ def test_mentions_linked_together(t):
     t.check("a: every one", rows.count("\u2713"), 20)
     t.check("nothing changed by that", now(), was)
     shown = " ".join(b("key:l;settle;frame;lsptext"))
-    t.check("l: looked over first", (shown.count("[x]"), shown.count("[[compilers]],"), now() == was), (25, 20, True))
+    t.check("l: looked over first", (shown.count("[x]"), shown.count("[[compilers]],"), now() == was), (30, 20, True))  # (its five notes listed first, then each one's and its changes)
     make = "key:cmd+Return" if t.mac else "key:ctrl+Return"
     out = " ".join(b(make + ";settle;frame;toastdump"))
     t.check("made, and said", "Linked: " in out, True)
@@ -985,7 +985,7 @@ def test_mentions_linked_together(t):
     b("open:%s;frame;command:Show the links to this note;frame;noteswait;frame" % os.path.join(d, "Compilers.md"))
     came = drive.wait_for(lambda: "Mentioned, not linked 20" in b("noteswait;frame;notesdump:links")[-1])
     t.check("listed again", came, True)
-    b("key:a;key:l;settle;frame;key:x;%s;settle;frame" % make)
+    b("key:a;key:l;settle;frame;key:];key:x;%s;settle;frame" % make)
     t.check("one unticked: the others alone", (sum(x.count("[[compilers]]") for x in now().values()), read(d, "Week 1.md")), (19, made["Week 1.md"].replace("[[compilers]], item 1", "compilers, item 1")))
 
 

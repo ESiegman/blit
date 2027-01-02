@@ -111,7 +111,7 @@ def test_jumpstarter(t):
     farm(t, tools=("jmp",), init="blit.opt.farm.lease_minutes = 45\n")
     got = go(t, "embdump:farm;key:s;settle;embdump:farm;key:p;settle;key:Return;frame;text:Write firmware;key:Return;settle;key:cmd+a;text:%s;key:Return;buildwait;%skey:s;settle" % (t.path("fw/fw.elf"), OPEN))
     a, b = tabs(got)
-    t.check("the farm whose client is missing is named", "Labgrid: labgrid-client is not installed (pip install labgrid)" in a, True)
+    t.check("the farm whose client is missing is named", "Labgrid: labgrid-client is not installed on %s" % t.machine in a, True)
     t.check("mine", row(b, "imx8-01").startswith("imx8-01 yours, until "), True)
     t.check("what was asked", asked(t), ["jmp create lease --name imx8-01 --duration 45m -o name", "jmp shell --lease 0193-cc -- j power cycle", "jmp shell --lease 0193-cc -- j --help",
                                          "jmp shell --lease 0193-cc -- j storage flash " + t.path("fw/fw.elf"), "jmp delete leases 0193-cc"])

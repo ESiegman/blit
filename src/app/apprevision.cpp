@@ -25,6 +25,7 @@ struct RevisionChooser::Box {
     bool jj = false;
     std::string note;                         // the footer's, while nothing is typed that changes it
     std::string on;                           // the revision the preview is to show ("": none)
+    std::string about;                        // what it says where there is none
     bool looking = false;                     // git is being asked of one
     std::map<std::string, ListPreview> seen;  // what it has said
 };
@@ -34,18 +35,31 @@ void RevisionChooser::open(RevisionAsk ask, const RevisionsKnown& known, const s
     auto box = std::make_shared<Box>();
     box->list = revision_rows(known, ask.wants, used_);
     box->jj = known.jj && !ask.wants.for_git;
-    if (box->list.rows.empty() && !ask.none.empty()) return status_.notify(ask.none);
+    if (box->list.rows.empty() && ask.others.empty() && !ask.none.empty()) return status_.notify(ask.none);
     if (ask.wants.commits && !narrowed.empty()) box->note = "The commits are those History shows: " + narrowed;
     else if (!box->list.left.empty() && ask.typed) box->note = std::to_string(box->list.left.size()) + " more: type the whole name";
+    else box->note = ask.note;
     box->ask = std::move(ask);
     std::vector<std::string> rows;
+    for (const RevisionAsk::Other& o : box->ask.others) rows.push_back(o.row);
+    const size_t others = rows.size();
     for (const Revision& r : box->list.rows) rows.push_back(r.row);
     const auto at = std::ranges::find(box->list.rows, box->ask.start, &Revision::rev);
-    const size_t start = at == box->list.rows.end() ? 0 : static_cast<size_t>(at - box->list.rows.begin());
-    const auto rev_at = [box](int i) { return i >= 0 && static_cast<size_t>(i) < box->list.rows.size() ? box->list.rows[static_cast<size_t>(i)].rev : std::string(); };
+    const size_t start = at == box->list.rows.end() ? 0 : others + static_cast<size_t>(at - box->list.rows.begin());
+    const auto other_at = [box, others](int i) { return i >= 0 && static_cast<size_t>(i) < others ? &box->ask.others[static_cast<size_t>(i)] : nullptr; };
+    const auto rev_at = [box, others, other_at](int i) {
+        if (const RevisionAsk::Other* const o = other_at(i)) return o->rev;
+        const size_t n = i < 0 ? ~size_t{0} : static_cast<size_t>(i) - others;
+        return n < box->list.rows.size() ? box->list.rows[n].rev : std::string();
+    };
+    const auto moved = [this, box, other_at, rev_at](int i) {
+        const RevisionAsk::Other* const o = other_at(i);
+        show(box, rev_at(i), o ? o->about : std::string());
+    };
     status_.find_preview_item(
-        box->ask.prompt, std::move(rows), start, [this, box, rev_at](int i) { show(box, rev_at(i)); },
-        [this, box, rev_at](int i) {
+        box->ask.prompt, std::move(rows), start, moved,
+        [this, box, other_at, rev_at](int i) {
+            if (other_at(i)) return box_.reset(), box->ask.chose_other(static_cast<size_t>(i));
             if (const std::string rev = rev_at(i); !rev.empty()) answer(box, rev, false);
         },
         [this, box] {
@@ -54,6 +68,7 @@ void RevisionChooser::open(RevisionAsk ask, const RevisionsKnown& known, const s
     box_ = box;
     if (box->ask.typed)
         status_.choose_typed([this, box](const std::string& typed) -> std::string {
+            if (box->ask.reads && !box->ask.reads(typed).empty()) return box_.reset(), box->ask.chose_typed(typed), std::string();
             std::string why;
             const std::string rev = revision_read(typed, &why);
             if (rev.empty()) box_.reset();
@@ -63,10 +78,10 @@ void RevisionChooser::open(RevisionAsk ask, const RevisionsKnown& known, const s
     status_.find_preview_own();
     FindBox& f = input_.find_state();
     f.pv_tall = true;
-    if (box->list.rows.empty()) f.waiting = kTypeOne;
+    if (box->list.rows.empty() && !others) f.waiting = kTypeOne;
     if (!box->note.empty()) status_.find_ask_footer(box->note);
     f.filter_by = [this, box](const std::string& typed) { return filter(box, typed); };  // (set here: find_filter_by would go back to the first row)
-    show(box, rev_at(static_cast<int>(start)));
+    moved(static_cast<int>(start));
 }
 
 // What is typed has changed: what the rows are matched with. Typed whole
@@ -76,12 +91,18 @@ std::string RevisionChooser::filter(const std::shared_ptr<Box>& box, const std::
     box_ = box;  // (the list again, after an answer that would not do)
     FindBox& f = input_.find_state();
     f.moved_at = -1;  // (the row that is first now is shown, if it is the one shown before too)
-    f.waiting = box->list.rows.empty() && typed.empty() ? kTypeOne : "";
+    f.waiting = box->list.rows.empty() && box->ask.others.empty() && typed.empty() ? kTypeOne : "";
+    if (const std::string does = box->ask.reads && !typed.empty() ? box->ask.reads(typed) : std::string(); !does.empty()) {
+        f.waiting = does;
+        show(box, {});
+        return "\x01";  // (in no row)
+    }
     const std::string rev = revision_read(typed, nullptr);
     bool itself = box->ask.typed && !rev.empty() && revision_whole(rev, box->list, box->jj);
     if (!itself && !rev.empty()) {
         const std::vector<FuzzyTerm> terms = fuzzy_terms(typed);
-        itself = std::ranges::none_of(box->list.rows, [&](const Revision& r) { return std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, r.row) >= 0; }); });
+        const auto has = [&](const std::string& row) { return std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, row) >= 0; }); };
+        itself = std::ranges::none_of(box->list.rows, has, &Revision::row) && std::ranges::none_of(box->ask.others, has, &RevisionAsk::Other::row);
     }
     if (!itself) return typed;
     if (!box->ask.typed) {  // (no row, and nothing else is an answer)
@@ -93,8 +114,8 @@ std::string RevisionChooser::filter(const std::shared_ptr<Box>& box, const std::
     return "\x01";  // (in no row)
 }
 
-void RevisionChooser::show(const std::shared_ptr<Box>& box, const std::string& rev) {
-    box->on = rev;
+void RevisionChooser::show(const std::shared_ptr<Box>& box, const std::string& rev, const std::string& about) {
+    box->on = rev, box->about = about;
     give(*box);
     look(box);
 }
@@ -103,6 +124,7 @@ void RevisionChooser::give(const Box& box) {
     if (const FindBox& f = input_.find_state(); f.mode != FindBox::kFindPick || !f.pv_own) return;  // (a question of ssh's is over it)
     if (const auto it = box.seen.find(box.on); it != box.seen.end()) return status_.find_preview_given(it->second);
     ListPreview p;
+    p.note = box.about;
     if (!box.on.empty()) p.note = "Reading " + vcs_short(box.on) + "\xE2\x80\xA6";
     status_.find_preview_given(std::move(p));
 }

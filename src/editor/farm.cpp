@@ -1,4 +1,5 @@
 #include "farm.hpp"
+#include "missing.hpp"
 
 #include <algorithm>
 #include <ctime>
@@ -111,7 +112,7 @@ FarmPage farm_page(const std::vector<FarmSeen>& farms, i64 now) {
         if (farm.there) continue;
         if (!said) line({}, {});
         said = true;
-        line({}, {{std::string(farm.kind->title) + ": " + farm.kind->program + " is not installed (" + farm.kind->install + ")", 4}});
+        line({}, {{std::string(farm.kind->title) + ": " + not_installed_quiet(farm.kind->program, ""), 4}});
     }
     return p;
 }

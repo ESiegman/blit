@@ -3527,7 +3527,7 @@ void TestsFeature::debug_cocotb(size_t i) {
         "            print('blit: debugpy listening on port ' + _port + ', waiting for blit', flush=True)\n"
         "            debugpy.wait_for_client()\n"
         "        except Exception as e:\n"
-        "            print('blit: debugpy could not start in the simulator: ' + str(e) + ' (pip install debugpy, in the Python cocotb uses)', flush=True)\n";
+        "            print('blit: debugpy could not start in the simulator: ' + str(e) + ' (the Python cocotb uses needs debugpy: ' + sys.executable + ')', flush=True)\n";
     const std::string dir = cache_dir() + "/cocotb-debug";
     std::string err;
     if (!fs_mkdirs(dir, &err) || !fs_write(dir + "/sitecustomize.py", std::string(kSite), &err)) return status_.notify("Cannot write blit's debugpy start for cocotb: " + err, 1);

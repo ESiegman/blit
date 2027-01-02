@@ -257,8 +257,8 @@ def test_what_is_not_installed(t):
     t.write("mods/line_profiler.py", "raise ImportError('not here')\n")  # (whatever this machine's Python has)
     t.write("mods/viztracer.py", "raise ImportError('not here')\n")
     t.env["PYTHONPATH"] = t.path("mods")
-    for kind, says in (("lines", r"each line's time is measured by line_profiler, which is not installed \(pip install line_profiler, in the project's Python\)"),
-                       ("calls", r"a Python program's calls are traced by VizTracer, which is not installed \(pip install viztracer, in the project's Python\)")):
+    for kind, says in (("lines", "each line's time is measured by line_profiler, which is not installed on " + re.escape(t.machine)),
+                       ("calls", "a Python program's calls are traced by VizTracer, which is not installed on " + re.escape(t.machine))):
         has(t, kind + ": said what is missing, and how to get it", "\n".join(record(t, kind, "frame", "work/small.py", "")), says)
     # The rest works without them.
     has(t, "waits: still there", "\n".join(record(t, "waiting", "frame", "work/small.py", "")) + report(t), r"# What .*small\.py's threads waited for")

@@ -184,7 +184,7 @@ def lines():
     try:
         import line_profiler
     except ImportError:
-        sys.stderr.write("blit: line_profiler is not installed\n")
+        sys.stderr.write("blit: line_profiler is not installed in %s\n" % sys.executable)
         sys.exit(127)
     if not chosen:
         del os.environ["LINE_PROFILER_CORE"]  # (not the program's)

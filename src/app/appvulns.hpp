@@ -10,6 +10,7 @@
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
+#include "pythonaccess.hpp"
 #include "vulnscan.hpp"
 #include "workspace.hpp"
 
@@ -17,8 +18,8 @@ namespace blit {
 
 class VulnsFeature {
 public:
-    VulnsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
-        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
+    VulnsFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PythonAccess& python)
+        : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), python_(python) {}
     void scan();            // known-vulnerable packages
     // Whether a problem is one of its advisories; that one accepted with a
     // reason and an end date (accepted.hpp), `then` called once it is.
@@ -29,6 +30,7 @@ public:
     static constexpr const char* kPage = "Vulnerable packages";
 
 private:
+    void scan(const std::string& root, const std::string& python);  // (the project's Python, "": none known)
     struct Found {
         VulnHit hit;
         BuildProblem problem;  // (as Problems has it)
@@ -41,6 +43,7 @@ private:
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
+    PythonAccess& python_;
     u64 problems_ = 0;  // (appvulns.cpp's rows)
     // The last check: of which folder, by which tool, over which files; all
     // it found, accepted or not; the packages pip-audit looked at.

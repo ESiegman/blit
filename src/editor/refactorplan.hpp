@@ -83,13 +83,16 @@ int plan_file_state(const PlanFile& f);
 // or everything (file -1).
 void refactor_toggle(RefactorPlan& plan, i32 file, i32 change);
 
-// The diff: a line of what is ticked, one of the keys, then each file's
-// heading and its changes, each with its checkbox, the lines taken away
+// The diff: a line of what is ticked, one of the keys, with more than one
+// file a list of them (each with its checkbox and how many changes it has),
+// then each file's heading and its changes, each with its checkbox, the lines taken away
 // ("-") and those in their place ("+"), and two lines around them.
 struct RefactorRow {
     i32 file = -1, change = -1;  // (change -1: the file's heading, or a line around a change)
     u32 line = ~0u;              // the file's line it is, or goes before (~0: none)
     u32 box = ~0u;               // the byte its checkbox starts at (~0: none on this row)
+    bool listed = false;         // (a row of the list of files)
+    bool heading() const { return file >= 0 && change < 0 && line == ~0u && !listed; }
 };
 struct RefactorText {
     std::string text;
@@ -98,5 +101,9 @@ struct RefactorText {
     std::vector<RefactorRow> rows;  // a row for each line of the text
 };
 RefactorText refactor_lay(const RefactorPlan& plan, const std::string& keys, const std::function<std::string(const std::string&)>& shown);
+// The row of the next file's heading after row `at`, or of the one before it
+// (from a row of the list, next is that file's own; before the first is the
+// list, if there is one). -1: there is none.
+i64 refactor_file_row(const std::vector<RefactorRow>& rows, size_t at, bool next);
 
 }  // namespace blit

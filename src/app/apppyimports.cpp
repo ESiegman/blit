@@ -11,6 +11,7 @@
 #include "archmodel.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "pyimportgraph.hpp"
 #include "pyimports.hpp"
 #include "regextest.hpp"
@@ -98,7 +99,7 @@ void PyImportsFeature::regex_test() {
         if (const std::string known = python_.python_for(here); !known.empty()) py = known;
         tasks_.host_run({}, {"sh", "-c", py + " run.py pattern text"}, dir, [this, refuse, pattern, text, path, first, sel, cut](int code, const std::string& out, const std::string& errs) {
             if (code != 0) {
-                if (code == 127) return status_.notify("Python is not installed here (the regular expression is tried with Python's re)", 1);
+                if (code == 127) return status_.notify(not_installed("python3", "") + " (the regular expression is tried with Python's re)", 1);
                 std::string why = errs;
                 while (!why.empty() && why.back() == '\n') why.pop_back();
                 return status_.notify("Python failed: " + why.substr(why.rfind('\n') == std::string::npos ? 0 : why.rfind('\n') + 1), 1);

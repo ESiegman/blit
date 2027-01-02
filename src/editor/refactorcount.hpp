@@ -8,6 +8,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,14 @@ struct RefactorTyped {
     std::string path;  // from the project's folder
     std::shared_ptr<const std::string> text;
 };
+
+// What a step's new text (RefactorStep::to) changes in a file's text: each
+// place it counts there, in order, as bytes of it. None without a new text.
+struct RefactorReplace {
+    u64 start = 0, end = 0;
+    std::string text;
+};
+std::vector<RefactorReplace> refactor_replaced(const RefactorStep& s, std::string_view text);
 
 class RefactorCount {
 public:

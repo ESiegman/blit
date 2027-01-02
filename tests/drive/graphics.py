@@ -87,7 +87,7 @@ def test_pictures(t):
 def test_shaders(t):
     b = opened(t, "frame.rdc")
     said = b.one("key:];key:Return;graphicsdump:Vertex shader;key:s;graphicswait;settle")
-    t.check("without SPIR-V Tools: its bytes, and why", ("scene.vert.spv" in tabs(b), "SPIR-V Tools (spirv-dis) are not installed here" in said), (True, True))
+    t.check("without SPIR-V Tools: its bytes, and why", ("scene.vert.spv" in tabs(b), "spirv-dis is not installed on %s (SPIR-V Tools)" % t.machine in said), (True, True))
     # A stand-in: what it was given is a module.
     t.write("bin/spirv-dis", "#!/bin/sh\nPATH=/usr/bin:/bin\n[ \"$(od -An -tx1 | head -1 | tr -d ' ' | cut -c1-8)\" = 03022307 ] && echo '; SPIR-V, taken apart'\n", 0o755)
     b = opened(t, "frame.rdc")

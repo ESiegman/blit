@@ -17,6 +17,7 @@
 #include "espparts.hpp"
 #include "esptools.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 
 #include <unistd.h>
@@ -140,7 +141,7 @@ void EspFeature::part_read(const std::string& what, const EspPart& p, const std:
     if (is_remote(out) && !fs_mkdirs(parent_of(out), &why)) return status_.notify("Nowhere to keep what is read: " + why, 1);
     fs_forget(file);
     device_run(devices_, tasks_, status_, claim, root, command(path_there(out)), what, DeviceAfter::kAsWas, [this, out, file, part = p.name, then = std::move(then)](int status) {
-        if (status == 127) return status_.notify("esptool is not installed", 1);
+        if (status == 127) return status_.notify(not_installed_for("esptool", workspace_.work_root()), 1);
         if (status != 0) {
             if (out != file) fs_forget(out);
             return status_.notify("esptool could not read the " + part + " partition: its output is in its tab", 1);

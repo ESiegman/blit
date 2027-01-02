@@ -89,6 +89,10 @@ std::string moved_from(const std::string& path, const std::string& from, const s
     return path.starts_with(to + "/") ? from + path.substr(to.size()) : std::string();
 }
 
+size_t columns(std::string_view s) {
+    return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+}
+
 std::string number(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
 
 }  // namespace
@@ -268,6 +272,35 @@ RefactorText refactor_lay(const RefactorPlan& plan, const std::string& keys, con
     const std::string of_c = n.changes == n.of_changes ? "" : std::to_string(n.changes) + " of ", of_f = n.files == n.of_files ? "" : std::to_string(n.files) + " of ";
     line({}, 3, plan.title + "  \xC2\xB7 " + of_c + number(n.of_changes, "change", "changes") + " in " + of_f + number(n.of_files, "file", "files"));
     line({}, 4, keys);
+    if (plan.files.size() > 1) {
+        constexpr size_t kWidest = 80;  // (a longer name has its count right after it)
+        std::vector<std::string> names;
+        size_t wide = 0, most = 0;
+        for (const PlanFile& f : plan.files) {
+            names.push_back(shown(f.path) + (f.kind == PlanFile::kMove ? " \xE2\x86\x92 " + shown(f.to) : ""));
+            if (const size_t w = columns(names.back()); w <= kWidest) wide = std::max(wide, w);
+            if (f.kind == PlanFile::kText) most = std::max(most, std::to_string(f.changes.size()).size());
+        }
+        line({}, 4, "");
+        for (size_t fi = 0; fi < plan.files.size(); ++fi) {
+            const PlanFile& f = plan.files[fi];
+            RefactorRow row;
+            row.file = static_cast<i32>(fi), row.listed = true;
+            const int state = plan_file_state(f);
+            std::string text = std::string(f.cannot.empty() ? box(state) : "    ") + names[fi];
+            text += std::string(wide - std::min(wide, columns(names[fi])) + 2, ' ');
+            if (!f.cannot.empty()) {
+                text += "left out: " + f.cannot;
+            } else if (f.kind == PlanFile::kText) {
+                text += std::string(most - std::to_string(f.changes.size()).size(), ' ') + number(f.changes.size(), "change", "changes");
+                if (state == 2) text += ", " + std::to_string(std::ranges::count(f.changes, true, &PlanChange::on)) + " ticked";
+            } else {
+                text += f.kind == PlanFile::kMake ? "new file" : f.kind == PlanFile::kMove ? "renamed" : "deleted";
+            }
+            if (f.cannot.empty()) row.box = 0;
+            line(row, f.cannot.empty() && state ? 0 : 4, text);
+        }
+    }
     for (size_t fi = 0; fi < plan.files.size(); ++fi) {
         const PlanFile& f = plan.files[fi];
         line({}, 4, "");
@@ -339,6 +372,21 @@ RefactorText refactor_lay(const RefactorPlan& plan, const std::string& keys, con
     }
     if (!t.text.empty()) t.text.pop_back();
     return t;
+}
+
+i64 refactor_file_row(const std::vector<RefactorRow>& rows, size_t at, bool next) {
+    if (at >= rows.size()) return -1;
+    if (next) {
+        const i32 own = rows[at].listed ? rows[at].file : -1;
+        for (size_t r = at + 1; r < rows.size(); ++r)
+            if (rows[r].heading() && (own < 0 || rows[r].file == own)) return static_cast<i64>(r);
+        return -1;
+    }
+    if (rows[at].listed) return -1;
+    for (size_t r = at; r-- > 0;)
+        if (rows[r].heading()) return static_cast<i64>(r);
+    const auto list = std::ranges::find(rows, true, &RefactorRow::listed);
+    return list != rows.end() && static_cast<size_t>(list - rows.begin()) < at ? list - rows.begin() : -1;
 }
 
 }  // namespace blit

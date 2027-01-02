@@ -73,7 +73,7 @@ std::string abi_missing(const AbiChecker& c) {
     return {};
 }
 
-bool abi_reads(const BinFile& f) { return f.elf && (f.elf->type() == 1 || f.kind == "shared library"); }
+bool abi_reads(const BinFile& f) { return f.elf && f.elf->type() >= 1 && f.elf->type() <= 3; }  // (an object, a program, a shared library or one placed as such)
 
 // ---------------------------------------------------------------- words
 
@@ -199,6 +199,19 @@ public:
         if (side.file && side.file->elf) source_ = std::make_unique<AddrSource>(side.file->elf);
     }
     AbiPlace whole(AbiPlace p, const std::string& symbol) {
+        p = found(std::move(p), symbol);
+        for (const std::string& in : side_.built_in)
+            if (p.file.size() > in.size() + 1 && p.file.starts_with(in) && p.file[in.size()] == '/') {
+                const auto [it, fresh] = was_.try_emplace(p.file);
+                if (const std::string at = side_.root + p.file.substr(in.size()); fresh) it->second = fs_kind(at) == 1 ? at : p.file;
+                p.file = it->second;
+                break;
+            }
+        return p;
+    }
+
+private:
+    AbiPlace found(AbiPlace p, const std::string& symbol) {
         if (p.file.empty() || p.file.starts_with('/')) return p;
         if (const std::string at = side_.root + "/" + p.file; !side_.root.empty() && fs_kind(at) == 1) return p.file = at, p;
         const std::string base(path_base(p.file));
@@ -216,7 +229,6 @@ public:
         return p;
     }
 
-private:
     std::string look(const std::string& base) {
         if (source_)
             for (const std::string& f : source_->files())
@@ -228,7 +240,7 @@ private:
     }
     const AbiSide& side_;
     std::unique_ptr<AddrSource> source_;
-    std::unordered_map<std::string, std::string> found_;
+    std::unordered_map<std::string, std::string> found_, was_;
 };
 
 std::string soname(const BinFile& f) {
@@ -244,7 +256,7 @@ bool has_debug(const BinFile& f) { return f.elf && (f.elf->section(".debug_info"
 std::shared_ptr<const AbiReport> abi_check(const AbiChecker& c, const AbiSide& was, const AbiSide& now, const std::string& dir, std::stop_token stop, std::string* why) {
     const AbiSide* const sides[] = {&was, &now};
     for (const AbiSide* s : sides) {
-        if (!s->file || !abi_reads(*s->file)) return *why = s->name + " is no ELF library or object: the ABI checkers read those", nullptr;
+        if (!s->file || !abi_reads(*s->file)) return *why = s->name + " is no ELF program, library or object: the ABI checkers read those", nullptr;
         if (c.wants_debug && !has_debug(*s->file)) return *why = s->name + " has no debug information, which " + c.name + " needs: build it with -g", nullptr;
     }
     if (was.file->machine != now.file->machine) return *why = was.name + " is for " + was.file->machine + " and " + now.name + " for " + now.file->machine + ": nothing built for one runs with the other", nullptr;

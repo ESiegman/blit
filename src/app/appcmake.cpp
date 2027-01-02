@@ -33,6 +33,7 @@
 #include "isa.hpp"
 #include "json.hpp"
 #include "libraries.hpp"
+#include "missing.hpp"
 #include "paths.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
@@ -494,7 +495,7 @@ void CmakeFeature::new_config(const std::string& root) {
     if (found.empty()) {
         std::string names;
         for (const CompilerPair& p : kCompilers) names += (names.empty() ? "" : ", ") + std::string(p.cxx);
-        return status_.notify("No C++ compiler found (" + names + ") on the PATH", 1);
+        return status_.notify("No C++ compiler found (" + names + "): " + not_installed_for("g++", root), 1);
     }
     std::vector<std::string> items;
     for (const Compiler& c : found) items.push_back(c.shown);

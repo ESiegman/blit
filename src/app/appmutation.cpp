@@ -5,12 +5,14 @@
 #include <format>
 
 #include "appmutation.hpp"
+#include "apppython.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
 #include "json.hpp"
+#include "missing.hpp"
 #include "mutation.hpp"
 
 namespace blit {
@@ -57,10 +59,13 @@ void MutationFeature::run() {
     if (python) return python_.python_when(root, [this, root, name] {
         const std::string find = find_mutmut(python_.python_for(root));
         // (mutmut writes its mutants and results into mutants/ of the project.)
-        const std::string run = find + "if [ -z \"$M\" ]; then echo 'mutmut is not installed: pip install mutmut (in the project'\\''s environment)'; exit 127; fi; \"$M\" run";
+        const std::string run = find + "if [ -z \"$M\" ]; then echo 'mutmut is not installed in the project'\\''s environment'; exit 127; fi; \"$M\" run";
         tasks_.run_command(root, run, "Mutation testing: " + name, [this, root, name, find](int status) {
             if (status == TaskRunner::kClosed) return status_.notify("Mutation testing stopped: its terminal was closed", 1);
-            if (status == 127) return status_.notify("mutmut is not installed: pip install mutmut (in the project's environment)", 1);
+            if (status == 127) {
+                const std::optional<PyFound> py = python_.python_known(root);
+                return status_.notify("Mutation testing: " + python_not_installed("mutmut", py ? py->exe : std::string(), ""), 1);
+            }
             const std::string collect = find +
                                         "find mutants -name '*.meta' 2>/dev/null | sort | while read -r f; do s=${f#mutants/}; echo \"== meta ${s%.meta}\"; cat \"$f\"; echo; done; "
                                         "echo '== stats'; cat mutants/mutmut-stats.json 2>/dev/null; echo; "
@@ -86,7 +91,7 @@ void MutationFeature::run() {
                                 sh_word(dir) + " --report-name mull --allow-surviving " + sh_word(program) + (rc->args.empty() ? std::string() : " " + rc->args);
         tasks_.run_command(root, run, "Mutation testing (mull): " + program.substr(program.rfind('/') + 1), [this, root, name, dir](int status) {
             if (status == TaskRunner::kClosed) return status_.notify("Mutation testing stopped: its terminal was closed", 1);
-            if (status == 127) return status_.notify("mull is not installed (its packages: github.com/mull-project/mull)", 1);
+            if (status == 127) return status_.notify(not_installed("mull", "") + " (its packages: github.com/mull-project/mull)", 1);
             std::string text, err;
             MutationReport r;
             if (!fs_read(dir + "/mull.json", &text, 64u << 20) || text.empty())

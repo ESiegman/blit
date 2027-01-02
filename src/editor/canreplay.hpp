@@ -40,8 +40,9 @@ public:
 };
 // The sink for a bus by its name ("can0", "slcan:/dev/ttyACM0"), open (null:
 // *why). fd: CAN FD frames are to go through it. `stop` is asked while it
-// waits: true ends the wait.
-std::unique_ptr<CanSink> can_sink(const std::string& bus, bool fd, const std::function<bool()>& stop, std::string* why);
+// waits: true ends the wait. `python`: the project's, for a bus that
+// python-can speaks to ("": the PATH's python3).
+std::unique_ptr<CanSink> can_sink(const std::string& bus, bool fd, const std::function<bool()>& stop, std::string* why, const std::string& python = {});
 
 struct CanPlaySpec {
     std::shared_ptr<const std::vector<CanFrame>> frames;  // (CanLog's: in the order of their times)

@@ -53,6 +53,7 @@ struct InspectTiles {
         u64 drawn = 0;  // the last frame it was drawn in
     };
     std::vector<Tile> tiles;
+    Tile bars[2];  // the colour bars' (Inspect::scales), each made for the view `gen`
     u64 made = 0, updated = 0;  // textures made, and made again in place (for the tests)
     u32 device_gen = 0;         // (the renderer's device they are on)
     void drop(Renderer& gpu);
@@ -87,6 +88,7 @@ public:
     // has; failed(why) where a side could not be had.
     void compare(std::string a, std::string b, std::string name_a, std::string name_b);
     void failed(std::string why);
+    void beside();  // (compared: shown side by side from the start)
     void alone(std::string path);        // (one that was to be compared, and has nothing to be compared with)
 
     // On the main thread: true when a read has finished since the last call.
@@ -120,6 +122,17 @@ public:
     // picture pixel) with its top left corner at (left, top), inside clip
     // (x0 y0 x1 y1), each tile drawn after `after` of the frame's popups.
     void draw(Renderer& gpu, FrameDesc& fd, double scale, double left, double top, const int clip[4], u32 after, u64 frame);
+    // The scales the colour map (viridis, or grey) is read by: of the one
+    // channel shown, the values at its ends; two where A and B are both on
+    // show, each over its own range (A's first). None for colours, or marks.
+    struct Scale {
+        int which = 0;  // (of A, B or their difference)
+        float lo = 0, hi = 0;
+    };
+    std::vector<Scale> scales() const;
+    // The bar of one of them (the at'th), its most at the top, over rect
+    // (x0 y0 x1 y1), drawn after `after` of the frame's popups.
+    void draw_scale(Renderer& gpu, FrameDesc& fd, const Scale& scale, size_t at, const int rect[4], u32 after);
     // What is on show, whole, a pixel to each of the picture's (a remote
     // kernel's array: its overview): made on any thread, its colours
     // multiplied by alpha (picture.h).
@@ -186,6 +199,7 @@ private:
     };
     std::shared_ptr<Diff> diff_;
     bool compared_ = false;
+    bool range_moved_ = false;  // the range on show found another as it was drawn: what says it is drawn again
     TextureView view_;
     Range range_ = kDataRange;
     Show show_ = kA;

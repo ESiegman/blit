@@ -1271,7 +1271,7 @@ work without it.
 #### The time of each line
 
 *Time each line of a Python program (line_profiler)* (`\` y t) runs it
-under **line_profiler** (`pip install line_profiler`), every function of
+under **line_profiler** (installed from the message where it is missing), every function of
 the project's own files timed without a `@profile` in them, and the
 program's top level too. The gutter then has each line's time beside its
 number, red where it is more than half of its function's, yellow over a
@@ -1311,7 +1311,7 @@ still in that call.
 #### Every call, on a timeline
 
 *Trace a Python program's calls (VizTracer)* (`\` y T) runs it under
-**VizTracer** (`pip install viztracer`) and opens what it wrote in the
+**VizTracer** (installed from the message where it is missing) and opens what it wrote in the
 Trace tab (as [system calls](#system-calls-on-a-timeline) are): a track for each thread, each call a
 span, and the span chosen says where its function is (Enter goes there).
 The trace is kept in the project's `.blit/profiles/trace`. VizTracer keeps the last million events; a longer

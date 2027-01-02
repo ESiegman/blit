@@ -88,8 +88,10 @@ struct AbiChecker {
 const std::vector<AbiChecker>& abi_checkers();
 // The first of its programs that is not on the PATH ("": it can be run).
 std::string abi_missing(const AbiChecker& c);
-// Whether a file has what they compare: an ELF library or object. (An
-// archive's members have no file to give them; no checker reads a Mach-O.)
+// Whether a file has what they compare: an ELF library, object or program (a
+// plugin is built against the program that loads it, an image against the
+// firmware whose functions it calls). An archive's members have no file to
+// give them; no checker reads a Mach-O.
 bool abi_reads(const BinFile& f);
 
 // One of the two builds.
@@ -97,6 +99,7 @@ struct AbiSide {
     std::string path, name;  // the file, and what it is called ("libshape.so at v1.0")
     std::shared_ptr<const BinFile> file;
     std::string root;        // the folder its sources are looked for in
+    std::vector<std::string> built_in = {};  // folders its debug information may name that `root` has as they were: a place in one is that file of root's
 };
 // The comparison made, on a worker, its files in a folder of its own in
 // `dir`. Null, and why, when it could not be.

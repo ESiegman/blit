@@ -38,6 +38,7 @@
 #include "flashfind.hpp"
 #include "fsimage.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -232,7 +233,7 @@ void FlashDumpFeature::piece(const std::shared_ptr<Reading>& r, u64 size, std::f
     const std::string saying = "echo " + sh_word("Reading " + r->name + ": " + range + ", with " + m.tool) + "; ";  // (most tools' words are the bytes: kept out of the tab)
     ++ui_->busy;
     device_run(devices_, tasks_, status_, claim, r->root, saying + m.command, "Read the crash dump", DeviceAfter::kAsWas, [this, r, size, file, saved, tool = m.tool, then = std::move(then)](int status) {
-        if (status == 127) return --ui_->busy, status_.notify(tool + " is not installed" + (is_remote(r->root) ? " there" : "") + ": the board's flash was not read", 1);
+        if (status == 127) return --ui_->busy, status_.notify(not_installed_for(tool, r->root) + ": the board's flash was not read", 1);
         if (status != 0) return --ui_->busy, status_.notify(tool + " could not read the board's flash: its output is in its tab", 1);
         tasks_.job([this, r, size, file, saved, tool, then](std::stop_token stop) -> std::function<void()> {
             std::string bytes, why;

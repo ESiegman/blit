@@ -10,6 +10,7 @@ stand-ins (each logs its words), and the machine says it is Ubuntu
 
 import os
 import shutil
+import subprocess
 import sys
 import time
 import zipfile
@@ -18,7 +19,7 @@ INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.edi
 
 LOG = 'echo "$(basename "$0") $*" >> "$INSTALL_LOG"\n'
 APT_CACHE = "#!/bin/sh\n" + LOG + """case "$1" in
-  show) for p in "$@"; do case $p in hunspell|hunspell-en-us|python3-venv) echo "Package: $p"; echo "Size: 250000";; esac; done;;
+  show) for p in "$@"; do case $p in hunspell|hunspell-en-us|python3-venv|ninja-build) echo "Package: $p"; echo "Size: 250000";; esac; done;;
   policy) echo "  Candidate: 1.7"; echo "     500 http://archive.example.org/ubuntu noble/main amd64 Packages";;
 esac
 """
@@ -48,8 +49,8 @@ def setup(t, tools=("apt-get", "apt-cache", "sudo")):
                   "BLIT_INSTALL_MANAGERS": "apt-get uv"})  # (only the stand-ins: not this machine's own brew or pacman)
 
 
-def run(t, script, **kw):
-    return " ;; ".join(l.replace(t.dir, "@") for l in t.once(script, size="1400x900", **kw) if not l.startswith("["))
+def run(t, script, *files, **kw):
+    return " ;; ".join(l.replace(t.dir, "@") for l in t.once(script, *files, size="1400x900", **kw) if not l.startswith("["))
 
 
 def log(t):
@@ -202,6 +203,109 @@ def test_ppk2_helper(t):
                                        "the PPK2 helper's Python packages on %s (installed)" % t.machine in got], [True, True])
     t.check("uv's venv, then its pins", log(t),
             "uv venv --allow-existing --python 3.12 @/home/.local/share/blit/venvs/blit-ppk2 ;; uv pip install --python @/home/.local/share/blit/venvs/blit-ppk2/bin/python -r @/home/.local/share/blit/ppk2/requirements.txt")
+
+
+# The project's own Python (.venv/bin/python): what blit asks it, answered by
+# a stand-in that has no package, and a pip that notes what it is given and
+# puts that package's program beside it. python3, the PATH's, has none either.
+VENV_PYTHON = """#!/bin/sh
+case "$1 $2" in
+  "-m pip") echo "$(basename "$0") $*" >> "$INSTALL_LOG"; for p in "$@"; do :; done; printf '#!/bin/sh\\n' > "${0%/*}/$p"; chmod +x "${0%/*}/$p"; echo "Successfully installed $p";;
+  "-c "*blit-exe=*) printf 'blit-exe=%s\\nblit-prefix=%s\\n' "$0" "${0%/bin/*}"; echo blit-venv; [ -e "${0%/bin/*}/no-pip" ] || echo blit-pip;;
+  "-c "*debugpy*) printf '3.99.1\\n%s\\n0\\n' "$0";;
+  "-c "*sysconfig*) echo;;
+  *) exit 1;;
+esac
+"""
+NO_PACKAGES = """#!/bin/sh
+case "$1 $2" in
+  "-c "*blit-exe=*) printf 'blit-exe=/usr/bin/python3\\nblit-prefix=/usr\\nblit-managed\\nblit-pip\\n';;
+  "-c "*debugpy*) printf '3.98.1\\n/usr/bin/python3\\n0\\n';;
+  "-m can"*) echo "/usr/bin/python3: Error while finding module specification for 'can.logger' (ModuleNotFoundError: No module named 'can')" >&2; exit 1;;
+  *) exit 1;;
+esac
+"""
+PROJECT = {"pyproject.toml": '[project]\nname = "p"\nversion = "1"\n', "fast.pyx": "def f(int n):\n    return n\n",
+           "counter.v": "module counter(input clk, input en, output reg q);\nalways @(posedge clk) q <= en;\nendmodule\n", "files.f": "counter.v\n"}
+
+
+def python_project(t, venv=True):
+    setup(t, tools=("apt-get", "apt-cache"))
+    t.env["BLIT_TRUST_PROJECTS"] = "0"  # (trusted: an environment's own Python is run)
+    t.env["BLIT_PROGRAM_DIRS"] = ""  # (nor what this machine has in its other folders)
+    for name, text in PROJECT.items():
+        t.write("p/" + name, text)
+    t.write("bin/python3", NO_PACKAGES, 0o755)
+    if venv:
+        t.write("p/.venv/bin/python", VENV_PYTHON, 0o755)
+
+
+# Each Python package with the feature that misses it, and the file in front.
+MISSED = (
+    ("cython", "command:Annotate the Cython file (cython -a)", "fast.pyx"),
+    ("mutmut", "command:Run mutation testing (mutmut, mull)", "fast.pyx"),
+    ("pip-audit", "command:Check the packages for known vulnerabilities", "fast.pyx"),
+    ("cocotb", "command:Write a cocotb testbench for a module…;frame;key:Return", "counter.v"),
+    ("python-can", "command:Watch the CAN bus…;key:cmd+a;text:pcan:PCAN_USBBUS1;key:Return;settle;key:Return", "fast.pyx"),
+)
+
+
+def test_python_packages_offered_where_missed(t):
+    # Cython, mutmut, pip-audit, cocotb and python-can, each missed by its
+    # feature: Install on that message, and it goes into the project's own
+    # environment by that one's pip.
+    for package, does, file in MISSED:
+        python_project(t)
+        got = run(t, "workdir:%s;frame;%s;messagewait:%s;installwait;frame;toastdump;toastclick;installwait;finddump;key:Return;installwait;installdump" % (t.path("p"), does, "cocotb is not installed on" if package == "cocotb" else "installed on"), t.path("p/" + file), cwd=t.path("p"))
+        shown = [m for l in got.split(" ;; ") for m in l.split(" | ") if m.endswith(" [Install]") and not m.startswith("verilator is")]  # (the linter's, for the .v file)
+        t.check(package + ": one message says so, with Install on it", [package in m.lower() and "installed on " + t.machine in m for m in shown] or got, [True])
+        t.check(package + ": where from, and where to, asked first", "PyPI's " + package + ", into the project's environment, " in got and ">Install Not now" in got, True)
+        t.check(package + ": installed", "%s on %s (installed)" % (package, t.machine) in got, True)
+        t.check(package + ": by the project's own pip, and nothing else", log(t), "python -m pip install --disable-pip-version-check " + package)
+        shutil.rmtree(t.path("p"))
+
+
+def test_python_packages_where_to(t):
+    python_project(t)
+    key = "installplan:mutmut in " + t.path("p/.venv/bin/python")
+    t.check("the project's environment, by its pip", run(t, key), "from PyPI's mutmut, into the project's environment, @/p/.venv | python -m pip install mutmut")
+    t.write("p/.venv/no-pip", "")
+    got = run(t, key)
+    t.check("an environment with no pip, and no uv: said", "has no pip, and there is no uv on " + t.machine in got, True)
+    t.write("bin/uv", UV, 0o755)
+    t.check("by uv", run(t, key), "from PyPI's mutmut, into the project's environment, @/p/.venv | uv pip install mutmut")
+    # The system's own Python takes none (PEP 668): another way where there is one, else what to do.
+    got = run(t, "installplan:mutmut in python3")
+    t.check("the system's Python: left alone", "no way: " in got and "is the system's own Python" in got and "python3 -m venv .venv" in got, True)
+    t.check("one that works from anywhere: uv's", "uv tool install pip-audit" in run(t, "installplan:pip-audit in python3"), True)
+    t.check("nothing was installed to find out", log(t), "")
+
+
+def test_toolchains_absent(t):
+    # The report lists what it looked for and did not find, with Install where
+    # blit has a way; blit --doctor prints the same list.
+    setup(t)
+    t.env["BLIT_PROGRAM_DIRS"] = ""
+    for name in ("sh", "sed", "awk", "head", "tr", "cat", "basename", "dirname", "id", "uname"):
+        os.symlink(shutil.which(name), t.path("bin/" + name))
+    t.env["PATH"] = t.path("bin")  # (none of this machine's compilers)
+    show = "command:Show the toolchains and PATH;settle;frame;"
+    text = "\n".join(t.once(show + "lua:print(blit.text(blit.buf()))", cwd=t.path("")))
+
+    def absent(text):
+        rows = text[text.index("\nabsent ") + 1:].split("\n")
+        return [l[12:].strip() for l in rows[:next(i for i, l in enumerate(rows) if i and not l.startswith(" " * 12))]]
+
+    tab = absent(text)
+    ways = {l.split()[0]: l.split(None, 1)[1] for l in tab}
+    t.check("one apt has", ways.get("ninja"), "blit can install it")
+    t.check("one it has not", ways.get("arm-none-eabi-gdb"), "not on PATH; blit knows no way to install it here")
+    doctor = subprocess.run([t.binary, "--doctor"], env=dict(t.env, BLIT_OFFSCREEN="1"), cwd=t.path(""), capture_output=True, text=True, timeout=120).stdout
+    t.check("blit --doctor: the same ones", absent(doctor), tab)
+    line = next(i for i, l in enumerate(text[text.index("The compilers, debuggers"):].split("\n"), 1) if l[12:].split()[:1] == ["ninja"])
+    got = run(t, show + "command:Go to line…;text:%d;key:Return;frame;key:Return;installwait;toastdump;finddump" % line)
+    t.check("Enter on it: how it is installed, asked", ">Install Not now" in got and "ninja-build from archive.example.org" in got or got, True)
+    t.check("nothing was installed to find out", "apt-get install" in log(t), False)
 
 
 # Stand-ins for what installing ESP-IDF runs: curl (Espressif's release, a

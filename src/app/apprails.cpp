@@ -116,8 +116,8 @@ struct RailsFeature::Ui {
     std::thread th;
 };
 
-RailsFeature::RailsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices) {
+RailsFeature::RailsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices, PythonAccess& python)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices), python_(python) {
     devices_.devices().holder({
         .name = "rails",
         .claims =
@@ -266,7 +266,16 @@ void RailsFeature::loaded() {
     u.now.resize(u.table.rails.size());
     u.whys.resize(u.table.rails.size());
     u.taking = u.suppliers.size();
-    for (size_t i = 0; i < u.suppliers.size(); ++i) take(i);
+    if (std::ranges::none_of(u.suppliers, [](const auto& s) { return s->at.kind == ScpiAddress::kVisa; })) {
+        for (size_t i = 0; i < u.suppliers.size(); ++i) take(i);
+    } else {  // (PyVISA is the project's Python's, where that one has it)
+        python_.python_exe_when(u.root, [this, w = std::weak_ptr<Ui>(ui_)](const std::string& python) {
+            const auto x = w.lock();
+            if (!x || x != ui_) return;
+            for (const auto& s : x->suppliers) s->at.python = python;
+            for (size_t i = 0; i < x->suppliers.size(); ++i) take(i);
+        });
+    }
     offer();
     fill();
 }

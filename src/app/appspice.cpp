@@ -4,6 +4,7 @@
 // the operating point, an AC sweep's -3 dB points, each signal's range.
 #include "appspice.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
 #include "spice.hpp"
@@ -50,7 +51,7 @@ void SpiceFeature::run() {
             return [this, name, raw, vcd, status, run, empty, page = std::move(page), cut = std::move(cut), waves = std::move(waves), no = std::move(no)] {
                 if (runs_[raw] != run) return (void)std::remove(waves.c_str());
                 if (empty) {
-                    if (status == 127) return status_.notify("ngspice is not installed (apt install ngspice, brew install ngspice)", 1);
+                    if (status == 127) return status_.notify(not_installed_for("ngspice", raw), 1);
                     return status_.notify("ngspice wrote no results" + (status ? " (status " + std::to_string(status) + "): its terminal says why" : std::string(": does the netlist have an analysis (.tran, .ac, .dc, .op) outside a .control block?")), 1);
                 }
                 panels_.open_page("SPICE: " + name, page);
