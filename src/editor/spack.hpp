@@ -18,6 +18,10 @@ namespace blit {
 inline constexpr const char* kSpackOwn = "";       // the folder's own spack.yaml, where it has one
 inline constexpr const char* kSpackNone = "none";  // no environment, though it has one
 
+// What the setup says first where there is no Spack (the app says it as of
+// any program not installed, with Install: missing.hpp).
+inline constexpr std::string_view kSpackMissing = "Spack was not found: ";
+
 // Shell words that put `spack` on the PATH where it is not: from SPACK_ROOT,
 // else where a clone of it usually is. (Its shell support need not be set up,
 // and where it is, the function it makes is no program.)
