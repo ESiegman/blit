@@ -16,8 +16,7 @@
 // theme's own by name, as inks of the tab's palette and in the tiles'
 // keys, so that a colour given paints again only its rows' tiles. The view
 // (rows, groups, radix, colours, names of values, markers, cursor and the
-// stretch on show) is kept for the project in its waves/ (fsio.hpp's project_state), data and
-// not Lua, and comes back when the dump is opened again.
+// stretch on show) is kept for the dump in blit's state (keptviews.hpp), and comes back when the dump is opened again.
 //
 // A dump on another machine is read there by blit's agent and kept open
 // (remote_source below, WaveLoad's WaveSource): its header first, then the
@@ -63,6 +62,7 @@
 #include "config.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "keptviews.hpp"
 #include "hdlexpr.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -265,7 +265,7 @@ private:
 // A dump's tab.
 struct WaveView {
     u64 doc = 0;
-    std::string path, view_path, root;
+    std::string path, root;
     Renderer* gpu = nullptr;
     std::shared_ptr<Wave> wave = std::make_shared<Wave>();
     std::unique_ptr<WaveLoad> load;
@@ -577,14 +577,16 @@ struct WaveTabs::Impl {
     u64 theme_gen = ~0ull;
     float colours[kWaveColours + 1][4] = {};
     float palette[32][4] = {};
-    // The views kept beside the projects: read and written on a thread of
-    // their own (another machine's over its connection); and the time
-    // stamps of dumps on another machine, asked there.
+    // The views kept for the dumps; and, on a thread of their own, those
+    // that older blits kept in files beside the projects read (another
+    // machine's over its connection), and the time stamps of dumps on
+    // another machine asked there.
+    KeptViews views{KeptTab::kWaves};
     struct Op {
         u64 doc = 0;
-        std::string path, text;
-        bool write = false, stamp = false;
-        std::string before = {};  // (read where there is none at `path`: a view as older blits kept it)
+        std::string path;
+        bool stamp = false;
+        std::string before = {}, older = {};  // (read where none is kept for `path`: a file of an older blit's, and of one older still)
     };
     struct Read {
         u64 doc = 0;
@@ -611,7 +613,6 @@ struct WaveTabs::Impl {
     void post(Op op) {
         {
             std::lock_guard l(mu);
-            if (op.write) std::erase_if(ops, [&](const Op& o) { return o.write && o.path == op.path; });  // (only the newest of a view is written)
             ops.push_back(std::move(op));
         }
         cv.notify_all();
@@ -621,9 +622,7 @@ struct WaveTabs::Impl {
             Op op;
             {
                 std::unique_lock l(mu);
-                // (Asked to stop, it still writes what it was given.)
-                cv.wait(l, st, [&] { return !ops.empty(); });
-                if (ops.empty()) return;
+                if (!cv.wait(l, st, [&] { return !ops.empty(); }) || st.stop_requested()) return;
                 op = std::move(ops.front());
                 ops.pop_front();
                 io_busy = true;
@@ -631,26 +630,21 @@ struct WaveTabs::Impl {
             Read r;
             r.doc = op.doc;
             r.stamp = op.stamp;
-            if (op.write) {
-                std::string err;
-                // (The view's state, kept as it changes for the next time the dump is opened: a failure
-                // loses only that.)
-                if (fs_mkdirs(parent_of(op.path), &err)) (void)fs_write(op.path, op.text, &err);
-            } else if (op.stamp) {
+            if (op.stamp) {
                 r.when = fs_remote_stamp(op.path);
-            } else {
+            } else if (!views.get(op.path, {}, &r.text, &r.unread) && r.unread.empty()) {
                 std::string why;
-                if (!fs_read_whole(op.path, &r.text, &why, kMostView, st)) {
+                if (!fs_read_whole(op.before, &r.text, &why, kMostView, st)) {
                     if (!why.starts_with("there is no such file")) r.unread = why;
-                    else if (!op.before.empty()) (void)fs_read_whole(op.before, &r.text, &why, kMostView, st);
+                    else (void)fs_read_whole(op.older, &r.text, &why, kMostView, st);
                 }
             }
             {
                 std::lock_guard l(mu);
                 io_busy = false;
-                if (!op.write) reads.push_back(std::move(r));
+                reads.push_back(std::move(r));
             }
-            if (!op.write) wake();
+            wake();
         }
     }
 
@@ -934,11 +928,10 @@ std::shared_ptr<WaveView> WaveTabs::open(const std::string& full, u64 doc, const
     v->doc = doc;
     v->path = full;
     v->gpu = &impl_->gpu;
-    v->view_path = wave_view_path(root, full);
     v->root = root;
-    impl_->post({doc, v->view_path, {}, false, false, wave_view_path_before(root, full)});
+    impl_->post({doc, wave_kept_file(full), false, wave_view_path(root, full), wave_view_path_before(root, full)});
     // (Which file it is, to know when it changes: here, from the file; there, asked there.)
-    if (is_remote(full)) impl_->post({doc, full, {}, false, true});
+    if (is_remote(full)) impl_->post({doc, full, true});
     else file_id(full, &v->stamp, &v->dev, &v->ino);
     const Settings s = impl_->host.settings();
     v->load = load_of(full, v->wave, s.most, s.remote_most, v->fetch_stop.get_token(), v->fetch_error, WaveLoad::Follow::kAfterHeader, &v->open_error);
@@ -1944,7 +1937,7 @@ void WaveTabs::recheck(std::span<WaveView* const> all) {
         WaveView& v = *vp;
         if (std::ranges::any_of(v.decoders, [&](const WaveView::Decoder& d) { return d.line && d.stamp != stamp_of(v, d, impl_->host); })) wake();
         if (is_remote(v.path)) {  // (asked there, on the views' thread: sync hears)
-            impl_->post({v.doc, v.path, {}, false, true});
+            impl_->post({v.doc, v.path, true});
             continue;
         }
         i64 stamp = 0;
@@ -1992,6 +1985,7 @@ void WaveTabs::sync(std::span<WaveView* const> all) {
             if (v->doc == doc) return v;
         return nullptr;
     };
+    if (const std::string why = m.views.trouble(); !why.empty()) m.host.notify("The view of a dump could not be kept: " + why, 1);
     std::vector<Impl::Read> reads;
     {
         std::lock_guard l(m.mu);
@@ -2651,7 +2645,7 @@ void WaveTabs::Impl::keep_view(WaveView& v) {
     std::string text = wave_view_json(*v.wave, saved_of(v));
     if (text != v.written) {
         v.written = text;
-        post({v.doc, v.view_path, std::move(text), true});
+        views.put(wave_kept_file(v.path), {}, std::move(text));
     }
 }
 

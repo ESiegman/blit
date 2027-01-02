@@ -244,6 +244,64 @@ def test_columns(t):
     t.check("- hides a column, = shows them all", " ;; ".join(l.split(" | ")[2] for l in got.split(" ;; ")), "cols nameT cityT noteT ;; cols nameT score. cityT noteT")
 
 
+LEFT = "tablewait;frame;key:l;key:s;tablewait;key:l;key:f;text:!= Oslo;key:Return;tablewait;key:l;key:-;tablewait;frame;tabledump;"  # (by score, without Oslo, note hidden)
+
+
+def seen(line):
+    """A tabledump's line without the cursor and what the tab says last."""
+    return " | ".join(p for p in re.split(r" \| ", line) if not re.match(r"cursor \d+,\d+$|Hidden: |Left out of ", p))
+
+
+def test_as_it_was_left(t):
+    """A table's sort, filters and hidden columns are there when its file is opened again: in the same blit and in the next."""
+    t.keep_views()
+    p = setup(t)
+    other = t.write("other.csv", PEOPLE)
+    got = run(t, LEFT + "command:Close the tab;frame;open:%s;tablewait;frame;tabledump" % p, p).split(" ;; ")
+    t.check("closed and opened again", [seen(l) for l in got], [seen(got[0])] * 2)
+    t.check("sorted, filtered, a column hidden", ("sorted score up" in got[0], "filter city != Oslo" in got[0], "noteT" in got[0]), (True, True, False))
+    again = run(t, "tablewait;frame;tabledump", p)
+    t.check("and in the next blit", seen(again), seen(got[0]))
+    t.check("another file's: as it is", "sorted" in run(t, "tablewait;frame;tabledump", other) or "filter" in run(t, "tablewait;frame;tabledump", other), False)
+    t.check("nothing kept of one only looked at", t.kept_view("table", other), None)
+    # Put back as the file is: nothing more to keep.
+    run(t, "tablewait;key:shift+F;tablewait;key:=;key:0;key:l;key:s;tablewait;key:s;tablewait;frame", p)
+    t.check("put back: none kept", t.kept_view("table", p), None)
+    t.check("and the file as it is", "sorted" in run(t, "tablewait;frame;tabledump", p), False)
+
+
+def test_as_it_was_left_other_columns(t):
+    """A file whose columns are others since keeps what still fits, by their names, and says what does not."""
+    t.keep_views()
+    p = setup(t)
+    left = run(t, LEFT, p)
+    t.write("people.csv", "id,note,score,name\n1,x,12,bob\n2,y,3.5,ada\n")
+    got = run(t, "tablewait;frame;tabledump", p)
+    t.check("the sort and the hidden column, where they are now", ("sorted score up" in got, seen(got).split(" | cols ")[1]), (True, "id# score. nameT | rows 2:2,3.5,ada 1:1,12,bob"))
+    t.check("the filter of a column that is gone: left out", "filter" in got, False)
+    t.check("and said", got.split(" | ")[-1], "Left out of the view kept, no longer in the file: city")
+    t.write("people.csv", PEOPLE)
+    t.check("the columns back, all of it is", seen(run(t, "tablewait;frame;tabledump", p)), seen(left))
+
+
+def test_as_it_was_left_a_part(t):
+    """A database's tables each keep their own."""
+    t.keep_views()
+    setup(t)
+    import sqlite3
+    p = t.path("two.db")
+    con = sqlite3.connect(p)
+    con.executescript("CREATE TABLE a(n INTEGER, s TEXT); INSERT INTO a VALUES (1, 'x'), (3, 'y'), (2, 'z'); CREATE TABLE b(n INTEGER, s TEXT); INSERT INTO b VALUES (1, 'x'), (3, 'y'), (2, 'z');")
+    con.close()
+    rows = lambda script: run(t, "tablewait;" + script + "tablewait;frame;tabledump", p).split(" ;; ")[-1]
+    a = rows("key:Return;tablewait;key:s;tablewait;key:s;")
+    t.check("sorted", "sorted n down" in a, True)
+    t.check("the same table again", "sorted n down" in rows("key:Return;"), True)
+    t.check("the other: as it is", "sorted" in rows("key:j;key:Return;"), False)
+    t.check("the list of them too", "sorted" in rows(""), False)
+    t.check("what SQL answers is no part of the file", "sorted" in rows("key:shift+semicolon;text:SELECT n FROM a;key:Return;"), False)
+
+
 def test_text_and_back(t):
     p = setup(t)
     b = t.blit(p, size="1400x700")

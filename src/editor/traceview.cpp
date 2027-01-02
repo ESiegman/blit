@@ -167,6 +167,16 @@ void TraceView::fit() {
     t0 = -len * 0.01, t1 = len * 1.01;
 }
 
+bool TraceView::whole() const {
+    const double len = length();
+    return t0 == -len * 0.01 && t1 == len * 1.01;
+}
+
+void TraceView::show_window(double a, double b) {
+    t0 = a, t1 = b;
+    clamp_window();
+}
+
 void TraceView::clamp_window() {
     const double len = length();
     double w = std::clamp(t1 - t0, least(), len * 1.2);
@@ -415,7 +425,7 @@ std::string TraceView::status() const {
     } else {
         s = "at " + trace_moment(cursor, about.unit);
     }
-    if (mark >= 0) s += " " + std::string(kDot) + " " + trace_time(cursor - mark, about.unit) + " from the mark";
+    if (last_mark >= 0) s += " " + std::string(kDot) + " " + trace_time(cursor - marks[last_mark], about.unit) + " from " + static_cast<char>('a' + last_mark);
     return s;
 }
 
@@ -482,7 +492,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
         }
     }
 
-    // The ruler: times at steps of 1, 2 or 5, at least 12 columns apart; the cursor and the mark on it.
+    // The ruler: times at steps of 1, 2 or 5, at least 12 columns apart; the cursor and the markers on it.
     const u32 ruler = 3;
     {
         const double want = cw * 12;
@@ -499,10 +509,30 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
             if (!about.unit.empty()) time.resize(time.find(' '));  // (the unit is in the lines above)
             g.put(ruler, lane_col + static_cast<u32>(k), "\xE2\x96\x8F" + time, 1, lanes - static_cast<u32>(k));
         }
-        // (lit, not written over the times: the range, the mark, the cursor)
+        // (lit, not written over the times: the range, the markers, the cursor)
         if (double a = 0, b = 0; range(&a, &b))
             for (i64 k = std::max<i64>(0, col_of(a)); k <= col_of(b) && k < static_cast<i64>(lanes); ++k) g.at(ruler, lane_col + static_cast<u32>(k)).tone = 8;
-        if (const i64 k = col_of(mark); mark >= 0 && k >= 0 && k < static_cast<i64>(lanes)) g.at(ruler, lane_col + static_cast<u32>(k)).tone = 8;
+        // Each marker under it, where there are any: its letter and how far it is
+        // from the cursor, where there is room for it (as a wave tab's ruler has them).
+        u32 free_col = 0;
+        std::vector<u32> by_time;
+        for (u32 m = 0; m < 26; ++m)
+            if (const i64 k = col_of(marks[m]); marked & (1u << m) && k >= 0 && k < static_cast<i64>(lanes)) {
+                g.at(ruler, lane_col + static_cast<u32>(k)).tone = 8;
+                by_time.push_back(m);
+            }
+        std::ranges::stable_sort(by_time, {}, [&](u32 m) { return marks[m]; });
+        for (size_t i = 0; i < by_time.size(); ++i) {
+            const u32 m = by_time[i], own = lane_col + static_cast<u32>(col_of(marks[m]));
+            const double away = marks[m] - cursor;
+            std::string said(1, static_cast<char>('a' + m));
+            if (away != 0) said += (away > 0 ? " +" : " -") + trace_time(std::abs(away), about.unit);
+            // (The next one's letter before this one's distance; at the right edge, as far left as all of it needs.)
+            if (i + 1 < by_time.size() && own + cells_of(said) >= lane_col + static_cast<u32>(col_of(marks[by_time[i + 1]]))) said.resize(1);
+            const u32 wide = cells_of(said), col = std::min(own, cols > wide ? cols - wide : 0);
+            if (col < free_col) continue;
+            free_col = g.put(ruler + 1, col, said, 4) + 1;
+        }
         if (const i64 k = col_of(cursor); k >= 0 && k < static_cast<i64>(lanes)) g.at(ruler, lane_col + static_cast<u32>(k)).tone = 7;
     }
 
@@ -511,7 +541,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     const i64 f = focus();
     if (details && f >= 0) det = span_details(static_cast<u32>(f));
     const u32 bottom = 2 + static_cast<u32>(det.size());  // (the rows under the tracks: a blank, the details, the status line)
-    lane_row = ruler + 1;
+    lane_row = ruler + (marked ? 2 : 1);  // (the markers' row, once there is one)
     lane_rows = rows > lane_row + bottom ? rows - lane_row - bottom : 1;
     if (line >= lines.size()) line = lines.empty() ? 0 : static_cast<u32>(lines.size()) - 1;
     if (line < top) top = line;

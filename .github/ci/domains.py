@@ -94,7 +94,7 @@ DOMAINS = {
         markdown mdparse mdcontents mathdraw htmldoc matfile datafile arraystore arrayvalue arrowtable arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable blocktable pyvalue pysite viewtext selpipe pipechain pipereads pipepage aligntext threadcalls colourvalue symbolnames numbercol numformat valuedecode floatscope bytevalues datagen filterquant filterread filterwrite mdtable rowtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages protowire calcpage calcparts calcsyntax units
         logread logtable logrows""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
-    "traces": "gpuuse gputimeline gpuplace gpucopies tracecalls gpulinks traceindex queuetrace rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
+    "traces": "gpuuse gputimeline gpuplace gpucopies tracecalls gpulinks traceindex queuetrace rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview tracekept traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
@@ -178,7 +178,7 @@ DOMAINS = {
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.
-    "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs appaudio appgraphics apparraycmp appjson appsql appimage apptable
+    "views": """foldercmp diskuse appdiskuse tablekept tabletabs imagetabs pdftabs appaudio appgraphics apparraycmp appjson appsql appimage apptable
         appcompare appdiagramview appwavesave appdiagramrun appsyscanvas appqueues pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
     # Network requests written as text (.http files), and their answers.
     "requests": "nettext wsframe nettalk appnetpad",

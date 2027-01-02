@@ -37,6 +37,7 @@
 #include "datafile.hpp"
 #include "filewrite.hpp"
 #include "fsio.hpp"
+#include "keptviews.hpp"
 #include "matfile.hpp"
 #include "ncureport.hpp"
 #include "numbuf.hpp"
@@ -48,6 +49,7 @@
 #include "rowtable.hpp"
 #include "sql.hpp"
 #include "table.hpp"
+#include "tablekept.hpp"
 #include "textbox.hpp"
 #include "threadstart.hpp"
 #include "wake.hpp"
@@ -376,6 +378,8 @@ private:
 struct TableView {
     u64 doc = 0;
     std::string path, name;
+    bool of_file = false;  // (the rows are the file's at `path`: its view is kept, keptviews.hpp)
+    std::map<std::string, std::string> kept;  // (as it was last kept, or come back to: by the part of the file it is of)
     std::shared_ptr<TableShared> sh = std::make_shared<TableShared>();
     TableThread reader, worker;
     u64 job_gen = 0;
@@ -608,6 +612,7 @@ struct TableTabs::Impl {
     u64 ring_key = 0;
     u32 device_gen = 0;  // (the renderer's device the ring is on)
     int ring_px = 0;
+    KeptViews views{KeptTab::kTable};
     Impl(Host& h, Renderer& g) : host(h), gpu(g) {}
     ~Impl() {
         const std::shared_ptr<LetGo> all = let_go();
@@ -1062,6 +1067,54 @@ struct TableTabs::Impl {
         ++v.gen;
     }
 
+    // Which part of its file the tab shows, as its view is kept: "" the whole
+    // of it, or the list of its tables or members; else one of those by its
+    // name. None: rows that are no part of a file (a query's answer, a
+    // variable opened into).
+    static std::optional<std::string> kept_part(const TableView& v) {
+        if (!v.of_file || !v.src || !v.up.empty()) return std::nullopt;
+        if (v.src == v.listing) return std::string();
+        if (!v.db || v.table.empty() || !v.listing) return v.table;
+        for (u64 r = 0; r < v.listing->rows(); ++r)
+            if (v.listing->cell(r, 0) == v.table) return v.table;
+        return std::nullopt;
+    }
+
+    // The sort, the filters and the hidden columns as they are now kept for
+    // the file, once they have been changed by hand.
+    void keep(TableView& v) {
+        const std::optional<std::string> part = kept_part(v);
+        if (!part) return;
+        std::string now = table_kept_json(v.cols, {v.sort, v.filters, v.hidden});
+        std::string& was = v.kept[*part];
+        if (now == was) return;
+        was = now;
+        views.put(v.path, *part, std::move(now));
+    }
+
+    // And put as they were left, for rows just come: what fits them.
+    void come_back(TableView& v) {
+        const std::optional<std::string> part = kept_part(v);
+        if (!part) return;
+        std::string text, why;
+        TableKept k;
+        std::vector<std::string> lost;
+        const bool any = views.get(v.path, *part, &text, &why) && table_kept_parse(*v.src, text, &k, &lost);
+        if (!why.empty()) say(v, "The view kept of it could not be read: " + why, true);
+        if (!any) return void(v.kept[*part].clear());
+        v.sort = std::move(k.sort), v.filters = std::move(k.filters), v.hidden = std::move(k.hidden);
+        v.kept[*part] = table_kept_json(v.cols, {v.sort, v.filters, v.hidden});
+        if (v.col < v.hidden.size() && v.hidden[v.col]) v.col = step_col(v, v.col, 1);
+        show_col(v);
+        room_for_marks(v);
+        if (!v.sort.empty() || !v.filters.empty()) reorder(v);
+        if (!lost.empty()) {
+            std::string said;
+            for (const std::string& l : lost) said += (said.empty() ? "" : ", ") + l;
+            say(v, "Left out of the view kept, no longer in the file: " + said);
+        }
+    }
+
     // A source on show from its first row (or `row`), as read: no order, filter or figures.
     void show(TableView& v, std::shared_ptr<TableSource> src, u64 row) {
         job_off(v);
@@ -1076,6 +1129,7 @@ struct TableTabs::Impl {
         v.info = v.visual = false;
         v.row = row, v.col = 0, v.top = 0, v.left = 0;
         widths(v);
+        come_back(v);
         show_row(v);
         ++v.gen;
     }
@@ -1283,9 +1337,15 @@ struct TableTabs::Impl {
         else if (at == v.sort.end()) v.sort.push_back({col, true});
         else if (at->asc) at->asc = false;
         else v.sort.erase(at);
-        for (const TableSortKey& k : v.sort)  // (a name that just fitted beside its mark: beside an arrow with its place too)
-            if (TableColumn& c = v.cols[k.col]; v.sort.size() > 1 && c.width == width_of(c.name) + 2) ++c.width;
+        room_for_marks(v);
+        keep(v);
         reorder(v);
+    }
+
+    // (a name that just fitted beside its mark: beside an arrow with its place too)
+    static void room_for_marks(TableView& v) {
+        for (const TableSortKey& k : v.sort)
+            if (TableColumn& c = v.cols[k.col]; v.sort.size() > 1 && c.width == width_of(c.name) + 2) ++c.width;
     }
 
     // How it is sorted by a column, for its header: an arrow, and its place
@@ -1874,6 +1934,7 @@ struct TableTabs::Impl {
 
     // The rows shown made again for other filters: what `i` counted was the old rows.
     void refilter(TableView& v) {
+        keep(v);
         v.stats.reset();
         reorder(v);
         recount(v);
@@ -1987,6 +2048,7 @@ std::shared_ptr<TableView> TableTabs::open(const std::string& full, u64 doc, std
     v->doc = doc;
     v->gpu = &impl_->gpu;
     v->path = full;
+    v->of_file = true;
     const size_t slash = full.find_last_of('/');
     v->name = slash == std::string::npos ? full : full.substr(slash + 1);
     std::shared_ptr<TableShared> sh = v->sh;
@@ -2199,6 +2261,7 @@ bool TableTabs::plotted(const TableView& v, std::string* x, std::vector<std::str
 void TableTabs::sync(std::span<TableView* const> all) {
     Impl& m = *impl_;
     bool changed = false;
+    if (const std::string why = m.views.trouble(); !why.empty()) m.host.saved("A table's view could not be kept: " + why, nullptr);
     for (TableView* const vp : all) {
         TableView& v = *vp;
         std::vector<TableDone> done;
@@ -2953,12 +3016,14 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             if (shift) return done();
             if (std::ranges::count(v.hidden, false) <= 1) return m.say(v, "The last column on show stays", true), done();
             v.hidden[v.col] = true;
+            m.keep(v);
             v.col = m.step_col(v, v.col, 1) == v.col ? m.step_col(v, v.col, -1) : m.step_col(v, v.col, 1);
             m.say(v, "Hidden: = shows them all");
             return done();
         case SDLK_EQUALS:
             if (shift) return done();
             v.hidden.assign(v.cols.size(), false);
+            m.keep(v);
             return done();
         case SDLK_Y:
             if (v.visual) m.copy_block(v, v.vrow, v.vcol, v.row, v.col, false, "the block");

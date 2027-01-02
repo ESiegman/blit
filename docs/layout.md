@@ -153,6 +153,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `itm.cpp, itm.hpp`: A Cortex-M's SWO trace (M18)
 - `job.cpp, job.hpp`: Programs run in the background for scripts (applua.cpp)
 - `keptoutput.cpp, keptoutput.hpp`: What a kept terminal's program wrote (termkeep.hpp), as its keeper holds it for the blit that comes back
+- `keptviews.cpp, keptviews.hpp`: A tab as you left it
 - `keymap.cpp, keymap.hpp`: Key mappings: a run of keys that stands for other keys, or for a function of a script's (applua.cpp).
 - `keyreport.cpp, keyreport.hpp`: A key as a terminal's program is told of it
 - `linediff.cpp, linediff.hpp`: Two texts compared by their lines (Myers' algorithm)
@@ -1124,6 +1125,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `sysview.cpp, sysview.hpp`: SEGGER SystemView's recordings
 - `tabbar.hpp`: A pane's tab bar and line numbers, as the cells they are drawn from.
 - `tableedit.hpp`: A table in the text edited by its rows and columns ("Move the table's column left" and the rest, appcolumns.cpp)
+- `tablekept.cpp, tablekept.hpp`: A table's view as it is kept for its file (keptviews.hpp)
 - `tabletabs.cpp, tabletabs.hpp`: The table tabs: a CSV or TSV file as a table in a tab of its own (table.hpp has the rows and what is done with them; tabletabs.cpp how they are read on a wor...
 - `taskfiles.cpp, taskfiles.hpp`: Task runners' files read for the Build tab
 - `taskplan.cpp, taskplan.hpp`: What a task needs before it runs (BuildTask's `before` and `needs`), put in order
@@ -1165,6 +1167,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `tracecsv.cpp`: rocprofv3's CSV output (--output-format csv) as a trace
 - `tracefxt.cpp`: A Fuchsia trace (fuchsia.dev's trace format: .fxt, .ftf) into a TraceIndex (tracecpu.hpp), which magic-trace writes
 - `traceindex.cpp, traceindex.hpp`: A trace as the Trace tab shows it (docs/research/blit/native-gpu.md 2.2)
+- `tracekept.cpp, tracekept.hpp`: A trace's view as it is kept for its file (keptviews.hpp)
 - `tracensys.cpp`: Nsight Systems into a TraceIndex (tracereaders.hpp)
 - `traceotf2.cpp`: An OTF2 archive into a TraceIndex (tracereaders.hpp)
 - `traceperfetto.cpp`: A Perfetto trace into a TraceIndex (tracereaders.hpp)

@@ -112,18 +112,60 @@ def test_moving_about(t):
     t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.4 ms", "at 500 µs", "Xeon → gfx942"])
 
 
-def test_back_to_the_mark(t):
+def test_markers(t):
+    """m and a letter, ' and the letter, as in a wave tab: each on the ruler with how far it is from the cursor."""
     setup(t)
     db = t.path("proj/run_results.db")
-    got = opened(t, db, "key:w;key:m;key:w;key:w;frame;tracedump:status")
-    t.check("m: how far the cursor is from the mark", "from the mark" in got[-1], True)
-    got = opened(t, db, "key:w;key:m;key:w;key:w;key:shift+M;frame;tracedump:status")
-    t.check("M: back at the mark, its span the one under the cursor", got[-1].split(" \u00b7 ")[0:3] + got[-1].split(" \u00b7 ")[-1:], ["hipLaunchKernel", "100 \u00b5s", "at 2.1 ms", "0 s from the mark"])
-    got = opened(t, db, "key:w;key:m;key:z;key:shift+L;key:shift+L;key:shift+M;frame;tracedump")
+    got = opened(t, db, "key:w;key:m;key:b;key:w;key:w;key:m;key:a;frame;tracedump;tracedump:status")
+    t.check("a row of them under the times; two close together: the letter of each", got[5].split(), ["b", "a"])
+    t.check("the letter is no key of its own meanwhile", got[-1].split(" \u00b7 ")[0], "hipDeviceSynchronize")
+    t.check("how far from the last one set", got[-1].split(" \u00b7 ")[-1], "0 s from a")
+    got = opened(t, db, "key:w;key:m;key:b;key:f;key:m;key:c;key:';key:b;frame;tracedump;tracedump:status")
+    t.check("' goes to one: the other's distance from there", (got[5].split(), "at 2.1 ms" in got[-1]), (["b", "c", "+900", "\u00b5s"], True))
+    got = opened(t, db, "key:w;key:m;key:b;key:z;key:shift+L;key:shift+L;key:';key:b;frame;tracedump")
     lo, hi = [float(x) for x in re.findall(r"([0-9.]+) ms", got[2])[:2]]
     t.check("and the window follows", lo <= 2.1 <= hi, True)
-    got = opened(t, db, "key:shift+M;frame;toastdump")
-    t.check("none set: said", "No mark in this trace: m sets one" in " ".join(got), True)
+    got = opened(t, db, "key:w;key:m;key:b;key:w;key:w;key:shift+M;frame;tracedump:status")
+    t.check("M: to the last one set", got[-1].split(" \u00b7 ")[0:3] + got[-1].split(" \u00b7 ")[-1:], ["hipLaunchKernel", "100 \u00b5s", "at 2.1 ms", "0 s from b"])
+    got = " ".join(opened(t, db, "key:shift+M;frame;toastdump;key:';key:q;frame;toastdump"))
+    t.check("none set: said", ("No marker in this trace: m and a letter sets one" in got, "No marker q" in got), (True, True))
+    got = opened(t, db, "key:m;key:Escape;key:w;frame;tracedump:status")
+    t.check("Esc after m: no marker, the next key its own", got[-1].split(" \u00b7 ")[2], "at 2.1 ms")
+
+
+def test_as_it_was_left(t):
+    """The window, the folds, the tracks hidden and the markers are there when the trace is opened again: in the same blit and in the next."""
+    setup(t)
+    t.keep_views()
+    db = t.path("proj/run_results.db")
+    again = "command:Open a trace…;key:ctrl+U;text:%s;key:Return;tracewait;frame;" % db
+    t.check("only looked at: nothing kept", (len(opened(t, db, "tracedump")) > 5, t.kept_view("trace", db)), (True, None))
+    change = "key:w;key:m;key:b;key:f;key:m;key:a;key:z;key:Space;frame;key:shift+G;key:j;key:j;key:x;frame;"
+    got = opened(t, db, change + "tracedump;command:Close the tab;frame;" + again + "tracedump")
+    at = [i for i, l in enumerate(got) if l == "Trace: run_results.db"]
+    left, back = got[at[0]:at[1]], got[at[1]:]
+    t.check("closed and opened again", back, left)
+    labels = [label(l) for l in left[5:]]
+    t.check("a group folded, a track hidden, the window on the span", ("\u25b8 GPU 0 \u00b7 AMD In" in labels, "Queue 0" in labels, left[2].strip()), (True, False, "2.7 ms \u2013 6.3 ms (3.6 ms shown)"))
+    t.check("and in the next blit", opened(t, db, "tracedump"), left)
+    got = opened(t, db, "key:';key:b;frame;tracedump:status")
+    t.check("a marker out of the window is there too", "at 2.1 ms" in got[-1], True)
+
+
+def test_as_it_was_left_recorded_again(t):
+    """A trace recorded again keeps what still fits, and says that not all did."""
+    setup(t)
+    t.keep_views()
+    span = lambda name, tid, a, b: {"ph": "X", "name": name, "pid": 1, "tid": tid, "ts": a, "dur": b - a}
+    names = [{"ph": "M", "name": "thread_name", "pid": 1, "tid": i, "args": {"name": n}} for i, n in ((1, "main"), (2, "pool"))]
+    p = t.write("proj/t.json", json.dumps({"traceEvents": names + [span("run", 1, 0, 1000), span("work", 2, 100, 900)]}))
+    opened(t, p, "key:m;key:a;key:w;key:j;key:w;key:w;key:m;key:b;key:x;frame;")
+    kept = json.loads(t.kept_view("trace", p))
+    t.check("kept", (sorted(kept["markers"]), len(kept["hidden"])), (["a", "b"], 1))
+    t.write("proj/t.json", json.dumps({"traceEvents": names[:1] + [span("run", 1, 0, 50)]}))
+    got = opened(t, p, "tracedump;toastdump")
+    t.check("the track gone, and the marker past its end: said", "of the view kept of it are no longer in it" in " ".join(got), True)
+    t.check("the marker still in it is there", got[got.index("Trace: t.json") + 5].split(), ["a", "-50", "\u00b5s"])
 
 
 def test_on_the_time_bus(t):

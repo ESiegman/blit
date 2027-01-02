@@ -1846,8 +1846,13 @@ machine, the lines are those of that machine's programs outside `/usr` and
 `/lib`, and its files are opened.
 
 `/` finds functions by name, or by their arguments or source, `n` and `N` go
-through their calls. `m` marks a moment, from which the line with the
-cursor's time counts, and `M` goes back to it. `v` and then Enter makes a
+through their calls. `m` and a letter puts a marker at the cursor, and `'`
+and the letter goes to it, as in a [wave tab](hdl.md#waves): each marker in
+the window is under the ruler with how far it is from the cursor. `M` goes to
+the last one set, and the bottom line says how far that is, in the window or
+not. The window, the cursor, the groups folded, the tracks hidden and the
+markers are kept for the file, and there when it is opened again; of a trace
+recorded again, what is still in it. `v` and then Enter makes a
 profile of a range: each function's own time in it. Dragging the mouse over
 the tracks makes a range too (a click lets it go), and dragging over the map
 of the whole trace above them moves the window. A

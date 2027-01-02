@@ -2,7 +2,7 @@
 // What the wave tab lists and how (wavetabs.cpp): its rows (signals of a
 // dump, groups of them, a bus opened into its bits), each value written in
 // the row's radix, and the view as it is kept beside the project
-// (waves/<dump>.json of what blit keeps for the project, fsio.hpp's project_state): rows by hierarchical path, radix, groups,
+// (in blit's state, keptviews.hpp): rows by hierarchical path, radix, groups,
 // colours, names of values, markers, the cursor and the stretch of time on
 // show.
 // Knows no window: the tab, the tile painter (wavetile.hpp) and the tests
@@ -136,7 +136,7 @@ std::vector<WaveItem> wave_scope_items(const Wave& w, u32 scope, bool below, con
 std::string wave_scope_path(const Wave& w, u32 scope);
 u32 wave_scope_count(const Wave& w, u32 scope, bool below);
 
-// The view as it is kept (waves/<dump-stem>.json, data, not Lua).
+// The view as it is kept (JSON: keptviews.hpp has it).
 struct WaveSaved {
     std::vector<WaveItem> items;
     std::map<std::string, std::shared_ptr<const WaveEnum>> enums;  // by signal path
@@ -151,12 +151,14 @@ struct WaveSaved {
 std::string wave_view_json(const Wave& w, const WaveSaved& s);
 // Rows whose paths the dump has not got are left out (`dropped` counts them).
 bool wave_view_parse(const Wave& w, std::string_view text, WaveSaved* out, u32* dropped);
-// Where a dump's view is kept: project_state(root, "waves") (root: the
-// project's folder, else the dump's) + "/" + the dump's name without its
-// extension + "-" + a hash of its path (in the root, where it is there: the
-// same wherever the project is) + ".json". A run's dump.vcd and dump.fst,
-// beside each other, share one. As blits before kept it, without the hash,
-// one for every dump of the name: read where the other is not there yet.
+// The file a dump's view is kept for (keptviews.hpp): its path without its
+// extension, so that a run's dump.vcd and dump.fst, beside each other, share one.
+std::string wave_kept_file(const std::string& dump);
+// Where blits before kept it, read where none is kept there yet:
+// project_state(root, "waves") (root: the project's folder, else the
+// dump's) + "/" + the dump's name without its extension + "-" + a hash of
+// its path (in the root, where it is there: the same wherever the project
+// is) + ".json"; and before that, without the hash, one for every dump of the name.
 std::string wave_view_path(const std::string& root, const std::string& dump);
 std::string wave_view_path_before(const std::string& root, const std::string& dump);
 

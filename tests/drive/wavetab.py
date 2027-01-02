@@ -46,6 +46,7 @@ def setup(t):
     for pat in ("*.vcd", "*.csv", "*.log"):
         for f in glob.glob(os.path.join(t.here, "wave", pat)):
             shutil.copy(f, w)
+    t.keep_views()
     return w
 
 
@@ -53,6 +54,7 @@ def fresh(t):
     """No view kept of any dump."""
     shutil.rmtree(t.path("work", ".blit"), ignore_errors=True)
     shutil.rmtree(t.state(t.path("work"), "waves"), ignore_errors=True)
+    t.forget_views()
 
 
 def run(t, size, script, file, keep=False, env=None):
@@ -503,27 +505,23 @@ def test_commands(t):
 
 
 def test_the_view_kept(t):
-    # The view kept (waves/icarus-HASH.json in what blit keeps for the dump's
-    # folder, there being no project folder here; in its state folder, not
-    # the folder's .blit) and brought back as it was.
+    # The view kept (in blit's state, not the folder's .blit) and brought
+    # back as it was.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    kept = t.wave_view(W, "icarus.vcd")
+    kept = lambda **kw: t.kept_view("waves", W + "/icarus", **kw)
     # (A frame after the last key: the view is kept as a frame draws it.)
     before = J(run(t, "1600x900", MARKS + ";key:k;key:r;key:Return;key:=;frame;wavedump", icarus)).replace(">", " ")
-    t.check("the view kept in blit's state folder", "kept" if os.path.isfile(kept) else "not kept", "kept")
+    t.check("the view kept in blit's state folder", "kept" if kept() else "not kept", "kept")
     got = J(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)).replace(">", " ")
     t.check("and brought back as it was (but for the row chosen)", got, before)
     # Rows of a kept view whose signals the dump has not: left out, and said.
-    with open(kept) as f:
-        text = f.read()
-    with open(kept, "w") as f:
-        f.write(text.replace('"tb.wrap"', '"tb.gone"'))
+    kept(put=kept().replace('"tb.wrap"', '"tb.gone"'))
     lines = run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)
     t.check("a kept row the dump has not got", head1(lines), "icarus.vcd: read, cursor 55 ns, view 27.5 ns to 1.4135 us, 1 kept rows dropped, markers a=15 ns(-40 ns) b=45 ns(-10 ns)")
     # Not changed by hand: nothing kept.
     run(t, "1600x900", "frame;wavewait;key:j;key:k;wavedump", W + "/verilator.vcd")
-    t.check("a dump only looked at: nothing written", "kept" if os.path.isdir(W + "/.blit") or os.path.exists(t.wave_view(W, "verilator.vcd")) else "nothing kept", "nothing kept")
+    t.check("a dump only looked at: nothing written", "kept" if os.path.isdir(W + "/.blit") or t.kept_view("waves", W + "/verilator") else "nothing kept", "nothing kept")
 
 
 def test_two_dumps_of_one_name(t):
@@ -542,10 +540,21 @@ def test_two_dumps_of_one_name(t):
     run(t, "1600x900", show("sim2") + count + "key:r;key:r;frame", log, keep=True)
     got = [row(run(t, "1600x900", show(d) + "wavedump", log, keep=True), "tb.count").split()[-1] for d in ("sim1", "sim2")]
     t.check("each its own radix", got, ["unsigned", "signed"])
-    shutil.move(t.wave_view(W, "sim1/dump.vcd"), t.state(W, "waves", "dump.json"))
-    os.remove(t.wave_view(W, "sim2/dump.vcd"))
-    got = row(run(t, "1600x900", show("sim2") + "wavedump", log, keep=True), "tb.count").split()[-1]
-    t.check("an older blit's view: read", got, "unsigned")
+    # What older blits kept in files: one for the dump's path, and before
+    # that one for every dump of the name.
+    views = [t.kept_view("waves", W + "/" + d + "/dump") for d in ("sim1", "sim2")]
+    t.forget_views()
+    radix = lambda: row(run(t, "1600x900", show("sim2") + "wavedump", log, keep=True), "tb.count").split()[-1]
+    os.makedirs(t.state(W, "waves"), exist_ok=True)
+    with open(t.state(W, "waves", "dump.json"), "w") as f:
+        f.write(views[0])
+    t.check("an older blit's view: read", radix(), "unsigned")
+    with open(t.old_wave_view(W, "sim2/dump.vcd"), "w") as f:
+        f.write(views[1])
+    t.check("one of the dump's own before it", radix(), "signed")
+    run(t, "1600x900", show("sim2") + count + "key:r;frame", log, keep=True)
+    changed = radix()
+    t.check("changed since: kept in blit's state, the file as it was", (changed != "signed", bool(t.kept_view("waves", W + "/sim2/dump")), open(t.old_wave_view(W, "sim2/dump.vcd")).read() == views[1]), (True, True, True))
 
 
 def test_slow_wheel(t):
@@ -580,21 +589,22 @@ def test_esc_in_a_drag_along_the_ruler(t):
 
 
 def test_a_view_that_cannot_be_read(t):
-    # A kept view of over a megabyte is read whole; one that is there and
+    # A view an older blit kept, of over a megabyte, is read whole; one that is there and
     # cannot be read is said, and not written over.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    kept = t.wave_view(W, "icarus.vcd")
+    kept = t.old_wave_view(W, "icarus.vcd")
     run(t, "1600x900", MARKS + ";key:r;frame", icarus)
-    with open(kept) as f:
-        text = f.read()
+    text = t.kept_view("waves", W + "/icarus")
+    t.forget_views()
+    os.makedirs(os.path.dirname(kept), exist_ok=True)
     with open(kept, "w") as f:
         f.write(" " * (2 << 20) + text)
     t.check("over a megabyte: brought back", "markers a=" in head1(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)), True)
     os.remove(kept)
     os.mkdir(kept)
     out = run(t, "1600x900", MARKS + ";frame;wavedump;toastdump", icarus, keep=True)
-    t.check("one that cannot be read: said, the waves shown", ("could not be read" in J(out), any(l.startswith("icarus.vcd: read") for l in out), os.path.isdir(kept)), (True, True, True))
+    t.check("one that cannot be read: said, the waves shown", ("could not be read" in J(out), any(l.startswith("icarus.vcd: read") for l in out), os.path.isdir(kept), t.kept_view("waves", W + "/icarus")), (True, True, True, None))
 
 
 def test_a_capture_of_many_windows(t):
@@ -618,15 +628,13 @@ def test_colours(t):
     # none clears it.
     W = setup(t)
     icarus = W + "/icarus.vcd"
-    kept = t.wave_view(W, "icarus.vcd")
     coloured = "frame;wavewait;key:j;key:j;key:j;key:j;%s;key:k;key:k;key:k;key:k;%s;key:j;key:shift+V;key:j;%s" % (colour("warning"), colour("keyword"), colour("hint"))
     # (A frame after the last: the view is kept as a frame draws it, and a
     # run that ends at once, on a busy machine, ended before one did.)
     lines = run(t, "1600x900", coloured + ";frame;wavedump", icarus)
     got = J(re.sub(r" = [^ ]*", "", l) for l in lines[1:7])
     t.check("c: a row, two rows chosen, a group (its others in its colour)", got, " tb (open) in keyword ;;    tb.done in hint ;; >  tb.wrap in hint ;;    tb.drv[3:0] hex in keyword ;;    tb.count[7:0] hex in warning ;;    tb.clk in keyword")
-    with open(kept) as f:
-        got = str(sum(1 for part in f.read().split(",") for l in part.split("\n") if '"colour"' in l))
+    got = str(t.kept_view("waves", W + "/icarus").count('"colour"'))
     t.check("kept in the view: the group's and three signals' own", got, "4")
     before = J(lines).replace(">", " ")
     got = J(run(t, "1600x900", "frame;wavewait;wavedump", icarus, keep=True)).replace(">", " ")
@@ -638,8 +646,7 @@ def test_colours(t):
         got,
         ">tb (open) ;;    tb.count[7:0] hex in warning ;; >tb (open) in keyword ;;    tb.count[7:0] hex in warning ;;  tb (open) in keyword ;; >  tb.count[7:0] hex in keyword",
     )
-    with open(kept) as f:
-        t.check("(and none kept)", "kept" if '"colour":"warning"' in f.read() else "not kept", "not kept")
+    t.check("(and none kept)", "kept" if '"colour":"warning"' in t.kept_view("waves", W + "/icarus") else "not kept", "not kept")
     # The picker shows each colour before its name: a swatch drawn in it
     # (blit-dark's error, warning, hint, accent and keyword colours), none
     # before none; and the same as what is typed narrows the list.
@@ -1284,17 +1291,14 @@ def test_decoders(t):
     t.check("the decoded row, idle at the start", rows[0] if rows else "", " decoded.uart:tx = ")
     t.check("its first byte", rows[1] if len(rows) > 1 else "", ">decoded.uart:tx = 0x48 'H'")
     t.check("its second", rows[2] if len(rows) > 2 else "", ">decoded.uart:tx = 0x69 'i'")
-    kept = t.wave_view(W, "uart.vcd")
-    with open(kept) as f:
-        t.check("kept with the view", "kept" if '"uart rx=tb.tx baud=1M"' in f.read() else "not kept", "kept")
+    t.check("kept with the view", "kept" if '"uart rx=tb.tx baud=1M"' in t.kept_view("waves", W + "/uart") else "not kept", "kept")
     lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", vcd, keep=True)
     t.check("decoded again when opened again", re.sub(r" = .*", "", row(lines, r"decoded\.")), " decoded.uart:tx")
     # (a frame after dd: the view is kept as a frame draws it, and a run that
     # quit before the next frame left the decoder in what was kept)
     lines = run(t, "1600x900", "frame;wavewait;settle;key:j;key:j;key:d;key:d;frame;wavedump", vcd, keep=True)
     t.check("dd on its row: gone", row(lines, r"decoded\."), "")
-    with open(kept) as f:
-        t.check("and the decoder with it", "kept" if "decoders" in f.read() else "gone", "gone")
+    t.check("and the decoder with it", "kept" if "decoders" in t.kept_view("waves", W + "/uart") else "gone", "gone")
     # A line that cannot be decoded: said, and no row.
     lines = run(t, "1600x900", decode.replace("baud=1M", "baud=1000M"), vcd)
     t.check("a baud rate too fast for the dump: said", "said" if any("shorter than two of the dump's time units" in l for l in lines) else J(lines), "said")
@@ -1439,9 +1443,7 @@ def test_virtual_signals(t):
     lines = run(t, "1600x900", add % "rose = a && !prev(a) @ posedge clk" + step + ";key:n;wavedump", vcd)
     t.check("sampled at the clock's rising edges, prev() the sample before: a's rise, one cycle long",
             values(lines), [">virtual.rose =  @0", ">virtual.rose = 0 @5", ">virtual.rose = 1 @15", ">virtual.rose = 0 @25"])
-    kept = t.wave_view(W, "virt.vcd")
-    with open(kept) as f:
-        text = f.read()
+    text = t.kept_view("waves", W + "/virt")
     t.check("kept with the view, its names written whole", "kept" if "virtual rose = tb.a && !prev(tb.a) @ posedge tb.clk" in text else text, "kept")
     lines = run(t, "1600x900", "frame;wavewait;settle;wavedump", vcd, keep=True)
     t.check("made again when the dump is opened again", re.sub(r" = .*", "", row(lines, r"virtual\.")), " virtual.rose")
