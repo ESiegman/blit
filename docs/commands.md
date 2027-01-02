@@ -1176,7 +1176,8 @@ are show.
 | Freeze a live result at a run… | `\NF` |  |  | Keeps the embedded result at the cursor on one run you pick. |
 | Edit this note's properties… | `\NE` |  |  | Shows what the note's front matter says as fields, to change, add to or take out. |
 | Insert a query of the notes… | `\NQ` |  |  | Puts a list of matching notes or tasks in the note, which keeps itself current. |
-| Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it. |
+| Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it, or as one of its own profiles says if it has any. |
+| Export to HTML | `\N5` |  |  | Writes the Markdown file or note in front as one HTML page beside it, and leaves the document unchanged. |
 | Export the note as a Jupyter notebook… | `\NX` |  |  | Writes the note as a `.ipynb`: its text, its cells and what they gave. |
 | Import a Jupyter notebook as a note… | `\NJ` |  |  | Makes a note of the notebook in front, or of one you choose: its text, its cells and what they gave, in order. |
 | Export with a profile… | `\NW` |  |  | Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one. |
