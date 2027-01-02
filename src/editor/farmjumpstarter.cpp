@@ -122,6 +122,6 @@ std::vector<std::string> parts_read(std::string_view out) {
 
 }  // namespace
 
-const FarmKind kFarmJumpstarter{"jumpstarter", "Jumpstarter", "jmp", "pip install jumpstarter-cli", list, read, command, parts, parts_read};
+const FarmKind kFarmJumpstarter{"jumpstarter", "Jumpstarter", "jmp", list, read, command, parts, parts_read};
 
 }  // namespace blit

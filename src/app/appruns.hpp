@@ -44,6 +44,9 @@ public:
     // A run has ended (Builds' run_over): kept, on a worker, and the list read again.
     // (env, whose: the values its command may set, which are not kept, and the configuration they are of: runfeed.hpp.)
     void over(const BuildRunOver& o, const std::vector<std::string>& env, const std::string& whose);
+    // The program a build that went well made: this machine's, else the one a
+    // run configuration names ("": neither is known).
+    std::string program_made();
     // The list read again from the project's state.db (the tab shown, a command).
     void refresh();
     // Its i-th row's run opened: its tab, else its output as kept.

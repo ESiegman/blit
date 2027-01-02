@@ -16,6 +16,7 @@
 #include "config.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
+#include "missing.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -38,7 +39,10 @@ void BazelFeature::ask(const std::string& root, std::function<void(std::string d
     const std::string here = remote ? there : root;
     const std::string cmd = project_env_exports(project_env(root, 0).vars) + "cd " + sh_word(here) + " && { command -v bazel >/dev/null 2>&1 || { echo " + kMissing + "; exit 1; }; } && { " + bazel_compile_db_command() + "; }";
     tasks_.host_run(host, {"sh", "-c", cmd}, remote ? std::string() : root, [this, here, host, then = std::move(then)](int status, const std::string& out, const std::string& err) {
-        if (out.starts_with(kMissing)) return then({}, "Bazel is not installed" + (host.empty() ? std::string() : " on " + host));
+        if (out.starts_with(kMissing)) {
+            missing_note("bazel", host);
+            return then({}, not_installed_quiet("Bazel", host));
+        }
         // (Its answer is long, a few KB a source: read off the main thread.)
         tasks_.job([here, status, out, err, then](std::stop_token) -> std::function<void()> {
             std::string why, db = bazel_compile_db(out, here, &why);

@@ -42,11 +42,11 @@ std::shared_ptr<const BinFile> file(const std::string& name) {
 
 // What it is asked is kept; what is typed is given at once; work is done there and then.
 struct Window : BinHost {
-    std::string said, refused, typed, picked, opened, gone, tabled, offered;
+    std::string asked_for, said, refused, typed, picked, opened, gone, tabled, offered;
     int choice = -1;
     u64 edited = ~0ull;
     size_t part = ~size_t{0};
-    int fills = 0, commits = 0;
+    int fills = 0;
     std::string listed;
     void filled() override { ++fills; }
     void say(const std::string& text, int) override { said = text; }
@@ -82,7 +82,13 @@ struct Window : BinHost {
         return tmp ? tmp : "/tmp";
     }
     std::string root() override { return dir; }
-    void earlier() override { ++commits; }
+    // (Chosen at once: `picked`, or a map alone.)
+    BinView* view = nullptr;
+    std::string map;
+    void earlier(const std::string& tab, const std::string&) override {
+        asked_for = tab;
+        if (!picked.empty() || !map.empty()) view->tab(tab)->against({.path = picked, .map = map, .name = picked.empty() ? "its map" : picked.substr(picked.rfind('/') + 1)});
+    }
     void problems(const std::string& title, std::vector<BuildProblem> found) override { listed = title + " " + std::to_string(found.size()); }
     std::string part_name, part_tab, taken, saved_as, saved;
     std::shared_ptr<const std::string> part_bytes;
@@ -95,8 +101,8 @@ struct Window : BinHost {
 struct Seen {
     Window w;
     BinView v;
-    explicit Seen(const std::string& name) : v(w, dir + "/" + name, name, file(name)) { v.show("Overview"); }
-    Seen(const std::string& name, std::shared_ptr<const BinFile> f) : v(w, {}, name, std::move(f)) { v.show("Overview"); }
+    explicit Seen(const std::string& name) : v(w, dir + "/" + name, name, file(name)) { w.view = &v, v.show("Overview"); }
+    Seen(const std::string& name, std::shared_ptr<const BinFile> f) : v(w, {}, name, std::move(f)) { w.view = &v, v.show("Overview"); }
     const std::string& text() const { return v.page().text; }
     u32 line_of(const std::string& has) const {
         const size_t at = text().find(has);
@@ -112,7 +118,7 @@ constexpr int kEnter = BinKey::kEnter, kBack = BinKey::kBack, kTab = BinKey::kTa
 
 void overview() {
     Seen s("prog-x64.elf");
-    s.want("overview", {" 1 Overview ", " 7 Compare ", " 8 Debug info ", " 9 Contents ", " 0 Checksums ", " Parts ", "prog-x64.elf \xC2\xB7 ELF \xC2\xB7 executable", "x86-64", "Libraries it needs  2", "libhelp.so", "not found here", "Ranges", "Segments", "LOAD"});
+    s.want("overview", {" 1 Overview ", " 7 Compare ", " 8 ABI ", " 9 Debug info ", " 0 Contents ", " Checksums ", " Parts ", "prog-x64.elf \xC2\xB7 ELF \xC2\xB7 executable", "x86-64", "Libraries it needs  2", "libhelp.so", "not found here", "Ranges", "Segments", "LOAD"});
     check("a strip of its sections", s.v.page().strip.blocks.size() > 10 && s.v.page().refs[s.v.page().strip.at] == BinPage::kNoRef);
     check("a page's lines and refs go together", s.v.page().refs.size() == static_cast<size_t>(std::count(s.text().begin(), s.text().end(), '\n')));
     s.press(kEnter, "libhelp.so");
@@ -135,7 +141,7 @@ void overview() {
     s.press(kTab, {}, true);
     check("and round to the last", s.v.front() == "Parts");
     s.press('0');
-    check("the tenth by 0", s.v.front() == "Checksums");
+    check("the tenth by 0", s.v.front() == "Contents");
     check("a click on a tab's word", s.v.click(0, 14, 1) && s.v.front() == "Sections");
     Seen a("libprog.a");
     a.want("an archive", {"Files in it  2", "prog.o", "x86-64 object"});
@@ -178,7 +184,7 @@ void sections() {
     // A tab picked from the list of those there are.
     s.v.choose_tab();
     check("nothing picked: where it was", s.v.front() == "Sections", std::string(s.v.front()));
-    check("the tabs listed", s.w.offered == "Overview|Sections|Hex|Symbols|Size|Instructions|Compare|Debug info|Contents|Checksums|Parts", s.w.offered);
+    check("the tabs listed", s.w.offered == "Overview|Sections|Hex|Symbols|Size|Instructions|Compare|ABI|Debug info|Contents|Checksums|Parts", s.w.offered);
     s.w.choice = 4;
     s.v.choose_tab();
     check("one picked", s.v.front() == "Size", std::string(s.v.front()));
@@ -308,7 +314,7 @@ void size() {
 void compare() {
     Seen s("prog-rv32.elf");
     s.v.show("Compare");
-    s.want("nothing yet", {"c chooses the file"});
+    s.want("nothing yet", {"c chooses what to compare prog-rv32.elf with"});
     s.w.picked = dir + "/prog-rv32.elf";
     s.press('c');
     s.want("the same", {"prog-rv32.elf \xE2\x87\x84 prog-rv32.elf: the same", "Bytes in memory  the same"});
@@ -328,7 +334,7 @@ void compare() {
     // Against another program.
     Seen t("prog-x64.elf");
     t.v.show("Compare");
-    static_cast<BinCompareTab*>(t.v.tab("Compare"))->put_file(dir + "/libhelp.so");
+    t.v.tab("Compare")->against({.path = dir + "/libhelp.so", .name = "libhelp.so"});
     t.want("another file", {"Sections", ".rodata", "new", "Symbols", "helped", "gone", "Libraries", "needed now"});
     t.press('t', {}, true);
     check("as a table", t.w.tabled.find("Kind\tName\tBefore\tAfter\tChange") != std::string::npos && t.w.tabled.find("symbol\tkTable\t-\t600\t+600") != std::string::npos, t.w.tabled);
@@ -340,7 +346,7 @@ void compare() {
     if (const size_t at = text.rfind(entry); at != std::string::npos) text[at + 8] = '\x18';
     const std::string grown = t.w.scratch() + "/grown.elf";
     check("a build of another size", fs_write(grown, text, &why), why);
-    static_cast<BinCompareTab*>(t.v.tab("Compare"))->put_file(grown);
+    t.v.tab("Compare")->against({.path = grown, .name = "grown.elf"});
     t.v.show("Compare");
     t.want("a static function's size", {"hidden (prog.c)"});
     t.press('7');
@@ -410,7 +416,7 @@ void again() {
     a.v.show("Symbols");
     a.press('v'), a.press('v'), a.press('s');
     a.v.show("Compare");
-    static_cast<BinCompareTab*>(a.v.tab("Compare"))->put_file(dir + "/libhelp.so");
+    a.v.tab("Compare")->against({.path = dir + "/libhelp.so", .name = "libhelp.so"});
     a.v.show("Hex", {BinGoal::kSymbol, [&] {
                          u32 i = 0;
                          while (a.v.file->symbols[i].name != "kTable") ++i;
@@ -619,6 +625,21 @@ void size_by() {
     s.w.picked = dir + "/help.c";
     s.press('c');
     s.want("one that is no program", {"help.c: "});
+    // Against a map alone, kept of an earlier build: by region, and only so.
+    Seen old("prog-rv32.elf");
+    old.v.show("Size");
+    old.press('b');
+    old.w.map = dir + "/../sizemap/before.map";
+    old.press('c');
+    old.want("against a map", {"from prog-rv32.map (LLD map), compared with its map", "c by itself"});
+    old.press('b');
+    old.want("no other way for it", {"from prog-rv32.map (LLD map), compared with its map"});
+    check("nor is one offered", old.text().find("b by") == std::string::npos, old.text());
+    Seen bare("prog-x64.elf");
+    bare.w.map = old.w.map;
+    bare.v.show("Size");
+    bare.press('c');
+    bare.want("a program with no map has nothing to set beside one", {"prog-x64.elf has no linker's map to set beside the one kept of that build"});
     // A program with nothing that says whose it is; an archive; a map alone.
     Seen m("prog-arm64.macho");
     m.v.show("Size");

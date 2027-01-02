@@ -50,6 +50,7 @@
 #include "fsio.hpp"
 #include "imagetabs.hpp"
 #include "matlabsession.hpp"
+#include "missing.hpp"
 #include "picturestore.hpp"
 #include "pysite.hpp"
 #include "remote.hpp"
@@ -1117,10 +1118,12 @@ void PlotsFeature::take() {
         fs_read(p.dir + "/" + name.substr(0, name.size() - 4) + ".title", &f.title);
         f.name = name.substr(0, name.size() - 4);
         bool far;  // (one fetched from another machine: a picture)
+        std::string host;
         {
             std::lock_guard lock(p.mu);
             const auto it = p.from.find(name);
             far = it != p.from.end();
+            if (far) host = it->second.host;
             f.page = far && it->second.page;
         }
         (far ? f.there : f.pid) = Plots::pid_of(f.name);
@@ -1128,7 +1131,13 @@ void PlotsFeature::take() {
         f.live = !f.axes.empty() && (far || alive(f.pid));  // (one there: until it is looked for and not found)
         if (far && f.live) p.asks_soon(f.name);
         f.page = f.page || fs_kind(p.dir + "/" + f.name + ".html") == 1;
-        if (fs_kind(p.dir + "/" + f.name + ".note") == 1 && fs_read(p.dir + "/" + f.name + ".note", &f.note) && !f.note.empty()) status_.notify(f.note, 1);
+        if (fs_kind(p.dir + "/" + f.name + ".note") == 1 && fs_read(p.dir + "/" + f.name + ".note", &f.note) && !f.note.empty()) {
+            if (const std::string key = said_not_installed(f.note); !key.empty()) {  // (vl-convert: offered for the Python that drew it)
+                missing_note(key, host);
+                f.note = f.note.substr(0, f.note.rfind(" in /")) + " on " + machine_name(host);
+            }
+            status_.notify(f.note, 1);
+        }
         p.figs.push_back(std::move(f));
     }
     p.at = p.figs.size() - 1;

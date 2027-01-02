@@ -163,6 +163,7 @@ struct FindBox {
         std::function<void(int)> chose_item;
         std::function<void(const std::string&)> typed_changed;
         std::function<void(std::vector<int>)> chose_marked;
+        std::function<bool(SDL_Keycode)> on_alt;
         bool as_given = false;
     };
     Last resume;

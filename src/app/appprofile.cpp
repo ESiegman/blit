@@ -41,6 +41,7 @@
 #include "fsio.hpp"
 #include "git.hpp"
 #include "look.hpp"
+#include "missing.hpp"
 #include "openmp.hpp"
 #include "topology.hpp"
 #include "profile.hpp"
@@ -790,7 +791,7 @@ void ProfileFeature::prof_stat() {
         if (stop.stop_requested()) return {};
         const std::string tsv = perf_stat_tsv(out);
         if (tsv.empty()) {
-            const std::string why = out.find("not found") != std::string::npos || out.empty() ? "perf is not installed" + (host.empty() ? std::string() : " on " + hop_label(host)) + ", or it counted nothing" : out.substr(0, out.find('\n'));
+            const std::string why = out.find("not found") != std::string::npos || out.empty() ? not_installed("perf", host) + ", or it counted nothing" : out.substr(0, out.find('\n'));
             kept->no(why);
             return [this, why] { status_.notify("perf stat: " + why); };
         }
@@ -824,7 +825,7 @@ void ProfileFeature::prof_topdown() {
         if (stop.stop_requested()) return {};
         const std::string where = host.empty() ? std::string("this machine") : host;
         kept->no(out.empty() ? "perf said nothing on " + where : out);  // (until it is read)
-        if (out.starts_with("blit: no perf")) return [this, where] { status_.notify("Top-down: perf is not installed on " + where, 1); };
+        if (out.starts_with("blit: no perf")) return [this, host] { status_.notify("Top-down: " + not_installed("perf", host), 1); };
         if (out.find("blit: no top-down metrics") != std::string::npos)
             return [this, where] { status_.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
         const std::vector<TopdownShare> shares = topdown_read(out);
@@ -3410,7 +3411,7 @@ void ProfileFeature::prof_energy() {
     // (Its joules kept at the commit checked out as it starts, for "What changed"; another machine's are its own.)
     const std::string built = workspace_.build_root(), root = feed_root(built.empty() ? r.dir : built, workspace_.open_folder());
     const std::string whose = r.name + (r.host.empty() ? std::string() : " on " + hop_label(r.host));
-    measure(doing, "measuring " + r.name + "'s energy", r, kept, [this, kept, cmd, dir = r.dir, name = r.name, last, doing, root, whose](std::stop_token stop) -> std::function<void()> {
+    measure(doing, "measuring " + r.name + "'s energy", r, kept, [this, kept, cmd, dir = r.dir, name = r.name, last, doing, root, whose, host = r.host](std::stop_token stop) -> std::function<void()> {
         std::string out, before_text, err;
         const GitHead at = git_head_read(root);
         fs_run(dir, cmd, &out, 1'800'000, stop);
@@ -3426,7 +3427,8 @@ void ProfileFeature::prof_energy() {
             if (a != std::string::npos) (void)fs_write(last, out.substr(a + 10, b == std::string::npos ? std::string::npos : b - a - 10), &err);
             (void)feed_keep_metrics(root, at, rapl_metrics(m, whose));
         }
-        const std::string why = rapl_why(m);
+        std::string why = rapl_why(m);
+        if (why.starts_with("perf is not installed")) why = not_installed("perf", host);
         if (why.empty()) kept->file = "energy.md", kept->text = kept->log = md;
         else kept->no(why);
         return [this, md, name, why, doing] {

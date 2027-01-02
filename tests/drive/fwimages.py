@@ -119,10 +119,10 @@ def test_the_images(t):
         rec[-1] = (-sum(rec[:-1])) & 0xFF
         hexl[1] = ":" + rec.hex().upper()
         t.write("fw/changed.hex", "\n".join(hexl))
-        b("open:" + p + "/fw.elf;settle;command:Compare the firmware image with another build…;text:fw.hex;key:Return;settle")
+        b("open:" + p + "/fw.elf;settle;command:Compare the firmware image with another build…;settle;frame;key:ctrl+U;text:" + p + "/fw.hex;key:Return;settle")
         lines = page(b)
         t.check("fw.elf with fw.hex: the same", (lines[0], hashed(lines[-1])), ("fw.elf \u21c4 fw.hex: the same", "Bytes in memory  the same (# in 1 range)"))
-        b("command:Compare the firmware image with another build\u2026;text:changed.hex;key:Return;settle")
+        b("command:Compare the firmware image with another build\u2026;settle;frame;key:ctrl+U;text:" + p + "/changed.hex;key:Return;settle")
         lines = page(b)
         t.check("fw.elf with a changed HEX: one byte", [lines[0]] + [hashed(l) for l in lines[-2:]], ["fw.elf \u21c4 changed.hex", "Bytes in memory  1 difference", "  \u25b8 0x08000000  #  differ  " + lines[-1].split("  ")[-1]])
         b(("key:cmd+Down" if t.mac else "key:ctrl+End") + ";key:Return;frame")  # (the last row: Cmd+Down on a Mac)

@@ -10,6 +10,7 @@
 
 #include "appasicflow.hpp"
 #include "app.hpp"
+#include "appbinary.hpp"
 #include "appcommands.hpp"
 #include "apppanel.hpp"
 #include "apppgo.hpp"
@@ -38,6 +39,7 @@
 #include "appflashlayout.hpp"
 #include "appartifacts.hpp"
 #include "appruns.hpp"
+#include "runfeed.hpp"
 #include "sweepagain.hpp"
 #include "appfpgamsg.hpp"
 #include "appvariant.hpp"
@@ -202,6 +204,8 @@ struct App::BuildUi final : Builds::Host {
         if (!o.stopped) app.flash_layout().built(o.kind, o.log, o.status, o.started_at);
         if (o.kind == "synthesis" || (o.kind.empty() && !fpga_tool(o.cmd).empty())) app.flashing().synthesis_over(o.name, o.status == 0 && !o.stopped);
         if (o.status == 0 && !o.stopped) app.artifacts().built(o.name, o.kind, o.dir);
+        // (A task's: a command that is none, such as a commit built in a copy, has no `cmd`.)
+        if (o.status == 0 && !o.stopped && !o.cmd.empty() && feed_kind(o.kind, o.name, o.cmd) == "build") app.binary().built(app.runs().program_made(), o.started_at);
     }
     void run_closed(u64 doc) override { app.run_closed(doc); }
     void test_ended(u64 doc) override { app.testing().ended(doc); }

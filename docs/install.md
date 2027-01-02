@@ -318,7 +318,7 @@ installs (grammars, local history, plugins) in `~/.local/share/blit`
 for a project in its state folder, `~/.local/state/blit`
 (`$XDG_STATE_HOME`; `~/Library/Application Support/blit` on a Mac):
 `projects/NAME-HASH/`, named for the project's folder and a hash of its
-whole path, holds its kept profiles, benchmark results, size maps, ILA
+whole path, holds its kept profiles, benchmark results, kept builds, ILA
 captures, wave views, GPU dumps and captures, and the files [a build on
 another machine sent back](remote.md#files-a-build-sends-back). Nothing of that is written
 into the project, so there is nothing to keep out of git.
@@ -513,7 +513,11 @@ clang and clang++) of two versions, clangd, clang-tidy or clang-format
 from another LLVM than clang, pip3 installing for another Python than
 python3, cargo and rustc of two toolchains, and a build folder of the
 project (one with a CMakeCache.txt) whose C and C++ compilers differ or
-whose compiler is gone. Then PATH's own faults (an empty entry, which
+whose compiler is gone. Then the ones of that list this machine does not
+have, each with an **Install** button where blit knows how to install it
+(Enter on its line, or a click; it asks first, as
+[everywhere](editing.md#programs-it-runs)); `blit --doctor` prints the
+same list, and says which of them blit can install. Then PATH's own faults (an empty entry, which
 searches the current folder; a relative folder; one not there; one given
 twice) and every program in more than one of its folders, the first the
 one that runs; and the same of `LD_LIBRARY_PATH` on Linux

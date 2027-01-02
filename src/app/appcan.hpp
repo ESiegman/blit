@@ -4,8 +4,14 @@
 // takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
 #include "deviceaccess.hpp"
 #include "panelhost.hpp"
+#include "pythonaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -17,7 +23,7 @@ struct CanNetwork;
 
 class CanFeature {
 public:
-    CanFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices);
+    CanFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices, PythonAccess& python);
     ~CanFeature();
     void open_log();
     void watch();
@@ -48,11 +54,16 @@ private:
     std::string say(const struct CanFrame& f) const;  // through the database
     void fill(bool front = false);
     void start(const std::string& iface, CanNetwork network);
+    void with_python(const std::string& bus, std::function<void()> then);
+    std::string no_python_can() const;  // said, and offered
+    void send(const std::string& bus, const std::string& frame, std::vector<std::string> argv);
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     DeviceAccess& devices_;
+    PythonAccess& python_;
+    std::string exe_;  // the project's Python, for a bus python-can speaks to ("": the PATH's python3)
     std::shared_ptr<CanUi> ui_;
     std::unique_ptr<CanReplay> replay_;
 };

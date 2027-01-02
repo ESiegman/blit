@@ -22,13 +22,13 @@ lock = threading.Lock()
 def say(s):
     with lock:
         print(s, flush=True)
-def need(name, package):
+def need(name):
     try:
         return __import__(name, fromlist=["x"])
     except ImportError:
-        sys.exit("python3 has no %s (pip install %s)" % (name, package))
+        sys.exit("No module named '%s'" % name)
 if kind == "can":
-    can = need("can", "python-can")
+    can = need("can")
     more = {"bitrate": int(args[2])} if int(args[2]) else {}
     bus = can.Bus(interface=args[0], channel=args[1], **more)
     def hear():
@@ -41,14 +41,14 @@ if kind == "can":
         data = bytes.fromhex(w[3] if len(w) > 3 else "")
         bus.send(can.Message(arbitration_id=int(w[1], 16), is_extended_id=w[2] == "1", is_fd=len(data) > 8, data=data))
 elif kind == "spidev":
-    spi = need("spidev", "spidev").SpiDev()
+    spi = need("spidev").SpiDev()
     b, c = args[0].rsplit("spidev", 1)[1].split(".")
     spi.open(int(b), int(c))
     spi.max_speed_hz, spi.mode = int(args[1]), int(args[2])
     def do(w):
         say("rx " + bytes(spi.xfer2(list(bytes.fromhex(w[1])))).hex())
 elif kind == "ftdi":
-    ctl = need("pyftdi.spi", "pyftdi").SpiController(cs_count=int(args[3]) + 1)
+    ctl = need("pyftdi.spi").SpiController(cs_count=int(args[3]) + 1)
     ctl.configure(args[0])
     port = ctl.get_port(cs=int(args[3]), freq=int(args[1]), mode=int(args[2]))
     def do(w):
@@ -66,11 +66,13 @@ for line in sys.stdin:
 struct SpiWay {
     std::string_view starts;  // how its devices are written
     const char* helper;       // kHelper's kind
+    const char* module;       // what it needs of Python
+    const char* package;      // and where that comes from
     const char* usb;          // the desk's kind of device, for one on USB (probes.cpp)
 };
 constexpr SpiWay kSpiWays[] = {
-    {"/dev/spidev", "spidev", ""},
-    {"ftdi://", "ftdi", "ftdi"},
+    {"/dev/spidev", "spidev", "spidev", "spidev", ""},
+    {"ftdi://", "ftdi", "pyftdi.spi", "pyftdi", "ftdi"},
 };
 
 std::string bare_hex(std::string_view bytes) {
@@ -87,6 +89,11 @@ std::string hz_words(u32 hz) {
 }
 
 }  // namespace
+
+bool packet_uses_python(const PacketLink& l) {
+    std::string interface, channel;
+    return l.kind == PacketLink::kCan ? can_python(l.at, &interface, &channel) : l.kind == PacketLink::kSpi && l.command.empty();
+}
 
 bool packet_way(const PacketLink& l, const SerialPortId& port, const SerialConfig& serial, PacketWay* out, std::string* why) {
     PacketWay w;
@@ -111,6 +118,7 @@ bool packet_way(const PacketLink& l, const SerialPortId& port, const SerialConfi
             std::string interface, channel;
             if (can_python(l.at, &interface, &channel)) {
                 w.link.argv = {"python3", "-u", "-c", kHelper, "can", interface, channel, std::to_string(l.hz)};
+                w.module = "can", w.package = "python-can";
                 w.link.input = w.says_ready = true;
             } else {
                 w.link.argv = can_watch_argv(l.at);
@@ -134,6 +142,7 @@ bool packet_way(const PacketLink& l, const SerialPortId& port, const SerialConfi
             if (!way) return *why = l.name + ": an SPI device is /dev/spidevB.C, ftdi://... or {\"command\": [...]}, not " + l.at, false;
             w.claim.device.kind = way->usb;
             w.link.argv = {"python3", "-u", "-c", kHelper, way->helper, l.at, std::to_string(l.hz), std::to_string(l.mode), std::to_string(l.cs)};
+            w.module = way->module, w.package = way->package;
             w.link.input = w.says_ready = true;
             break;
         }

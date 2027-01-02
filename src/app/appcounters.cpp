@@ -39,6 +39,7 @@
 #include "linecontend.hpp"
 #include "look.hpp"
 #include "memplace.hpp"
+#include "missing.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -330,7 +331,7 @@ void CountersFeature::contention() {
         }
         const i64 made = run.host.empty() ? file_stamp(run.there) : 0;
         const bool debug = std::ranges::any_of(modules, [](const ContendModule& m) { return m.info != nullptr; });
-        const std::string said = !got.error.empty() ? "Contended cache lines: " + got.error
+        const std::string said = !got.error.empty() ? "Contended cache lines: " + (got.error == "perf is not installed" ? not_installed("perf", run.host) : got.error)
                                  : got.lines.empty() ? run.name + ": no cache line was seen going from one CPU's cache to another's"
                                                      : run.name + ": " + std::to_string(got.lines.size()) + (got.lines.size() == 1 ? " contended cache line, " : " contended cache lines, ") +
                                                            (fields ? std::to_string(fields) + (fields == 1 ? " field" : " fields") + " of its source on them" : debug ? "whose fields are not known" : "whose fields are not known: build it with -g");

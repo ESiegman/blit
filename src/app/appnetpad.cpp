@@ -25,6 +25,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "mainqueue.hpp"
+#include "missing.hpp"
 #include "netlog.hpp"
 #include "process.hpp"
 #include "render.hpp"
@@ -283,7 +284,7 @@ void NetPadFeature::ask_http(const std::shared_ptr<Run>& r) {
         wipe(&curl.input);
         if (closing.stop_requested()) return {};
         auto a = std::make_shared<HttpAnswer>();
-        if (code == kProcessFailed) a->why = "curl is not installed here";
+        if (code == kProcessFailed) a->why = not_installed_quiet("curl", "");
         else *a = http_answer(r->ask.http, code, out, err);
         auto view = std::make_shared<ViewText>(net_reply_view(r->ask, *a, took));
         return [this, r, a, view, took, missing = code == kProcessFailed] {

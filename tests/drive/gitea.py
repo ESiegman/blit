@@ -232,4 +232,4 @@ def test_no_curl(t):
     with Forge("gitea") as f:
         poem = project(t, f)
         out = [l for l in lines(t, PRS, poem, env={"PATH": path_without(t, "curl")}) if l.startswith("blit: ")]
-        t.check("curl not installed: said", out[-1:], ["blit: curl, which blit asks %s with, is not installed here" % f.host])
+        t.check("curl not installed: said", out[-1:], ["blit: curl is not installed on %s, which blit asks %s with" % (t.machine, f.host)])

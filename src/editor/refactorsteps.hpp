@@ -6,6 +6,7 @@
 // down. The plan read, a line of it changed (a step noted as finished), a
 // first plan written from a name's uses, and the "Refactors" tab's lines.
 // Pure: refactorcount.hpp counts, apprefactorsteps.cpp shows it.
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -23,11 +24,13 @@ struct RefactorStep {
     // words and pieces of text, in the case they are written in, patterns
     // in Vim's syntax, and the files that have none of `lacks`.
     std::vector<std::string> words, texts, patterns, lacks;
+    std::optional<std::string> to;  // the new text in their place (a pattern's: as :s takes it), where the plan names one
     bool gone = false;      // the files themselves are to go: each still there counts
     i64 was = -1;           // how many there were at the start (-1: not said)
     std::string done;       // the day it was finished, or anything said there ("": it is not)
     u32 line = 0;           // its [[step]], from 1
     bool counted() const { return gone || !words.empty() || !texts.empty() || !patterns.empty() || !lacks.empty(); }
+    bool replaces() const { return !words.empty() || !texts.empty() || !patterns.empty(); }  // it searches for text, which another can replace
     std::string key() const;  // what it counts, as one text: two that differ count anew
 };
 struct RefactorMistake {
@@ -49,6 +52,15 @@ bool refactor_read(std::string_view text, RefactorLongPlan* out);
 // writes it ("": taken out), the rest of it as it was. "": it could not be
 // (the step is not a [[step]] of its own, or the file has a mistake).
 std::string refactor_set(std::string_view text, size_t step, std::string_view key, std::string_view value);
+
+// A string as TOML writes it. And why `to` cannot be a step's new text ("":
+// it can): a word or a text it searches for is in it.
+std::string refactor_quoted(std::string_view s);
+std::string refactor_to_wrong(const RefactorStep& s, std::string_view to);
+// What a step searches for, in a few words ("Widget and 2 more"), and the
+// title of its replacement ("Replace Widget with Panel: The core").
+std::string refactor_searched(const RefactorStep& s);
+std::string refactor_title(const RefactorStep& s);
 
 // What is left of a step.
 struct RefactorPlace {
@@ -78,8 +90,10 @@ std::string refactor_said(const RefactorPlace& p);
 
 // A plan to start from: a step for each part of the project that has uses
 // of `name` (files: each file's path and its uses), and a last one that
-// holds everywhere. exclude: globs whose files were left out of it.
-std::string refactor_start(const std::string& name, const std::vector<std::pair<std::string, u64>>& files, const std::vector<std::string>& all, const std::vector<std::string>& exclude);
+// holds everywhere. exclude: globs whose files were left out of it. to: the
+// new text, if it is known.
+std::string refactor_start(const std::string& name, const std::vector<std::pair<std::string, u64>>& files, const std::vector<std::string>& all, const std::vector<std::string>& exclude,
+                           const std::optional<std::string>& to = {});
 // The name of its file, without the ending ("old_api" -> "old-api").
 std::string refactor_file_name(const std::string& name);
 

@@ -26,6 +26,7 @@
 #include "fwimage.hpp"
 #include "job.hpp"
 #include "mainqueue.hpp"
+#include "missing.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -212,7 +213,7 @@ void FwImageFeature::readback() {
             for (const FlashReadBack::Piece& p : r.pieces) ::remove(p.file.c_str());
             if (e.code == 0 && whole) return compare(std::move(got), {});
             const std::string said = tool_error(e.err);
-            compare(nullptr, e.code == 127 ? r.tool + " is not installed (it reads the flash back)" : r.tool + " could not read the flash back" + (said.empty() ? std::string() : ": " + said));
+            compare(nullptr, e.code == 127 ? not_installed(r.tool, "") + " (it reads the flash back)" : r.tool + " could not read the flash back" + (said.empty() ? std::string() : ": " + said));
         };
         return readback_run(b, std::move(spec), size_text(want->total()), r.tool);
     }
@@ -234,7 +235,7 @@ void FwImageFeature::readback() {
             ::remove(file.c_str());
             if (!whole) {
                 const std::string said = tool_error(e.err);
-                return compare(nullptr, e.code == 127 ? std::string("esptool is not installed (it reads an ESP32's flash back)") : "esptool could not read the flash back" + (said.empty() ? std::string() : ": " + said));
+                return compare(nullptr, e.code == 127 ? not_installed("esptool", "") + " (it reads an ESP32's flash back)" : "esptool could not read the flash back" + (said.empty() ? std::string() : ": " + said));
             }
             if (!fw_read(std::move(bytes), "esp", got.get(), &no)) return compare(nullptr, "The flash has no program at " + hex_u64(esp_at) + ": " + no);
             compare(std::move(got), {});
@@ -265,7 +266,7 @@ void FwImageFeature::readback() {
         }
         if (e.code != 0 || !whole) {
             const std::string said = tool_error(e.err);
-            return compare(nullptr, e.code == -1 ? std::string("OpenOCD is not installed (it reads the flash back)") : "OpenOCD could not read the flash back" + (said.empty() ? std::string() : ": " + said));
+            return compare(nullptr, e.code == -1 ? not_installed("openocd", "") + " (it reads the flash back)" : "OpenOCD could not read the flash back" + (said.empty() ? std::string() : ": " + said));
         }
         compare(std::move(got), {});
     };

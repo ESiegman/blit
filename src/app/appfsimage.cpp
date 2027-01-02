@@ -26,6 +26,7 @@
 #include "fsimage.hpp"
 #include "fsio.hpp"
 #include "mdtext.hpp"
+#include "missing.hpp"
 #include "uri.hpp"
 
 namespace blit {
@@ -136,10 +137,10 @@ void EspFeature::fs_build() {
         // (What is flashed is an image built well, at the address it was built
         // for: one being written over is that no more.)
         if (fs_last_.out == out) fs_last_ = {};
-        tasks_.run_command(root, esp_tools_sh() + fs_build_command(b), std::string("Build the ") + fs_kind_name(kind) + " image (" + name + ")", [this, last = FsLast{kind, out, size, offset, esp, name}, kind](int status) {
+        tasks_.run_command(root, esp_tools_sh() + fs_build_command(b), std::string("Build the ") + fs_kind_name(kind) + " image (" + name + ")", [this, last = FsLast{kind, out, size, offset, esp, name}, kind, host = host_of(root)](int status) {
             if (status == 127)
-                return status_.notify(std::string(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs (or ESP-IDF's spiffsgen.py)" : "mtools (or ESP-IDF's fatfsgen.py)") +
-                                  " is not installed",
+                return status_.notify(not_installed(kind == FsKind::kLittlefs ? "mklittlefs" : kind == FsKind::kSpiffs ? "mkspiffs" : "mtools", host) +
+                                  (kind == FsKind::kSpiffs ? " (nor ESP-IDF's spiffsgen.py)" : kind == FsKind::kFat ? " (nor ESP-IDF's fatfsgen.py)" : ""),
                               1);
             if (status != 0) return status_.notify("The image was not built: the output is in its tab", 1);
             fs_last_ = last;
@@ -184,7 +185,7 @@ void EspFeature::fs_flash() {
 
 void EspFeature::fs_put(const DeviceClaim& want, const std::string& command) {
     device_run(devices_, tasks_, status_, want, workspace_.work_root(), command, "Flash the filesystem image (" + fs_last_.name + ")", DeviceAfter::kAsWas, [this, esp = fs_last_.esp](int status) {
-        if (status == 127) return status_.notify(esp ? "esptool is not installed" : "picotool is not installed", 1);
+        if (status == 127) return status_.notify(not_installed_for(esp ? "esptool" : "picotool", workspace_.work_root()), 1);
         if (status != 0) return status_.notify("The filesystem image was not written: the output is in its tab", 1);
         status_.notify("The filesystem image is on the board");
     });

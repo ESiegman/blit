@@ -1056,11 +1056,11 @@ def test_code_actions_by_use(t):
     setup(t)
     t.env["BLIT_STATE_DB"] = t.path("state/state.db")  # (kept from one run to the next)
     here = "diagwait;key:Down;key:Down;key:alt+Return;lspwait;"
-    t.check("why the first is there", got(t, here + "findfoot"), "fixes a problem here \u00b7 the language server's choice")
+    t.check("why the first is there", got(t, here + "findfoot").split(": ", 1)[-1], "its edit first \u00b7 fixes a problem here \u00b7 the language server's choice")
     for _ in range(3):
         got(t, here + "text:comment;key:Return;lspwait;lsptext")
     t.check("one picked three times goes above the others, not above the fix", got(t, here + "finddump"), "pick [] 4 : >Replace WARN with NOTE Add a comment above Make it capitals Not now (it never is)")
-    t.check("and says so", got(t, here + "key:Down;findfoot"), "used 3 times")
+    t.check("and says so", got(t, here + "key:Down;findfoot").split(": ", 1)[-1], "its edit first \u00b7 used 3 times")
     t.check("what cannot be done now: last, and says so", got(t, here + "key:Up;findfoot"), "cannot be done now")
     t.write("fixed.lua", read(t.path("init.lua")) + "blit.opt.editor.likeliest_first = false\n")
     t.check("editor.likeliest_first off: the server's order", got(t, here + "finddump", init="fixed"), "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")

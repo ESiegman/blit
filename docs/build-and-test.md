@@ -200,6 +200,9 @@ much is kept and how much of that is pinned. A run whose files have gone
 stays in the list with its command, its commit, its output's end, and the
 names and sizes of the files it had.
 
+The programs a project's builds make are kept too, one a commit, to compare
+a later build with: see [An earlier build](binaries.md#an-earlier-build).
+
 **Shift+X**, or "Clean up the files of finished runs…" (`\` r -), deletes
 files when you ask: those that belong to no run (left
 by a blit that ended while it wrote them), those of runs more than 30 days

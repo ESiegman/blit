@@ -4,7 +4,9 @@
 // install it there: the machine's own package manager (pacman, apt, dnf,
 // Homebrew), uv's tools for Python's, and for a program whose Python
 // packages are not there (rocprof-compute's analyze), a venv of blit's
-// with its requirements, which blit then runs it with. The machine is
+// with its requirements, which blit then runs it with. A Python package a
+// project's own Python needs (python_need: cocotb, mutmut) goes into that
+// one's environment, by its pip or uv. The machine is
 // asked what it has once (install_probe), then the package lists whether
 // the package is there, how big and from where (install_plan), so the
 // offer can say so before anything is fetched. Each step runs through
@@ -50,6 +52,13 @@ InstallHost install_probe_read(std::string_view said);
 // Whether blit knows any way to install a program or need ("rocprof-compute",
 // "rocprof-compute:python"), wherever it is.
 bool install_known(std::string_view key);
+// Every name the table has a way for, in its order (the tests: none twice).
+std::vector<std::string> install_names();
+// Whether one of its ways is this machine's (its package managers, as
+// probed or install_managers_here): its lists may still not have it.
+bool install_ways(std::string_view key, const InstallHost& h);
+// The package managers on this machine, looked for without running any.
+std::vector<std::string> install_managers_here();
 // The name an offer gives it: "rocprof-compute", "rocprof-compute's Python packages".
 std::string install_title(std::string_view key);
 

@@ -272,12 +272,13 @@ library or object); Enter copies the line.
 "Inspect a binary…" (`\Ci`) opens the program, library or object file in
 front, or one chosen, in the [binary inspector](binaries.md): its sections,
 bytes, symbols with the library or object each is from, sizes and
-instructions. "Compare two builds' sizes…" (`\CI`) asks for two files (the
-older first) and lists each section and symbol that changed there,
-the largest change first and those edited that kept their size last, with
-the change in all. "Check the ABI against
+instructions. "Compare two builds' sizes…" (`\CI`) compares the project's
+program with [an earlier build](binaries.md#an-earlier-build) of it (one
+kept, a commit, or any file) and lists each section and symbol that changed
+there, the largest change first and those edited that kept their size last,
+with the change in all. "Check the ABI against
 an earlier commit…" (`\CE`) and "Check the ABI against another build…"
-(`\CY`) say what in a library breaks the programs built against the older
+(`\CY`) choose it in the same way, and say what in a library breaks the programs built against the older
 one, each change at its line of source, by libabigail or
 abi-compliance-checker ([ABI](binaries.md#abi)).
 
