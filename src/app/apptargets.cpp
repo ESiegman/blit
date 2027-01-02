@@ -54,6 +54,7 @@
 #include "paths.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appleader.hpp"
 #include "appcommands.hpp"
 #include "apppanel.hpp"
@@ -695,7 +696,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
 struct LabAction {
     const char* label;
     char key;
-    const char* command;
+    std::string command;
 };
 
 // A USB device a target is reached through: its vendor's id, its product's
@@ -837,12 +838,19 @@ LabAction setup_of(const LabTarget& t) {
     return a;
 }
 
+// What a card's action runs: a machine's Connect goes to that machine
+// ("\x07" and its host: App::lab_run), not to the list of them.
+std::string command_on(const LabTarget& t, const std::string& command) {
+    return t.kind == LabTarget::kRemote && command == "Connect to a server\xE2\x80\xA6" ? "\x07" + t.host : command;
+}
+
 // A card's buttons: its kind's, or, not set up, the one that sets it up.
 std::vector<LabAction> card_actions(const std::vector<LabTarget>& targets, const std::vector<UsbDevice>& usb, size_t i) {
     if (i >= targets.size()) return {};
     const LabTarget& t = targets[i];
     if (!usable(t, usb)) return {setup_of(t)};
     std::vector<LabAction> out = kind_of(t.kind).actions;
+    for (LabAction& a : out) a.command = command_on(t, a.command);
     // (Its board plugged in, its toolchain not here: setting that up comes
     // first, in Build's place; a board reached through its boot ROM alone
     // has no debugger, so no Debug.)
@@ -1183,9 +1191,9 @@ void App::lab_looked(LabFound& found) {
     for (const std::string& h : hosts) {
         LabTarget t;
         t.kind = LabTarget::kRemote;
-        t.name = h;
+        t.name = hop_label(h);
         t.host = h;
-        t.sub = "ssh \xC2\xB7 remote machine";
+        t.sub = std::string(hop_what(h)) + " \xC2\xB7 " + (!hop_host(h) ? "remote machine" : hop_machine(h).empty() ? std::string(kThisMachine) : "on " + hop_label(hop_machine(h)));
         u.targets.push_back(std::move(t));
     }
     u.scanning = false;
@@ -1229,6 +1237,10 @@ bool App::lab_ready(int kind) const {
 bool App::lab_run(const std::string& command) {
     if (command.starts_with("\x04")) {
         installs().offer(command.substr(1), "");
+        return true;
+    }
+    if (command.starts_with("\x07")) {
+        remote().machine_go(command.substr(1));
         return true;
     }
     return command_by_title(command);
@@ -1390,7 +1402,7 @@ std::vector<std::pair<std::string, std::string>> App::lab_menu(size_t i) const {
         if (c.find("perf stat") != std::string_view::npos && !is_remote(build_root())) continue;  // (Linux's perf: none on a Mac)
 #endif
         if (rom && (c == "Start or continue debugging" || c == "Attach to the running board" || c == "Show the peripherals" || c == "Open the board's RTT")) continue;  // (a boot ROM: no debugger)
-        out.emplace_back(label, command);
+        out.emplace_back(label, command_on(t, command));
     }
     return out;
 }

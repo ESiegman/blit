@@ -36,9 +36,11 @@ struct NoteHeading;
 struct NoteHit;
 struct NoteLink;
 struct NoteMoved;
+struct NotePart;
 struct NoteRow;
 struct NoteSources;
 struct NoteTagAt;
+struct NoteTyping;
 struct TextBox;
 
 class NoteLinksFeature {
@@ -85,7 +87,7 @@ public:
     u64 gen(Tab t);
     void panel_draw(Tab t, TextBox& box, bool focused);
     bool panel_key(Tab t, const SDL_KeyboardEvent& k);
-    void panel_click(Tab t, int row, const SDL_MouseButtonEvent& b);
+    void panel_click(Tab t, int row, int col, const SDL_MouseButtonEvent& b);
     void panel_wheel(Tab t, float dy);
 
     bool busy() const { return under_way_ > 0; }  // (the tests)
@@ -104,6 +106,11 @@ private:
     void open_row(Tab t);
     void fold_row(Tab t, int open);  // (1 open, 0 shut, -1 the other way)
     void link_mention();
+    void link_marked();
+    void mark_row(u32 row);  // (a note's row, or the section's: all in it)
+    void mark_all();
+    bool complete_part(const NoteTyping& at, const std::string& line, u64 start, const std::string& in, std::vector<CompletionItem>* out);
+    const std::vector<NotePart>& parts_of(const std::string& note);
     template <class T>
     void look_up(T work);  // (the index asked on a worker; what it gives back then run here)
 
@@ -121,6 +128,8 @@ private:
     std::shared_ptr<const NoteNames> names_;  // (for completing: kept as the notes change, once asked for)
     u64 names_gen_ = 1;
     std::shared_ptr<NotesFiles> files_;  // (where the folder's other files are, by name)
+    struct Parts;
+    std::unique_ptr<Parts> parts_;  // (what a link can go to in the note last named with a #)
     bool names_asked_ = false, names_wanted_ = false;
     std::unique_ptr<View> views_[2];
     u32 under_way_ = 0;  // (questions not answered yet)

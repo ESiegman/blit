@@ -2,21 +2,21 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
 #include <span>
 
 #include "common.hpp"
+#include "hops.hpp"
 
 namespace blit {
 
 namespace {
 
-// A batch system: its listing, a line a running job of the user's, its
-// fields between bars (the name last, as it may hold one).
+// A batch system, whose list (hops.cpp) is a line a running job of the
+// user's, its fields between bars (the name last, as it may hold one).
 struct Queue {
     std::string_view scheme;  // hops.hpp's
     const char* name;
-    const char* program;
-    const char* list;  // sh
     // The line's fields, read.
     void (*read)(std::span<const std::string> f, std::vector<JobNode>* out);
 };
@@ -35,61 +35,41 @@ void condor_line(std::span<const std::string> f, std::vector<JobNode>* out) {
 
 constexpr size_t kFields = 5;
 constexpr Queue kQueues[] = {
-    {"slurm", "Slurm", "squeue", "squeue --me --noheader --states=RUNNING --format=\"%i|%N|%M|%P|%j\"", slurm_line},
-    {"condor", "HTCondor", "condor_q",
-     "condor_q -constraint \"JobStatus == 2\" -format \"%d.\" ClusterId -format \"%d|\" ProcId -format \"%s|||\" RemoteHost "
-     "-format \"%s\\n\" \"ifThenElse(JobBatchName is undefined, Cmd, JobBatchName)\"",
-     condor_line},
+    {"slurm", "Slurm", slurm_line},
+    {"condor", "HTCondor", condor_line},
 };
-constexpr std::string_view kMark = "BLIT-QUEUE ", kFailed = "BLIT-FAILED";
 
 bool digits(std::string_view s) { return !s.empty() && std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; }); }
 
 }  // namespace
 
-std::string job_nodes_script() {
-    std::string s;
-    for (const Queue& q : kQueues)
-        s += "if command -v " + std::string(q.program) + " >/dev/null 2>&1; then echo \"" + std::string(kMark) + std::string(q.scheme) + "\"; " + q.list + " 2>&1 || echo " +
-             std::string(kFailed) + "; fi; ";
-    return s;
-}
-
-JobNodes job_nodes_read(std::string_view out) {
+JobNodes job_nodes_read(std::string_view scheme, int code, std::string_view out, std::string_view err) {
     JobNodes all;
-    const Queue* q = nullptr;
+    const auto* q = std::ranges::find(kQueues, scheme, &Queue::scheme);
+    if (q == std::end(kQueues) || out.starts_with(kHopNone)) return all.missing = true, all;
     std::string said;  // (the last line that was no job)
-    while (!out.empty()) {
-        const size_t nl = out.find('\n');
-        const std::string_view line = out.substr(0, nl);
-        out.remove_prefix(nl == std::string_view::npos ? out.size() : nl + 1);
-        if (line.starts_with(kMark)) {
-            const auto it = std::ranges::find(kQueues, line.substr(kMark.size()), &Queue::scheme);
-            q = it == std::end(kQueues) ? nullptr : it;
-            if (q) all.asked.push_back(q->name);
-            said.clear();
-            continue;
+    const auto each = [&](std::string_view text, bool rows) {
+        while (!text.empty()) {
+            const size_t nl = text.find('\n');
+            const std::string_view line = text.substr(0, nl);
+            text.remove_prefix(nl == std::string_view::npos ? text.size() : nl + 1);
+            if (line.empty()) continue;
+            std::vector<std::string> f;
+            std::string_view rest = line;
+            while (rows && f.size() + 1 < kFields) {
+                const size_t bar = rest.find('|');
+                if (bar == std::string_view::npos) break;
+                f.emplace_back(rest.substr(0, bar));
+                rest.remove_prefix(bar + 1);
+            }
+            f.emplace_back(rest);
+            if (f.size() < kFields || f[0].empty() || f[0].front() < '0' || f[0].front() > '9') said = std::string(line);
+            else q->read(f, &all.nodes);
         }
-        if (!q || line.empty()) continue;
-        if (line == kFailed) {
-            if (all.why.empty()) all.why = said.empty() ? std::string(q->program) + " failed" : said;
-            continue;
-        }
-        std::vector<std::string> f;
-        std::string_view rest = line;
-        while (f.size() + 1 < kFields) {
-            const size_t bar = rest.find('|');
-            if (bar == std::string_view::npos) break;
-            f.emplace_back(rest.substr(0, bar));
-            rest.remove_prefix(bar + 1);
-        }
-        f.emplace_back(rest);
-        if (f.size() < kFields || f[0].empty() || f[0].front() < '0' || f[0].front() > '9') {
-            said = std::string(line);
-            continue;
-        }
-        q->read(f, &all.nodes);
-    }
+    };
+    each(out, true);
+    each(err, false);
+    if (code != 0) all.why = said.empty() ? std::string(q->name) + " gave no list" : said;
     return all;
 }
 

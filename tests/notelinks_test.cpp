@@ -84,7 +84,7 @@ std::string typing(const std::string& line) {  // (^ the cursor)
     l.erase(at, 1);
     NoteTyping t;
     if (!note_typing(l, at, &t)) return "no";
-    return l.substr(t.from, at - t.from) + "," + l.substr(at, t.tail);
+    return l.substr(t.from, at - t.from) + "," + l.substr(at, t.tail) + (t.part ? " of " + l.substr(t.name, t.name_to - t.name) : "") + (t.more ? " more" : "");
 }
 
 void test_typed() {
@@ -93,7 +93,14 @@ void test_typed() {
     check("its ]] there", typing("see [[Comp^]] and"), "Comp,]]");
     check("inside one", typing("see [[Comp^ilers]] and"), "Comp,ilers]]");
     check("its text", typing("[[Compilers|the ^]]"), "no");
-    check("its heading", typing("[[Compilers#P^]]"), "no");
+    check("its heading", typing("[[Compilers#P^]]"), "P,]] of Compilers");
+    check("just after the #", typing("see [[Papers:Groups#^"), ", of Papers:Groups");
+    check("a heading of this note", typing("[[#Par^"), "Par, of ");
+    check("one in another: the last", typing("![[Compilers#Parsing#Tr^ees#x]]"), "Tr,ees#x]] of Compilers");
+    check("its heading, a text after it", typing("[[Compilers#P^ars|the class]]"), "P,ars of Compilers more");
+    check("in a table", typing("| [[Compilers#P^ars\\|the class]] |"), "P,ars of Compilers more");
+    check("a text no ]] ends", typing("| [[Compilers#P^ | b |"), "P, of Compilers");
+    check("its text, after a heading", typing("[[Compilers#P|the ^]]"), "no");
     check("after it", typing("[[Compilers]] ^"), "no");
     check("another line's end, no ]]", typing("[[Comp^ and more"), "Comp,");
     check("escaped", typing("\\[[Comp^"), "no");
@@ -154,6 +161,47 @@ void test_blocks() {
     check("a name for one", note_block_name(n, "16 baud, a **Bit** long"), "baud-a-bit-long");
     check("one that is taken", note_block_name(n, "The first item of it, which is long"), "the-first-item-of-it-2");
     check("one with no words", note_block_name(n, "\xE2\x88\x91 12"), "block");
+}
+
+// What is offered after a # and after a ^ in it, each as its link says it.
+void test_parts() {
+    const std::string text = "# Top\n\n## Parse trees\n\nA rate of 16. ^rate\n\n## Is a[i] | b?\n\n## parse trees\n\n### C# and Go\n\n## Timing ^when\n\n- An item, *first* ^item-1\n\n## [|]\n\nx ^rate\n";
+    const Note n = note_read(text);
+    const std::vector<NotePart> parts = note_parts(n);
+    const auto listed = [&](const char* typed, bool block, size_t most = 10) {
+        std::string out;
+        for (const u32 i : note_complete_part(parts, typed, block, most)) out += (out.empty() ? "" : ", ") + parts[i].said;
+        return out;
+    };
+    check("every heading a link can go to, in order", listed("", false), "Top, Parse trees, is-ai--b, c-and-go, Timing");
+    check("every block", listed("", true), "^rate, ^when, ^item-1");
+    check("so many", listed("", false, 2), "Top, Parse trees");
+    check("the start of one first, then of a word, then the rest", listed("t", false), "Top, Timing, Parse trees");
+    check("of its words", listed("tre", false) + "; " + listed("pstr", false) + "; " + listed("go", false), "Parse trees; Parse trees; c-and-go");
+    check("a block by its name, or what it says", listed("ITEM", true) + "; " + listed("rate", true) + "; " + listed("first", true), "^item-1; ^rate; ^item-1");
+    check("none", listed("zzz", false) + listed("zzz", true), "");
+    std::string lost;
+    for (const NotePart& p : parts)
+        if (note_heading_line(n, p.said) != static_cast<i64>(p.line)) lost += p.said + ";";
+    check("each goes where it is", lost, "");
+    check("put in a link", note_link_part("Compilers", "Parsing") + " " + note_link_part("Compilers|COP 4020", "^rate"), "Compilers#Parsing Compilers#^rate|COP 4020");
+}
+
+// Lines of a note with a mention, each made a link.
+void test_mentions_linked() {
+    const NoteNames names(kNotes, "/n");
+    const std::string text = "On compilers, and COP 4020.\n\n| compilers | x |\n\nCompilers\n";
+    const auto linked = [&](const std::vector<NoteMentionRow>& rows, size_t* gone) {
+        std::string out = text;
+        const std::vector<NoteLinkEdit> edits = note_mention_edits(text, rows, names, static_cast<u32>(names.at("Compilers.md")), "Inbox.md", gone);
+        for (auto e = edits.rbegin(); e != edits.rend(); ++e) out.replace(e->from, e->to - e->from, e->text);
+        return out;
+    };
+    size_t gone = 0;
+    check("all of each line's", linked({{4, 0, "Compilers"}, {0, 3, "compilers"}, {2, 2, "compilers"}}, &gone), "On [[compilers]], and [[Compilers|COP 4020]].\n\n| [[compilers]] | x |\n\n[[Compilers]]\n");
+    check("none gone", std::to_string(gone), "0");
+    check("those not there now left out", linked({{0, 3, "compilers"}, {1, 0, "compilers"}, {4, 0, "COP 4020"}, {99, 0, "Compilers"}}, &gone), "On [[compilers]], and [[Compilers|COP 4020]].\n\n| compilers | x |\n\nCompilers\n");
+    check("and counted", std::to_string(gone), "3");
 }
 
 void test_mentions() {
@@ -340,7 +388,9 @@ int main() {
     test_quick();
     test_headings();
     test_blocks();
+    test_parts();
     test_mentions();
+    test_mentions_linked();
     test_moved();
     test_files();
     test_folders();

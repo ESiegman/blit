@@ -275,11 +275,11 @@ bool timing_number(std::string_view text, double* out) {
 
 bool timing_ask_read(std::string_view text, TimingAsk* out, std::string* why) {
     TimingAsk a;
+    std::optional<double> sample;
     struct {
         std::string_view key;
-        double TimingAsk::* at;
-    } const keys[] = {{"sample", &TimingAsk::sample}, {"rise", &TimingAsk::rise}, {"fall", &TimingAsk::fall}, {"pre", &TimingAsk::pre},   {"n", &TimingAsk::n},
-                      {"low", &TimingAsk::low},       {"high", &TimingAsk::high}, {"seg1", &TimingAsk::seg1}, {"seg2", &TimingAsk::seg2}};
+        std::optional<double>* at;
+    } const keys[] = {{"sample", &sample}, {"rise", &a.rise}, {"fall", &a.fall}, {"pre", &a.pre}, {"n", &a.n}, {"low", &a.low}, {"high", &a.high}, {"seg1", &a.seg1}, {"seg2", &a.seg2}};
     int plain = 0;
     while (!(text = str_trim(text)).empty()) {
         const size_t sp = text.find_first_of(" \t,");
@@ -309,11 +309,11 @@ bool timing_ask_read(std::string_view text, TimingAsk* out, std::string* why) {
         double v = 0;
         if (k == std::end(keys)) return *why = "nothing is called " + key + " (sample, rise, fall, pre, n, low, high, seg1, seg2, mode)", false;
         if (!timing_number(w.substr(eq + 1), &v) || v < 0) return *why = key + " is a number", false;
-        a.*(k->at) = v;
+        *k->at = v;
     }
-    if (a.sample > 1) a.sample /= 100;
+    if (sample) a.sample = *sample > 1 ? *sample / 100 : *sample;
     if (!a.clock || !a.rate) return *why = "a clock and a rate are wanted: 8MHz 115200", false;
-    if (a.sample < 0 || a.sample >= 1) return *why = "a sample point is under 100 (percent)", false;
+    if (sample && (a.sample <= 0 || a.sample >= 1)) return *why = "a sample point is over 0 and under 100 (percent)", false;
     *out = a;
     return true;
 }
@@ -342,7 +342,7 @@ bool over_ceiling(const TimingUnit& u, double rate, double most) { return timing
 // The rate, the error and the bus's own rules, of a way whose dividers are chosen.
 void finish(const TimingUnit& u, const TimingAsk& ask, double wanted, bool data, TimingWay* w) {
     const TimingMode& m = *w->mode;
-    double rise = ask.rise, fall = ask.fall, setup = 0;
+    double rise = ask.rise.value_or(0), fall = ask.fall.value_or(0), setup = 0;
     switch (u.bus) {
         case TimedBus::kUart:
         case TimedBus::kSpi: w->rate = ask.clock / (m.times * w->pre * w->n); break;
@@ -351,10 +351,10 @@ void finish(const TimingUnit& u, const TimingAsk& ask, double wanted, bool data,
             const double high = m.split ? w->high * w->pre : m.high_times * w->n * w->pre + m.high_plus;
             const double ns = 1e9 / ask.clock;
             w->low_ns = low * ns, w->high_ns = high * ns;
-            w->rate = 1e9 / ((low + high + m.sync) * ns + ask.rise + ask.fall);
+            w->rate = 1e9 / ((low + high + m.sync) * ns + rise + fall);
             const I2cRules& r = i2c_rules(wanted);
-            if (!rise) rise = r.rise_ns;
-            if (!fall) fall = r.fall_ns;
+            if (!ask.rise) rise = r.rise_ns;
+            if (!ask.fall) fall = r.fall_ns;
             setup = r.setup_ns;
             const auto under = [&](const char* what, double is, double least) {
                 if (is < least * 0.9999) w->wrong.push_back(std::string(what) + " for " + fmt("%.0f", is) + " ns, and " + r.name + " asks for " + fmt("%.0f", least));
@@ -410,12 +410,13 @@ void finish(const TimingUnit& u, const TimingAsk& ask, double wanted, bool data,
 
 // A UART's or SPI's, or I2C with one count: what n comes nearest, for each prescaler.
 void solve_count(const TimingUnit& u, const TimingAsk& ask, const TimingMode& m, std::vector<TimingWay>* out) {
+    const double edges = ask.rise.value_or(0) + ask.fall.value_or(0);
     for (size_t i = 0; i < m.pre.size(); ++i) {
         TimingWay w;
         w.mode = &m, w.pre = m.pre.at(i);
         if (u.bus == TimedBus::kI2c) {
             // (Never faster than was asked: the slowest device on the bus says how fast it is.)
-            const double period = ask.clock / ask.rate - (ask.rise + ask.fall) * ask.clock / 1e9 - m.sync - m.low_plus - m.high_plus;
+            const double period = ask.clock / ask.rate - edges * ask.clock / 1e9 - m.sync - m.low_plus - m.high_plus;
             w.n = m.n.clamp_up(period / (w.pre * (m.low_times + m.high_times)));
             // (And the first one that is slow enough for the specification's
             // least times, where that is another.)
@@ -437,11 +438,12 @@ void solve_count(const TimingUnit& u, const TimingAsk& ask, const TimingMode& m,
 // I2C with a low and a high count: the period dealt out as the specification's least times are.
 void solve_split(const TimingAsk& ask, const TimingMode& m, std::vector<TimingWay>* out) {
     const I2cRules& r = i2c_rules(ask.rate);
+    const double edges = ask.rise.value_or(0) + ask.fall.value_or(0);
     for (size_t i = 0; i < m.pre.size(); ++i) {
         TimingWay w;
         w.mode = &m, w.pre = m.pre.at(i);
         const double tick = ask.clock / w.pre;  // (Hz)
-        const double all = std::ceil((ask.clock / ask.rate - m.sync - (ask.rise + ask.fall) * ask.clock / 1e9) / w.pre - 1e-6);
+        const double all = std::ceil((ask.clock / ask.rate - m.sync - edges * ask.clock / 1e9) / w.pre - 1e-6);
         const double low_least = std::ceil(r.low_ns * tick / 1e9 - 1e-6), high_least = std::ceil(r.high_ns * tick / 1e9 - 1e-6);
         const double spare = std::max(0.0, all - low_least - high_least);
         w.low = m.low.clamp_near(low_least + std::ceil(spare / 2));
@@ -481,29 +483,36 @@ std::string keep_to_ceiling(const TimingUnit& u, const TimingAsk& ask, std::vect
            (w.mode->pre.size() > 1 ? "pre = " + fmt("%g", w.pre) + ", " : "") + "n = " + fmt("%.8g", w.n) + "), too fast: not chosen";
 }
 
-// Those said already: checked as they are.
+// Those said already: checked as they are, 0 too ("": it can have them). One
+// it cannot have is said before one that is missing.
 std::string said(const TimingUnit& u, const TimingAsk& ask, const TimingMode& m, TimingWay* w) {
     w->mode = &m;
-    w->pre = ask.pre ? ask.pre : m.pre.at(0);
-    w->n = ask.n, w->low = ask.low, w->high = ask.high, w->seg1 = ask.seg1, w->seg2 = ask.seg2;
-    const auto fits = [](const char* name, const TimingRange& r, double v) {
-        if (r.has(v)) return std::string();
-        return std::string(name) + " = " + fmt("%g", v) + " is none it can be (" + (r.values.empty() ? fmt("%g", r.from) + " to " + fmt("%g", r.to) + (r.step == 1 ? "" : ", in steps of " + fmt("%g", r.step)) : fmt("%g", r.values.front()) + " to " + fmt("%g", r.values.back()) + ", not all") + ")";
+    w->pre = ask.pre.value_or(m.pre.at(0));
+    w->n = ask.n.value_or(0), w->low = ask.low.value_or(0), w->high = ask.high.value_or(0), w->seg1 = ask.seg1.value_or(0), w->seg2 = ask.seg2.value_or(0);
+    std::string why;
+    const auto fits = [&](const char* name, const TimingRange& r, const std::optional<double>& v) {
+        if (!why.empty() || !v || r.has(*v)) return;
+        const double least = r.at(0), most = r.at(r.size() - 1);
+        why = std::string(name) + " = " + fmt("%g", *v) + " is none it can be (" + (r.size() == 1 ? "only " + fmt("%g", least) : fmt("%g", least) + " to " + fmt("%g", most)) +
+              (r.size() == 1 ? "" : !r.values.empty() ? ", not all" : r.step == 1 ? "" : ", in steps of " + fmt("%g", r.step)) + (m.name.empty() ? "" : " with \"" + m.name + "\"") + ")";
     };
-    std::string why = fits("pre", m.pre, w->pre);
+    fits("pre", m.pre, ask.pre);
     if (u.bus == TimedBus::kCan) {
-        if (!ask.seg1 || !ask.seg2) return "to check CAN's dividers, say pre=, seg1= and seg2=";
-        if (why.empty()) why = fits("seg1", m.seg1, w->seg1);
-        if (why.empty()) why = fits("seg2", m.seg2, w->seg2);
+        fits("seg1", m.seg1, ask.seg1), fits("seg2", m.seg2, ask.seg2);
+        if (why.empty() && (!ask.seg1 || !ask.seg2)) why = "to check CAN's dividers, say pre=, seg1= and seg2=";
     } else if (m.split) {
-        if (!ask.low || !ask.high) return "to check its dividers, say pre=, low= and high=";
-        if (why.empty()) why = fits("low", m.low, w->low);
-        if (why.empty()) why = fits("high", m.high, w->high);
+        fits("low", m.low, ask.low), fits("high", m.high, ask.high);
+        if (why.empty() && (!ask.low || !ask.high)) why = "to check its dividers, say pre=, low= and high=";
     } else {
-        if (!ask.n) return "to check its dividers, say n=" + std::string(m.pre.size() > 1 ? " and pre=" : "");
-        if (why.empty()) why = fits("n", m.n, w->n);
+        fits("n", m.n, ask.n);
+        if (why.empty() && !ask.n) why = "to check its dividers, say n=" + std::string(m.pre.size() > 1 ? " and pre=" : "");
     }
-    return why;
+    if (!why.empty()) return why;
+    // (A range may have 0 in it, where the period has clocks besides.)
+    TimingWay made = *w;
+    finish(u, ask, ask.rate, false, &made);
+    if (!std::isfinite(made.rate)) return (m.split ? "low = 0 and high = 0 make" : "n = 0 makes") + std::string(" a period of no clocks, which is no rate");
+    return {};
 }
 
 std::vector<TimingWay> solve(const TimingUnit& u, const std::vector<TimingMode>& modes, const TimingAsk& ask, double rate, bool data, std::string* why) {

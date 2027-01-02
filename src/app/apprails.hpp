@@ -25,6 +25,9 @@ public:
     RailsFeature& operator=(const RailsFeature&) = delete;
 
     void show();
+    // The same for an instrument's row of the Devices tab: where no rail of
+    // the table is on it, a row with its address is offered.
+    void show_for(const std::string& address);
     void all_off();  // (their tab opened first, if it is not)
     void run_table();
     bool key(const SDL_KeyboardEvent& k);
@@ -37,6 +40,7 @@ private:
     static void work(const std::shared_ptr<Ui>& u);  // its thread
     bool open(const std::string& what);
     void loaded();
+    void offer();
     void take(size_t supply);
     void news();
     void fill();
@@ -55,6 +59,7 @@ private:
     DeviceAccess& devices_;
     std::shared_ptr<Ui> ui_;
     u64 tab_ = 0;
+    std::string for_;  // (show_for's address, until the table is read)
 };
 
 }  // namespace blit

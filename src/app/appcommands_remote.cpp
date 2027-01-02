@@ -30,7 +30,9 @@
 namespace blit {
 
 BLIT_COMMANDS(Remote, 2800) {
-    cmds.own("Connect to a server\xE2\x80\xA6", {}, [this] { find_open(kFindFolder, "ssh://"); });
+    cmds.own("Connect to a server\xE2\x80\xA6", {}, [this] { remote().machines_open(MachineGroup::kServers); });
+    cmds.own("Open a machine\xE2\x80\xA6", {}, [this] { remote().machines_open(); });
+    cmds.own("Open a container\xE2\x80\xA6", {}, [this] { remote().machines_open(MachineGroup::kContainers); });
     cmds.own("Reconnect to the servers that dropped", {}, [this] { remote().reconnect(); });
     cmds.own("Stop the agent on the server", {}, [this] { remote().stop_agent(); });
     cmds.own("Show the agent's messages as a sequence diagram", {}, [this] { remote().sequence(); });
@@ -65,8 +67,8 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Fetch the build's files from the project's machine", {}, [this] { artifacts().fetch(); });
     cmds.own("Choose which files a remote build sends back", {}, [this] { artifacts().rules(); });
     cmds.own("Slurm: An interactive allocation\xE2\x80\xA6", {}, [this] { remote().salloc(); });
-    cmds.own("Open a job's node\xE2\x80\xA6", {}, [this] { remote().job_node(); });
-    cmds.own("Open a WSL distribution\xE2\x80\xA6", {}, [this] { remote().wsl_open(); });
+    cmds.own("Open a job's node\xE2\x80\xA6", {}, [this] { remote().machines_open(MachineGroup::kJobs); });
+    cmds.own("Open a WSL distribution\xE2\x80\xA6", {}, [this] { remote().machines_open(MachineGroup::kWsl); });
     // Secrets.
     cmds.own("Keep a token in the keychain\xE2\x80\xA6", {}, [this] { tokens_keep_pick(); });
     cmds.own("Forget a token kept in the keychain\xE2\x80\xA6", {}, [this] { tokens_forget_pick(); });

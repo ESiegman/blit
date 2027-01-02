@@ -387,9 +387,9 @@ def test_until_it_fails_on_another_machine(t):
     t.write("there/r/tests/test_d.py", "def test_list():\n    assert [1, 2, 3] == [1, 2, 4]\n\n\ndef test_flaky():\n    assert 1\n")
     t.write("there/r/.venv/bin/python", DIFF_PYTHON, 0o755)
     env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")}
-    script = "remotewait;lua:blit.opt.test.max_runs = 5;workdir:ssh://box%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump" % R
+    script = "remotewait;lua:blit.opt.test.max_runs = 5;workdir:ssh://box%s;frame;testdump;vim:5G;command:Run the test many times…;key:Return;testdump" % R
     got = last(out(t, script, "ssh://box%s/tests/test_d.py" % R, env=env), said)
-    t.check("run until it failed, the third time", (got, read_file(R + "/.runs")), ("blit: test_flaky failed", "3\n"))
+    t.check("run until it failed, the third time", (got, read_file(R + "/.runs")), ("blit: test_flaky: 1 of 3 runs failed (33%)", "3\n"))
 
 
 def test_a_junit_report_on_another_machine(t):
@@ -663,9 +663,9 @@ def test_the_flaky_ones(t):
     setup(t)
     f = t.write("d/tests/test_d.py", "def test_list():\n    assert [1, 2, 3] == [1, 2, 4]\n\n\ndef test_flaky():\n    assert 1\n")
     t.write("d/.venv/bin/python", DIFF_PYTHON, 0o755)
-    script = "lua:blit.opt.test.max_runs = 5;workdir:%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump;command:Show Tests;frame;key:shift+L;key:shift+S;testdump:drawn:100;key:/;text:flak;key:Return;testdump:drawn:100"
+    script = "lua:blit.opt.test.max_runs = 5;workdir:%s;frame;testdump;vim:5G;command:Run the test many times…;key:Return;testdump;command:Show Tests;frame;key:shift+L;key:shift+S;testdump:drawn:100;key:/;text:flak;key:Return;testdump:drawn:100"
     got = [l for l in out(t, script % t.path("d"), f) if unsaid(l)][-2:]
-    row = "\u2717 100 ms | AssertionError: 3 != 2 | test_flaky | flaky \u00b7 tests/test_d.py"
+    row = "\u2717  | 1 of 3 runs failed (33%): AssertionError: 3 != 2 | test_flaky | flaky \u00b7 tests/test_d.py"
     t.check("flaky only, slowest first, and with a text", got, [row, row])
 
 
@@ -946,7 +946,7 @@ def test_pytests_own_junit_report(t):
 DIFF_PYTHON = r"""#!/bin/sh
 [ "$1" = -m ] || exit 1
 shift 2
-ids=
+ids= report=/dev/null
 for a in "$@"; do
     case $a in
         --collect-only) printf 'tests/test_d.py::test_list\ntests/test_d.py::test_flaky\n\n2 tests collected in 0.01s\n'; exit 0 ;;
@@ -965,6 +965,7 @@ status=0
             status=1
         elif [ $n -ge 3 ]; then
             printf '<testcase classname="tests.test_d" name="test_flaky" time="0.1"><failure message="AssertionError: 3 != 2">AssertionError: 3 != 2</failure></testcase>'
+            echo 'E       AssertionError: 3 != 2' >&2
             status=1
         else
             printf '<testcase classname="tests.test_d" name="test_flaky" time="0.1"/>'
@@ -989,8 +990,8 @@ def test_a_failure_in_colour(t):
 def test_a_failure_as_a_diff_until_it_fails(t):
     # "Show the test's failure": the values the assertion compared, under
     # each other, where they differ lit, above the failure's text. "Run the
-    # test until it fails": run again until a run fails, the run said, and
-    # one that passed the runs before it is flaky. python.pytest_args: more
+    # test many times", one at a time: run again until a run fails, how many
+    # it was said, and one that passed the runs before it is flaky. python.pytest_args: more
     # words for pytest.
     setup(t)
     t.write("d/tests/test_d.py", "def test_list():\n    assert [1, 2, 3] == [1, 2, 4]\n\n\ndef test_flaky():\n    assert 1\n")
@@ -1002,13 +1003,13 @@ def test_a_failure_as_a_diff_until_it_fails(t):
             "tests/test_d.py · test_list failed | assert [1, 2, 3] == [1, 2, 4] |  | left:  [1, 2, 3] | right: [1, 2, 4] |  | The failure | def test_list(): | >       assert [1, 2, 3] == [1, 2, 4] | "
             "E       assert [1, 2, 3] == [1, 2, 4] | E         At index 2 diff: 3 != 4 (→ café) |  | tests/test_d.py:2: AssertionError")
     os.remove(D + "/.runs")
-    got = last(out(t, "lua:blit.opt.test.max_runs = 5;lua:blit.opt.python.pytest_args = '-x --tb=short';workdir:%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump" % D, f), said)
-    t.check("failed on its third run: flaky", got, "blit: test_flaky failed on run 3 of 5 (flaky: it passed the runs before)")
+    got = last(out(t, "lua:blit.opt.test.max_runs = 5;lua:blit.opt.python.pytest_args = '-x --tb=short';workdir:%s;frame;testdump;vim:5G;command:Run the test many times…;key:Return;testdump" % D, f), said)
+    t.check("failed on its third run: flaky", got, "blit: test_flaky: 1 of 3 runs failed (33%)")
     t.check("python.pytest_args given to pytest", "-x --tb=short" in read_file(D + "/args.txt"), True)
     os.remove(D + "/.runs")
     t.write("d/.runs", "-10\n")
-    got = last(out(t, "lua:blit.opt.test.max_runs = 4;workdir:%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump" % D, f), said)
-    t.check("none failed: said", got, "blit: Passed 4 runs")
+    got = last(out(t, "lua:blit.opt.test.max_runs = 4;workdir:%s;frame;testdump;vim:5G;command:Run the test many times…;key:Return;testdump" % D, f), said)
+    t.check("none failed: said", got, "blit: test_flaky: 4 runs passed")
 
 
 def read_file(path):

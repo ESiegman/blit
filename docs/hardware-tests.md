@@ -100,7 +100,7 @@ are listed once the file has run.
 The tests are in the [Tests tab](build-and-test.md#tests) under
 `tests/boot.hw.lua (nucleo)`, `tests/boot.hw.lua (feather)`, and have a mark
 in the file beside each, for all the boards. Enter runs one or a heading's, `f` the failed ones
-again, `u` one until it fails, `s` stops the run, and `v` shows a failure. They run one after another. A failure is
+again, `u` one many times until it fails, `s` stops the run, and `v` shows a failure. They run one after another. A failure is
 also a problem at its line, under "Hardware tests".
 
 Because they write to a board, "Run the tests" leaves them out where the

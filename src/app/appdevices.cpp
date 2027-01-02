@@ -5,7 +5,7 @@
 // desk's claims, devicedesk.hpp) and programs outside it. Rows and text are
 // made in devicelist.cpp; here each machine is asked on a thread of its own:
 // its USB devices (this one's from the system, another's from blit's agent),
-// who has them open, and, when the tab is opened and nobody is using an FPGA
+// who has them open, which are not the user's to open, and, when the tab is opened and nobody is using an FPGA
 // cable there, which FPGAs openFPGALoader finds. While the tab is on show
 // this machine is looked at again every three seconds, and another every
 // ten while blit is connected to it.
@@ -49,7 +49,7 @@ std::string host_name(const std::string& host) { return machine_name(host); }
 
 }  // namespace
 
-DeviceHost DevicesFeature::look_at(const std::string& host) {
+DeviceHost DevicesFeature::look_at(const std::string& host, int ms) {
     DeviceHost h;
     h.host = host;
     const std::string root = host.empty() ? std::string("/") : remote_prefix(host) + "/";
@@ -57,7 +57,10 @@ DeviceHost DevicesFeature::look_at(const std::string& host) {
     else if (!usb_list_at(root, &h.usb, &h.why)) return h;
     if (const std::string script = device_outside_script(h.usb); !script.empty()) {
         std::string out;
-        if (fs_run(root, script, &out, 15'000)) h.outside = device_outside_read(out, h.usb, host.empty() ? std::vector<i32>{static_cast<i32>(::getpid())} : std::vector<i32>{});
+        if (fs_run(root, script, &out, ms)) {
+            h.outside = device_outside_read(out, h.usb, host.empty() ? std::vector<i32>{static_cast<i32>(::getpid())} : std::vector<i32>{});
+            h.shut = device_shut_read(out);
+        }
     }
     return h;
 }
@@ -317,7 +320,8 @@ bool DevicesFeature::key(const SDL_KeyboardEvent& k) {
 }
 
 // What a device can do, by what it is: its ports' monitors, the board it is
-// flashed, it made a run configuration's probe, its instrument's tab.
+// flashed, it made a run configuration's probe, its instrument's tab, traces
+// and supply rails; what is not the user's to open, how to change that.
 void DevicesFeature::act() {
     const DeviceRow* at = row();
     if (!at) return;
@@ -328,6 +332,12 @@ void DevicesFeature::act() {
         items.push_back(std::move(text));
         does.push_back(std::move(f));
     };
+    // (First, as nothing else works until it is: the fix for what is shut.)
+    if (!r.shut.empty())
+        add("Not yours to open: how to change that\xE2\x80\xA6", [this, here = r.id.host.empty(), why = device_shut_why(r)] {
+            if (here) input_.command_by_title("Check the probe and serial port permissions");
+            else status_.notify(why, 1);
+        });
     // (Its device as the USB list has it: its interfaces' numbers, its descriptors.)
     UsbDevice usb;
     if (const auto m = ui_->machines.find(r.id.host); m != ui_->machines.end())
@@ -341,6 +351,8 @@ void DevicesFeature::act() {
         for (const UsbPort& p : usb.ports)
             if (p.path == port) id.iface = p.iface;
         if (r.there && r.kind != DeviceKind::kMeter) add("Serial monitor on " + leaf(port), [this, id] { board_.serial_monitor(id); });
+        // (Not the port a probe's GDB server is on. Over this machine's ports alone.)
+        if (r.there && r.kind != DeviceKind::kMeter && r.id.host.empty() && port != r.probe.gdb) add("Device images and updates on " + leaf(port), [this, id] { board_.device_images(id); });
     }
     if (r.there)
         for (const DeviceBoard& b : r.boards)
@@ -361,6 +373,11 @@ void DevicesFeature::act() {
             address = ids + usb.serial + "::INSTR";
         }
         if (!address.empty() && r.used.empty()) add("Connect to it (SCPI)", [this, address] { board_.instrument_connect(address); });
+        // (Whoever has it lends it to these: an instrument's tab.)
+        if (!address.empty()) {
+            add("Capture its traces (an oscilloscope)\xE2\x80\xA6", [this, address] { board_.scope_capture(address); });
+            add("Show the supply rails on it", [this, address] { board_.rails_show(address); });
+        }
     }
     for (const DeviceClaim& c : r.used)
         add("Let go of it: " + c.what, [this, c] {

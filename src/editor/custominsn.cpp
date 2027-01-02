@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <mutex>
 
+#include "calc.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
@@ -268,6 +269,40 @@ bool fits_length(const InsnSetRule& set, const CustomInsn& c, std::string* why) 
     return true;
 }
 
+// What it does: "rs1 * rs2", or {"gives": "rs1 * rs2", "cycles": 3}.
+bool read_model(json::Value v, CustomInsn* c, std::string* why) {
+    if (!v.exists()) return true;
+    InsnModel m;
+    m.there = true;
+    m.gives = std::string(str_trim(v.is_object() ? v["gives"].str() : v.str()));
+    if (v.is_object() && v["cycles"].exists()) {
+        const i64 n = v["cycles"].integer();
+        if (n < 1 || n > 1000) return *why = "its model's \"cycles\" are 1 to 1000", false;
+        m.cycles = static_cast<u32>(n);
+    }
+    const auto written = std::ranges::count_if(c->operands, &InsnOperand::written);
+    if (written > 1) return *why = "a model gives one register's value, and it writes " + std::to_string(written), false;
+    if (written && m.gives.empty()) return *why = "its model does not say what it writes: \"model\": \"rs1 + rs2\"", false;
+    if (!written && !m.gives.empty()) return *why = "its model gives a value, and it writes no register", false;
+    if (!m.gives.empty()) {
+        // (Worked out once, each operand a number of its own: a slip is said here.)
+        std::vector<std::pair<std::string, CalcValue>> names = {{"pc", {false, 4096, 0}}};
+        for (const InsnOperand& o : c->operands) {
+            if (!o.read) continue;
+            const CalcValue some{false, 3 + 2 * static_cast<i64>(names.size()), 0};
+            names.emplace_back(o.name, some);
+            if (o.kind == InsnOperand::kRegister) names.emplace_back(o.name + "_u", some);
+        }
+        CalcScope scope;
+        for (const auto& [n, value] : names) scope.names.emplace_back(n, value);
+        CalcValue out;
+        std::string wrong;
+        if (!calc_eval(m.gives, &out, &wrong, &scope) && wrong != "division by zero") return *why = "its model, \"" + m.gives + "\": " + wrong, false;
+    }
+    c->model = std::move(m);
+    return true;
+}
+
 u32 line_of(std::string_view text, size_t at) { return 1 + static_cast<u32>(std::ranges::count(text.substr(0, at), '\n')); }
 
 }  // namespace
@@ -417,6 +452,8 @@ bool InsnBook::read(const std::string& text) {
             if (!c.operand(o.key())) fault("its encoding has no " + std::string(o.key()), false);
         for (const InsnOperand& o : c.operands)
             if (std::ranges::find(said, o.name) == said.end()) fault("its syntax does not say " + o.name + ": it is not shown, and the assembler writes 0", false);
+        // (A model that is wrong leaves the rest of it as good as it was.)
+        if (!read_model(v["model"], &c, &why)) fault(why);
         // In the order they are written in assembly.
         std::ranges::stable_sort(c.operands, {}, [&](const InsnOperand& o) { return std::ranges::find(said, o.name) - said.begin(); });
         const auto room = [&](const InsnBits& b) { return b.bits == c.is.bits && !(b.mask & ~c.is.mask) && !((b.match ^ c.is.match) & b.mask); };
