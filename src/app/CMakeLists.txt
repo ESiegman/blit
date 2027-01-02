@@ -389,6 +389,7 @@ add_executable(blit
   appsystrace.cpp
   apptrig.cpp
   appcustominsn.cpp
+  apprvplay.cpp
   appirqlatency.cpp
   appdesigngraph.cpp
   apppackets.cpp appbustiming.cpp appclocks.cpp apppinouts.cpp

@@ -4,7 +4,8 @@
 // instruction set's manual draws it, and how it is written in assembly.
 // From that come its place in every disassembly blit shows, the assembler
 // macros and C functions that make it (insnheader.cpp), its uses in a
-// program (insnuse.hpp) and its cycles in a simulation (coretrace.hpp).
+// program (insnuse.hpp), its cycles in a simulation (coretrace.hpp) and, if
+// it says what each does, their part in the teaching core (rvcore.hpp).
 //
 // What differs by instruction set is data (custominsnsets.cpp: how long an
 // instruction is, what its registers are called, what the assembler is
@@ -81,12 +82,21 @@ struct InsnOperand {
     i64 value(u64 word) const;       // what they stand for
 };
 
+// What an instruction does, for the teaching core to run it (rvcore.hpp):
+// the file's "model", which only the project can say.
+struct InsnModel {
+    bool there = false;
+    std::string gives;  // the written register's new value, an expression of the operands (calc.hpp; "": it writes none)
+    u32 cycles = 1;     // the cycles it computes for
+};
+
 struct CustomInsn {
     const InsnSetRule* set = nullptr;
     std::string name;      // "fir.step"
     std::string syntax;    // "fir.step {rd}, {rs1}, {rs2}"
     std::string encoding;  // as written
     std::string says;      // what it does, in the project's words
+    InsnModel model;       // and as an expression
     InsnBits is;
     std::vector<InsnOperand> operands;  // in the syntax's order, then those it does not name
     u32 line = 0;                       // where the file describes it, from 1

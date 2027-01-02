@@ -169,6 +169,7 @@ private:
         std::vector<std::string> rows;
     };
     void ask(const std::shared_ptr<Box>& box);
+    void link_part(u64 id, const std::string& place, const std::string& link);
     // The index asked, once all there is has been read: `ask` on a worker,
     // what it gives back then run on the main thread.
     void ask_read(std::function<std::function<void()>(NotesAll*)> ask);

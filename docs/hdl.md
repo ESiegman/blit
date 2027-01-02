@@ -14,7 +14,7 @@ On this page:
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Scripts, models and timing violations](#scripts-models-and-timing-violations) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
-- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) ([firmware built first](#firmware-built-before-a-run)) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Custom instructions](#custom-instructions) · [Interrupt latency](#interrupt-latency) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
+- [SystemVerilog verification](#systemverilog-verification): [Simulation configurations](#simulation-configurations) ([firmware built first](#firmware-built-before-a-run)) · [FuseSoC, Bender and SPICE](#fusesoc-bender-and-spice) · [Regressions, logs, coverage and UVM](#regressions-logs-coverage-and-uvm) · [Firmware against the simulated design](#firmware-against-the-simulated-design) · [Custom instructions](#custom-instructions) · [A small processor, step by step](#a-small-processor-step-by-step) · [Interrupt latency](#interrupt-latency) · [Questions the waves answer: X sources, why this value, virtual signals, pipelines](#questions-the-waves-answer-x-sources-why-this-value-virtual-signals-pipelines)
 
 ## Sources: structure, checks, instances and testbenches
 
@@ -2389,6 +2389,8 @@ processor of the program the folder builds, and opened to edit.
   instruction's address), each with `*4` or `+1` after it if its value is
   so much more than its bits, or a list of names by value. The usual names
   of the set's manual are known: `rd` is written, `rs1` and `rs2` are read.
+- **`model`** says what it does, for [blit's model
+  core](#a-small-processor-step-by-step) to run it.
 
 The sets known are RISC-V (`riscv`), Arm Thumb (`thumb`), OpenRISC
 (`openrisc`), MIPS (`mips`) and Nios II (`nios2`). Another is described in
@@ -2463,6 +2465,89 @@ before each clock edge:
 `start_id` and `done_id` tell apart instructions that are in the unit at
 once, `unless` is a reset, and without `insn` the program's bytes at `pc`
 say which instruction it is.
+
+### A small processor, step by step
+
+**Step through RISC-V assembly on a model core** (`\huE`) runs the
+assembly in front on a small processor that blit simulates itself, an
+instruction at a time. It shows how code becomes work in a processor: what
+each instruction reads and writes, which stage of the pipeline it is in at
+each cycle, and why some of them wait. No compiler, assembler or board is
+needed, and none is used. With no assembly in front, an example opens.
+
+The tab has these panes, side by side where there is room:
+
+- **Instructions**: the program about the next instruction, as it is in
+  memory: address, word, assembly.
+- **Registers**: all 32. A dot marks those the last step read, a colour
+  the one it wrote.
+- **Steps**: the last steps, each with the cycles it spent in fetch (`F`),
+  decode (`D`), execute (`E`), memory (`M`) and write back (`W`). A lower
+  case letter is a cycle it waited there, and `×` a fetch thrown away.
+- **Stack** from `sp` up, and **Memory**, which goes where the program
+  loads and stores.
+- **The last step**: what it changed, which earlier step each of its
+  registers comes from and how the value reached it, what it waited for, how
+  its branch was guessed, and the fields of its word.
+
+| Key | What it does |
+|---|---|
+| `s`, `b` | takes a step, takes one back |
+| `c`, `t` | runs on until it stops, or to the instruction the cursor is on |
+| Enter | goes to an instruction's line in the program, or back (or on) to a step; on a value, sets it |
+| `e` | sets a register, a word of memory or `pc`: `a0 = 5`, `0x4000 = 7`, `pc = main` |
+| `m` | shows the memory at an address or a label |
+| `p` | chooses how branches are guessed |
+| `r` | starts again, with the program's text as it is now |
+
+A value set by hand is a step too: `b` takes it back. Gone back over some
+steps, `s` takes the same ones again, and a value set there gives up those
+that came after. Up to 100,000 steps are kept.
+
+**What is simulated.** The registers and memory are RV32I's, the base
+integer instructions, as the RISC-V manual says them, in 64 KB of memory:
+the instructions from `0x1000`, the data from `0x4000`, the stack down from
+`0x10000`. An instruction of an extension (`mul`, a control register's, a
+16-bit one), an address outside the memory or not aligned, and a store over
+the program halt it, in red, with the reason. It also ends where the program
+returns, calls `ecall` or `ebreak`, or jumps to itself.
+
+The cycles are those of a model with five stages that takes instructions in
+order. Results are forwarded, so only an instruction that needs the load
+just before it waits. Memory takes one cycle. A taken branch that was
+guessed right costs one fetch, a wrong guess two. **These cycles are not
+any chip's**: for a real core, [read its waves](#a-pipeline-diagram). The
+tab names the model it runs ("model 1"): a later blit that counts
+differently says another number.
+
+Branches can be waited for, guessed always not taken, always taken, or
+taken if they go back, or guessed as they went the last time, or by a 2-bit
+counter for each. The choice changes the cycles alone, never what the
+program does, and it is applied to the steps already taken: try each of them
+on the same run.
+
+**The program** is written as for GNU's assembler: RV32I's instructions,
+the usual short forms (`li`, `la`, `mv`, `call`, `ret`, `beqz`…), labels,
+`.data`, `.word`, `.asciz`, `.space`, `.equ` and the like. There are no
+macros. It starts at `_start`, else `main`, else its first instruction. What
+it cannot assemble is listed by line.
+
+**Instructions of your own** run if `.blit/instructions.json` ([custom
+instructions](#custom-instructions)) says what they do:
+
+```json
+{ "set": "riscv", "syntax": "fir.step {rd}, {rs1}, {rs2}",
+  "encoding": "0000001 rs2 rs1 000 rd 0001011",
+  "model": { "gives": "(rs1 * rs2) >> 8", "cycles": 3 } }
+```
+
+`gives` is the value of the register it writes. It is worked out from the
+operands by their names, in 64 bits, and its low 32 bits are kept. A
+register is signed, and with `_u` after its name unsigned (`rs1_u`); `pc` is
+the instruction's address. There are C's operators, and functions such as
+`min`, `max`, `abs` and `popcount`. `cycles` is how long it executes (1).
+With nothing to say but the value, `"model": "rs1 * rs2"` does. An
+instruction that has no model halts the core.
 
 ### Interrupt latency
 

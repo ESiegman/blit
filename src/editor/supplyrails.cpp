@@ -20,6 +20,43 @@ const char* const kRailsExample =
     "# 1V2,192.168.1.50,2,1.2,1,10\n"
     "# 3V3,,,2.7,,500\n";
 
+namespace {
+
+// A field as CSV has it: in quotes where it has to be.
+std::string csv_field(const std::string& s) {
+    if (s.find_first_of(",\"") == std::string::npos) return s;
+    std::string out = "\"";
+    for (const char c : s) out += c == '"' ? "\"\"" : std::string(1, c);
+    return out + "\"";
+}
+
+}  // namespace
+
+std::string rails_example(const std::string& address) {
+    constexpr std::string_view kTheirs = "192.168.1.50";
+    std::string out = kRailsExample;
+    const std::string with = csv_field(address);
+    for (size_t at = 0; (at = out.find(kTheirs, at)) != std::string::npos; at += with.size()) out.replace(at, kTheirs.size(), with);
+    return out;
+}
+
+std::string rails_with(std::string csv, const std::string& address, u64* line) {
+    if (!csv.empty() && csv.back() != '\n') csv += '\n';
+    std::string row;
+    for (std::string_view l : str_split(csv, '\n')) {  // (the first line that says something names the columns)
+        if (l.starts_with("\xEF\xBB\xBF")) l.remove_prefix(3);
+        if (const std::string_view t = str_trim(l); t.empty() || t[0] == '#' || t.starts_with("\"#")) continue;
+        for (const std::string& f : csv_fields(l)) {
+            const std::string n = str_lower(std::string(str_trim(f)));
+            row += (row.empty() ? "# " : ",") + (n == "rail" ? std::string("NAME") : n == "instrument" || n == "supply" ? csv_field(address) : n == "channel" ? "1" : n == "volts" ? "3.3" : n == "amps" ? "0.5" : "");
+        }
+        break;
+    }
+    if (row.empty()) csv += "rail,instrument,channel,volts,amps,wait ms\n", row = "# NAME," + csv_field(address) + ",1,3.3,0.5,";
+    *line = static_cast<u64>(std::ranges::count(csv, '\n'));
+    return csv + row + "\n";
+}
+
 const Rail* RailTable::find(std::string_view name) const {
     const auto it = std::ranges::find(rails, name, &Rail::name);
     return it == rails.end() ? nullptr : &*it;

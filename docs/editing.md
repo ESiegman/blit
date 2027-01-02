@@ -12,8 +12,8 @@ Started with no file, blit shows its welcome page:
 
 - Four big buttons along the top: **New project** (the New project tab,
   see [New projects](build-and-test.md#new-projects)), **Open a folder**,
-  **Open a file** by its path, **Connect to a server** (over SSH, or a
-  container), and **Notes**, a window of their own ([Notes](notes.md)). The
+  **Open a file** by its path, **Connect to a server** (or a
+  [container, pod or job's node](remote.md#every-machine-in-one-list)), and **Notes**, a window of their own ([Notes](notes.md)). The
   last few notes opened there are listed under that button.
 - Smaller buttons under them: New file, Go to file, Search in files,
   Settings and Quit.

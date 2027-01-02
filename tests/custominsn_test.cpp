@@ -115,6 +115,30 @@ static void wrong() {
     has("a set without its machine", of("", R"j(, "sets": [{"id": "toy"}])j"), "the set toy: no \"machine\"");
 }
 
+// What an instruction does, for the teaching core (rvcore.hpp).
+static void modelled() {
+    const auto of = [](const std::string& model, const std::string& operands = "rs2 rs1 000 rd") {
+        return book(R"j({"set": "riscv", "syntax": "a", "encoding": "0000000 )j" + operands + R"j( 0001011", "model": )j" + model + "}");
+    };
+    const auto says = [&](const std::string& model, const std::string& operands = "rs2 rs1 000 rd") {
+        const InsnBook b = of(model, operands);
+        std::string out = b.insns().size() == 1 ? "" : "left out; ";
+        for (const InsnFault& f : b.faults())
+            if (f.error) out += f.says;
+        if (b.insns().size() == 1 && b.insns()[0].model.there) out += b.insns()[0].model.gives + " in " + std::to_string(b.insns()[0].model.cycles);
+        return out;
+    };
+    check("a value alone", says("\" rs1 + rs2_u \""), "rs1 + rs2_u in 1");
+    check("and its cycles", says(R"j({"gives": "rs1 / (rs2 - rs1)", "cycles": 4})j"), "rs1 / (rs2 - rs1) in 4");
+    check("one that writes nothing", says(R"j({"cycles": 2})j", "rs2 rs1 000 00000"), " in 2");
+    // A wrong one is said, and the instruction is still known.
+    check("a name it has not", says("\"rs1 + rs3\""), "a: its model, \"rs1 + rs3\": \"rs3\" is not understood");
+    check("rd is not read", says("\"rd + 1\""), "a: its model, \"rd + 1\": \"rd\" is not understood");
+    check("nothing for what it writes", says(R"j({"cycles": 2})j"), "a: its model does not say what it writes: \"model\": \"rs1 + rs2\"");
+    check("a value for nothing", says("\"rs1\"", "rs2 rs1 000 00000"), "a: its model gives a value, and it writes no register");
+    check("no time", says(R"j({"gives": "rs1", "cycles": 0})j"), "a: its model's \"cycles\" are 1 to 1000");
+}
+
 // A set of the project's own, of 24-bit instructions in bytes.
 static void own_set() {
     const InsnBook b = book(R"j({"set": "toy", "syntax": "mac {d}, {s}", "encoding": "1010 d s 0000 00000001"})j",
@@ -202,6 +226,7 @@ int main(int argc, char** argv) {
     described();
     operands();
     wrong();
+    modelled();
     own_set();
     disassembled();
     header();
