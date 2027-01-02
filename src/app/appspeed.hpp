@@ -3,7 +3,8 @@
 // loops its compiler did not vectorize, or left a tail of (loopreport.hpp),
 // and the fields of its structs that threads share a cache line on
 // (cacheshare.hpp). A sign in the gutter and words after the line. A
-// feature of its own, through the parts of AppCore it takes.
+// feature of its own, through the parts of AppCore it takes. The loops asked
+// for are in the Problems tab too.
 #include <array>
 #include <map>
 #include <memory>
@@ -17,6 +18,7 @@
 #include "finder.hpp"
 #include "frameaccess.hpp"
 #include "grid.hpp"
+#include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -55,7 +57,7 @@ std::set<std::string> code_files(const std::string& root, const std::string& fro
 
 class SpeedFeature {
 public:
-    SpeedFeature(BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace, TaskRunner& tasks, ClangFeature& compile);
+    SpeedFeature(BufferAccess& docs, PanelHost& panels, FrameAccess& frame, Status& status, Workspace& workspace, TaskRunner& tasks, ClangFeature& compile);
     ~SpeedFeature();
 
     // The commands, each on or off for the file in front. While on, the file
@@ -89,6 +91,7 @@ private:
         std::string text;
         bool warn = true;  // (else only said: nothing holds it back)
         u32 sign = 0;      // the gutter's
+        u32 col = 0;       // from 1 (0: not said)
     };
     struct File {
         std::string path;
@@ -118,9 +121,11 @@ private:
     void took(const Key& key, std::vector<Mark> marks, const std::string& said);
     void failed(const Key& key, const std::string& why);
     void off(const Key& key);
+    void list_loops();  // the slow loops of the files asked about, in the Problems tab as they are now
     void adopt();  // tabs opened and closed: whose files' marks they show
 
     BufferAccess& docs_;
+    PanelHost& panels_;
     FrameAccess& frame_;
     Status& status_;
     Workspace& workspace_;
@@ -128,6 +133,14 @@ private:
     ClangFeature& compile_;
 
     std::map<Key, File> files_;
+    struct Listed {
+        std::string path, text;
+        u32 line = 0, col = 0;
+        u8 severity = 2;
+        bool operator==(const Listed&) const = default;
+    };
+    std::vector<Listed> listed_;  // the loops there now
+    u64 problems_ = 0;            // and their set
     std::map<std::string, std::string> versions_;  // (what a compiler said of itself, by its name and folder)
     std::shared_ptr<SpeedStore> store_;
     u64 gen_ = 0, tabs_ = 0;

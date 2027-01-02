@@ -3,6 +3,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -496,6 +497,10 @@ bool filetx_decode(std::string_view in, FileTx* tx) {
 
 std::string filetx_said(const FileTx& tx) {
     size_t texts = 0, moves = 0, made = 0, gone = 0, trashed = 0, copied = 0;
+    // (A large file written, filewrite.hpp: what was there, if anything, moved aside for the Trash, then the new one put there.)
+    const auto put = [](const FileStep& s) { return s.kind == FileStep::kCopy && leaf(s.path).starts_with(".blit-part-"); };
+    if (const auto at = std::ranges::find_if(tx.steps, put); at != tx.steps.end())
+        return (tx.what.empty() ? std::string("a change to files") : tx.what) + (at == tx.steps.begin() ? ": 1 file made" : ": 1 file changed");
     for (const FileStep& s : tx.steps) {
         switch (s.kind) {
             case FileStep::kText: ++texts; break;

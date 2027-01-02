@@ -532,7 +532,7 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
     const bool vscode = t.system == "VS Code";
     const std::string from = t.kind == "script" ? " is a script of this folder's, and you have not trusted the folder yet. It runs:\n\n"
                              : vscode           ? " is from .vscode, another editor's files in this folder, not yours. It runs:\n\n"
-                                                : " is from this folder's .blit, and you have not trusted the folder yet. It runs:\n\n";
+                                                : " is " + (t.kind == "own" ? t.system : std::string("from this folder's .blit")) + ", and you have not trusted the folder yet. It runs:\n\n";
     const std::string top = trust_top(root);  // (what is trusted: the whole of its work tree)
     const std::string asked = "Trust " + (top == trust_key(root) ? root : top) + "?\n\n" + t.name + from + what + "\n\n" + trust_lets(root);
     if (!confirm(asked, "Trust and run", "Cancel", false)) return false;
@@ -541,14 +541,15 @@ bool App::trusted_for(const std::string& root, const BuildTask& t) {
 }
 
 // What a box cannot show whole is not trusted from it.
-bool App::trusted_to_run(const std::string& root, const std::string& name, const std::string& what) {
+bool App::trusted_to_run(const std::string& root, const std::string& name, const std::string& what, const std::string& whose) {
     if (!folder_held_back(root)) return true;
     if (!trust_box_shows(what)) {
-        notify(name + " is from this folder's .blit, and what it runs is more than a box can show: read it there, then \"Trust this folder\" lets it run", 1);
+        notify(name + " is " + (whose.empty() ? "from this folder's .blit" : whose) + ", and what it runs is more than a box can show: read it there, then \"Trust this folder\" lets it run", 1);
         return false;
     }
     BuildTask t;
     t.name = name, t.cmd = what, t.foreign = true;
+    if (!whose.empty()) t.kind = "own", t.system = whose;
     return trusted_for(root, t);
 }
 

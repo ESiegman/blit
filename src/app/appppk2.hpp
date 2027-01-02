@@ -13,12 +13,13 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
 class Ppk2Feature {
 public:
-    Ppk2Feature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices);
+    Ppk2Feature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, WriteAccess& writes);
     void record();
     void stop();
     void done();
@@ -38,6 +39,7 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     DeviceAccess& devices_;
+    WriteAccess& writes_;
     std::shared_ptr<Ppk2Ui> ui_;
     bool adding_up_ = false;  // (a recording's energy, on a worker)
     bool saving_ = false;     // (its CSV, on a worker)

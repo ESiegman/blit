@@ -130,9 +130,14 @@ RuleRun run_of(const std::string& root, const char* kind) {
 // users keep them and in .blit/rules, the user's own beside init.lua, and
 // those of the folders check.rules names. Each engine is given copies of its
 // own, in one folder: neither reads a folder that has the other's.
-void RuleCheckFeature::check_rules() {
+void RuleCheckFeature::check_rules(bool whole) {
     const std::string root = project("its rules");
     if (root.empty()) return;
+    std::string only;
+    if (!whole) {
+        if (const std::string path = docs_.front_path(); !path.empty() && !is_remote(path)) only = full_path(path);
+        if (only.empty() || fs_kind(only) != 1) return status_.notify("The project's rules: a file of this machine in front", 1);
+    }
     std::vector<std::string> places;
     for (const char* p : {"/.semgrep.yml", "/.semgrep.yaml", "/semgrep.yml", "/semgrep.yaml", "/.semgrep", "/.blit/rules"}) places.push_back(root + p);
     places.push_back(parent_of(default_init_path()) + "/rules");
@@ -146,6 +151,7 @@ void RuleCheckFeature::check_rules() {
     auto ask = std::make_shared<Ask>();
     ask->check = rules_.get(), ask->n = ++rules_->asked;
     ask->in = run_of(root, "rules");
+    ask->in.only = only;
     for (const std::string& s : wrong)
         ask->missing.push_back("`" + s + "`, which check.rules names, is not on this machine. blit fetches no rules: download them, and name their folder.");
     rules_->running = true;
@@ -347,7 +353,7 @@ void RuleCheckFeature::read(std::shared_ptr<Ask> ask) {
             accepted_tell(panels_);
             // The page: by rule, with what was waived and what was not looked at.
             RulePage p;
-            p.title = c.cert ? c.title + (c.whole ? "" : ": " + name_of(ask->in.only)) : "The project's rules";
+            p.title = (c.cert ? c.title : std::string("The project's rules")) + (c.whole ? "" : ": " + name_of(ask->in.only));
             p.root = c.root;
             for (const auto& [t, in] : ask->runs) p.ran.push_back(in.program_name);
             p.missing = ask->missing, p.troubles = r->troubles, p.about = ask->about;

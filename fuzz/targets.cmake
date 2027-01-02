@@ -43,7 +43,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(term src/core/term.cpp)
   # (the firmware side's)
   blit_fuzzer(fwimage src/core/fwimage.cpp src/core/elf.cpp)
-  blit_fuzzer(binfile src/editor/binfile.cpp src/editor/binelf.cpp src/editor/binmacho.cpp src/editor/binarchive.cpp src/editor/binimage.cpp src/editor/binnested.cpp src/editor/rawdisasm.cpp
+  blit_fuzzer(binfile src/editor/bindiff.cpp src/editor/binmoved.cpp src/editor/objcode.cpp src/editor/binfile.cpp src/editor/binelf.cpp src/editor/binmacho.cpp src/editor/binarchive.cpp src/editor/binimage.cpp src/editor/binnested.cpp src/editor/rawdisasm.cpp
     src/core/fwimage.cpp src/core/sizemap.cpp src/core/addrsrc.cpp src/core/dwarf.cpp src/core/rustname.cpp src/core/elf.cpp src/base/squarify.cpp
     src/archive/archive.cpp src/archive/nest.cpp src/archive/nestarchives.cpp src/archive/nestboot.cpp src/archive/nestext.cpp src/archive/nestfat.cpp src/archive/nestfdt.cpp src/archive/nestlittlefs.cpp src/archive/nestspiffs.cpp src/archive/nestsquashfs.cpp
     src/archive/nesttables.cpp src/archive/unpack.cpp src/archive/unpacklzma.cpp src/editor/checksum.cpp src/editor/storedcheck.cpp src/sign/sign.cpp third_party/monocypher/monocypher.c third_party/slh-dsa/slh-dsa.c OPENEXR)

@@ -574,6 +574,16 @@ std::vector<TestOutcome> parse_junit(std::string_view written) {
     return out;
 }
 
+TestRunEnd test_run_end(int code, bool report_asked, const std::vector<TestOutcome>* outcomes) {
+    if (!report_asked) return code == 0 ? TestRunEnd::kPassed : code == 126 || code == 127 ? TestRunEnd::kBroken : TestRunEnd::kFailed;  // (sh's: not one to run, not there)
+    if (!outcomes) return TestRunEnd::kBroken;
+    const auto had = [&](TestCase::Result r) { return std::ranges::any_of(*outcomes, [r](const TestOutcome& o) { return o.result == r; }); };
+    if (had(TestCase::kFailed)) return TestRunEnd::kFailed;
+    // (None failed, and yet it says that something did: one that could not be started, a crash after the last.)
+    if (code != 0) return TestRunEnd::kBroken;
+    return had(TestCase::kPassed) ? TestRunEnd::kPassed : TestRunEnd::kNone;
+}
+
 namespace {
 
 std::string_view trim_view(std::string_view s) {

@@ -17,15 +17,18 @@ static void check(const char* what, const std::string& got, const std::string& w
     ++failed;
 }
 
-static std::string command(const char* said) { return typecheck_command(typecheck_found(said), "/p q/bin/python"); }
+static std::string command(const char* said) { return typecheck_commands(typecheck_found(said), "/p q/bin/python"); }
 
 int main() {
     check("ty", command("ty\t/v/bin/ty\t0\n"), "/v/bin/ty check --output-format concise --python '/p q/bin/python'");
     check("mypy, the whole folder", command("mypy\t/v/bin/mypy\t0\n"), "/v/bin/mypy --show-column-numbers --show-error-codes --no-pretty --python-executable '/p q/bin/python' .");
     check("mypy, the files its settings name", command("mypy\t/v/bin/mypy\t1\n"), "/v/bin/mypy --show-column-numbers --show-error-codes --no-pretty --python-executable '/p q/bin/python'");
     check("pyright", command("pyright\tpyright\t0\n"), "pyright --pythonpath '/p q/bin/python'");
-    check("set up for one not installed", typecheck_found("mypy\t\t0\n").name + "|" + typecheck_found("mypy\t\t0\n").program, "mypy|");
-    check("none", typecheck_found("").name + typecheck_found("a shell's greeting\n").name, "");
+    check("mypy and pyright: the second whatever the first said", command("mypy\t/v/bin/mypy\t1\npyright\tpyright\t0\n"),
+          "bad=0; echo mypy:; /v/bin/mypy --show-column-numbers --show-error-codes --no-pretty --python-executable '/p q/bin/python' || bad=$?; "
+          "echo pyright:; pyright --pythonpath '/p q/bin/python' || bad=$?; exit $bad");
+    check("set up for one not installed", typecheck_found("mypy\t\t0\n").at(0).name + "|" + typecheck_found("mypy\t\t0\n").at(0).program, "mypy|");
+    check("none", std::to_string(typecheck_found("").size() + typecheck_found("a shell's greeting\n").size()), "0");
 
     BuildScan scan("/p");
     scan.feed("a.py:1:8: error[import-not-found] Cannot resolve imported module `nosuch`\n"

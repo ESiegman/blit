@@ -21,6 +21,7 @@
 #include "taskrunner.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -36,7 +37,7 @@ struct Theme;
 
 class BinaryFeature {
 public:
-    BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame);
+    BinaryFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, ViewAccess& views, FrameAccess& frame, WriteAccess& writes);
     ~BinaryFeature();
 
     // Whether a file chosen in the tree opens here (by its name and first
@@ -115,6 +116,7 @@ private:
     BuildAccess& build_;
     ViewAccess& views_;
     FrameAccess& frame_;
+    WriteAccess& writes_;
     std::map<u64, std::shared_ptr<Tab>> tabs_;  // (by their documents' numbers)
     std::shared_ptr<const SizeTree> sizes_;  // (the board's, as last read)
     std::map<std::string, u64> abi_problems_;  // (each library's set in the Problems list)

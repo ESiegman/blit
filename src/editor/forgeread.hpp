@@ -13,6 +13,8 @@
 
 namespace blit {
 
+struct LogEntry;  // (logread.hpp)
+
 // A pull request as gh lists it.
 struct PrInfo {
     i64 number = 0;
@@ -97,17 +99,34 @@ struct CiRun {
     std::string status, conclusion, workflow, title, branch, event, created;
 };
 std::vector<CiRun> ci_runs_read(std::string_view json);
+// Whether a run, a job or a step that ended so is one that failed.
+bool ci_failed(std::string_view conclusion);
+// A run's, a job's or a step's state as a mark: ✓ passed, ✗ failed, ⊘
+// cancelled or skipped, ● running, ○ waiting.
+const char* ci_mark(std::string_view status, std::string_view conclusion);
+
+// When a job or a step started and ended, in seconds of the epoch (0: it has
+// not, or the server does not say).
+struct CiSpan {
+    i64 from = 0, to = 0;
+    bool known() const { return from > 0 && to >= from; }
+    i64 seconds() const { return known() ? to - from : 0; }
+};
+// The span of two times as the servers write them, in any zone.
+CiSpan ci_span_read(std::string_view from, std::string_view to);
 
 // A run as `gh run view --json
 // jobs,displayTitle,status,conclusion,headBranch,headSha,event,url` says it:
-// its jobs and their steps.
+// its jobs and their steps, and when each ran.
 struct CiStep {
     std::string name, status, conclusion;
+    CiSpan span = {};
 };
 struct CiJob {
     i64 id = 0;
     std::string name, status, conclusion;
     std::vector<CiStep> steps;
+    CiSpan span = {};
 };
 struct CiRunView {
     std::string title, status, conclusion, branch, sha, event;
@@ -116,6 +135,22 @@ struct CiRunView {
 };
 // False where the answer is not JSON.
 bool ci_run_read(std::string_view json, CiRunView* out);
+
+// A length of time to the second, so that the steps' are seen to add up to
+// their job's: "0 s", "1 min 12 s", "2 h 0 min 5 s".
+std::string ci_time_text(i64 seconds);
+// Jobs as a tab lists them, each job's line, then its steps', with how long
+// each took (one still running at `now`: so far). What a job took beyond its
+// steps is a line of its own, so that the lines under a job that is over add
+// up to its time.
+struct CiJobLine {
+    std::string text;
+    i64 job = 0;
+    std::string name;     // its job's
+    bool failed = false;  // it, the job or the step, did
+    bool step = false;    // it is under a job
+};
+std::vector<CiJobLine> ci_job_lines(const std::vector<CiJob>& jobs, i64 now);
 
 // A run's artefacts, as repos/{owner}/{repo}/actions/runs/N/artifacts has them.
 struct CiArtefact {
@@ -127,26 +162,27 @@ struct CiArtefact {
 // (Or the lists alone, one for each page: gh api --paginate --jq .artifacts.)
 std::vector<CiArtefact> ci_artefacts_read(std::string_view json);
 
-// A job's log by its lines: the step each is of ("": not known), and its
-// text, the time the runner wrote before it left out.
+// A job's log by its lines: the step each is of ("": not known), its text,
+// and the time the runner wrote before it, as it wrote it ("": none).
 struct CiLogLine {
-    std::string step, text;
+    std::string step, text, time = {};
 };
 // As `gh run view --log` writes one: "JOB\tSTEP\tTIME text".
 std::vector<CiLogLine> ci_log_read(std::string_view log);
-// A job's log as its tab shows it: each line without its escape sequences
-// (colours the server's page would draw), a step's name before its lines.
-// off and style: where each colour starts (3: a step's name); line_of: each
-// line of the log, its line in the text (from 0).
-struct CiLogTab {
-    std::string text;
-    std::vector<u32> off;
-    std::vector<u8> style;
-    std::vector<u64> line_of;
-};
-CiLogTab ci_log_tab(const std::vector<CiLogLine>& log);
-// A line without the time a runner wrote before it ("2026-01-02T03:04:05.1234567Z text").
-std::string_view ci_untimed(std::string_view line);
+// A job's whole log, each line with its time before it and no step said.
+std::vector<CiLogLine> ci_plain_log_read(std::string_view log);
+// Where the server does not say a line's step: the one that was running at
+// the line's time (a line with no time: as the line before it). The servers
+// say a step's times to the second, so what the last second of a step wrote
+// may be given to the next. One that no step's time has is left as it was.
+void ci_log_steps(std::vector<CiLogLine>* log, const std::vector<CiStep>& steps);
+// The log as the log view has it (logread.hpp), an entry a line: its time to
+// the millisecond, its level (the runner's own mark, "##[error]", which is then
+// left out, else the words of the line; an indented line with none has the one
+// before's), its text without escape sequences, and its step as the field "step".
+std::vector<LogEntry> ci_log_entries(const std::vector<CiLogLine>& log);
+// The time a runner wrote before a line ("2026-01-02T03:04:05.1234567Z text"), taken off it ("": none).
+std::string_view ci_line_time(std::string_view* line);
 
 // A log's line, or a whole report, as the runner wrote it, with its paths as the repository's
 // here: the checkout's folder on a runner (/home/runner/work/R/R/,

@@ -19,6 +19,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -28,7 +29,7 @@ struct BundleSource;
 class BundleFeature {
 public:
     BundleFeature(DebugFeature& debugging, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
-                  DebugAccess& debug, SessionAccess& session);
+                  DebugAccess& debug, SessionAccess& session, WriteAccess& writes);
     ~BundleFeature();
     void save();                          // "Save the debug state as a bundle to share…"
     void choose();                        // "Open a debug bundle…"
@@ -39,9 +40,9 @@ public:
 
 private:
     struct Shown;
-    void write(const std::string& dest, const std::string& steps);
+    void write(const std::shared_ptr<FileWrite>& out, const std::string& steps);
     void gather(BundleSource* s);
-    void make(BundleSource s, const std::string& dest);
+    void make(BundleSource s, const std::shared_ptr<FileWrite>& out);
     void take(const std::string& path, bool session, std::vector<BundleLook> look = {});
     DebugFeature& debugging_;
     BufferAccess& docs_;
@@ -52,6 +53,7 @@ private:
     BuildAccess& build_;
     DebugAccess& debug_;
     SessionAccess& session_;
+    WriteAccess& writes_;
     std::unique_ptr<Shown> ui_;
 };
 

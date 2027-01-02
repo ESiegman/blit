@@ -238,11 +238,11 @@ first installed, or the one the project is set up for (a `ty.toml` or
 
 **Check the project's types** (`\` y y) runs a checker over the whole
 project as a task in the Build tab, its errors in Problems: ty, mypy,
-basedpyright or pyright, the one the project is set up for (for mypy a
-`mypy.ini`, `[tool.mypy]`, or `[mypy]` in `setup.cfg`), else the first of
-those installed beside the project's Python or on the PATH. It is given the
-project's Python. mypy checks the files its settings name, else the whole
-folder.
+basedpyright or pyright, each one the project is set up for (for mypy a
+`mypy.ini`, `[tool.mypy]`, or `[mypy]` in `setup.cfg`), one after another in
+one run. A project set up for none is checked by the first of those
+installed beside its Python or on the PATH. Each is given the project's
+Python. mypy checks the files its settings name, else the whole folder.
 
 ## The Python console
 

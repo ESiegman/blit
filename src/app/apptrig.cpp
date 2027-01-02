@@ -116,8 +116,8 @@ struct TrigFeature::TrigUi {
     std::vector<Line> lines;
 };
 
-TrigFeature::TrigFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), ui_(std::make_unique<TrigUi>()) {}
+TrigFeature::TrigFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, WriteAccess& writes)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), writes_(writes), ui_(std::make_unique<TrigUi>()) {}
 TrigFeature::~TrigFeature() = default;
 
 void TrigFeature::show() {
@@ -400,7 +400,8 @@ void TrigFeature::write_out(const TrigAnalyser& a) {
     const std::string name = leaf(u.path).substr(0, leaf(u.path).size() - kEnding.size());
     const std::string path = parent_of(u.path) + "/" + name + std::string(a.ending);
     if (!a.write(u.seq, name, probes, !own.empty(), &form, &why)) return status_.notify(cannot(a, why), 1);
-    if (!fs_write(path, form.text, &why)) return status_.notify(why, 2);
+    if (const auto wrote = writes_.write_files("the trigger for " + std::string(a.title), {FileWrite::generated(path, form.text)}, &why); wrote == WriteAccess::kLeft || wrote == WriteAccess::kFailed)
+        return why.empty() ? void() : status_.notify(why, 2);
     docs_.open_file(path);
     status_.notify("Written for " + std::string(a.title) + ": " + leaf(path));
 }

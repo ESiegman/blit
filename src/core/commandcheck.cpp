@@ -3,9 +3,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <cstring>
 #include <map>
 #include <set>
+#include <system_error>
+#include <tuple>
 
 #include "keymap.hpp"
 
@@ -128,26 +131,57 @@ std::string chord_same(std::string_view notation, bool mac) {
 
 CommandFindings command_asks_check(std::span<const CommandAsk> asks, const CommandNames& names, bool mac, const std::function<std::string(const std::string&)>& shadow) {
     CommandFindings out;
-    auto say = [](std::vector<std::string>* to, std::string line) {
-        if (std::ranges::find(*to, line) == to->end()) to->push_back(std::move(line));
+    auto say = [](std::vector<KeyConflict>* to, const CommandAsk& a, std::string text) {
+        KeyConflict c{at_place(a), std::move(text), a.where, false, {}, {}};
+        if (std::ranges::none_of(*to, [&](const KeyConflict& x) { return x.who == c.who && x.text == c.text; })) to->push_back(std::move(c));
     };
     std::map<std::string, const CommandAsk*> given;
     for (const CommandAsk& a : asks) {
-        if (const std::string wrong = command_name_wrong(a.title, names); !wrong.empty()) say(&out.names, at_place(a) + a.how + ": " + wrong);
-        if (!a.error.empty()) say(&out.chords, at_place(a) + asked(a) + ": " + a.error);
+        if (const std::string wrong = command_name_wrong(a.title, names); !wrong.empty()) say(&out.names, a, a.how + ": " + wrong);
+        if (!a.error.empty()) say(&out.chords, a, asked(a) + ": " + a.error);
         for (const std::string& c : a.chords) {
             const std::string same = chord_same(c, mac);
             if (same.empty()) continue;
-            if (const std::string never = chord_never(c, mac); !never.empty()) say(&out.chords, at_place(a) + asked(a) + ": " + c + " never comes: " + never);
+            if (const std::string never = chord_never(c, mac); !never.empty()) say(&out.chords, a, asked(a) + ": " + c + " never comes: " + never);
             const auto [it, fresh] = given.emplace(same, &a);
             if (!fresh && it->second->title != a.title)
-                say(&out.twice, at_place(a) + c + " is given to \"" + a.title + "\", and was to \"" + it->second->title + "\"" +
-                                    (it->second->where.empty() ? std::string() : " at " + it->second->where) + ": only the last has it");
+                say(&out.twice, a, c + " is given to \"" + a.title + "\", and was to \"" + it->second->title + "\"" +
+                                       (it->second->where.empty() ? std::string() : " at " + it->second->where) + ": only the last has it");
             it->second = &a;
             if (shadow)
-                if (const std::string whose = shadow(c); !whose.empty()) say(&out.shadowed, at_place(a) + c + " for \"" + a.title + "\" is " + whose);
+                if (const std::string whose = shadow(c); !whose.empty()) say(&out.shadowed, a, c + " for \"" + a.title + "\" is " + whose);
         }
     }
+    return out;
+}
+
+std::vector<BuildProblem> key_problems(std::span<const KeyConflict> conflicts, bool meant, const std::function<std::string(const std::string&)>& file) {
+    // "plugins/x/plugin/y.lua:12": the file's path, and the line (0: it names none).
+    auto place = [&](const std::string& where, std::string* path) -> u32 {
+        const size_t colon = where.rfind(':');
+        u32 line = 0;
+        if (colon == std::string::npos || std::from_chars(where.data() + colon + 1, where.data() + where.size(), line).ec != std::errc() || !line) return 0;
+        *path = file(where.substr(0, colon));
+        return path->empty() ? 0 : line;
+    };
+    std::vector<BuildProblem> out;
+    std::set<std::tuple<std::string, u32, std::string>> had;
+    for (const KeyConflict& c : conflicts) {
+        if (c.meant && !meant) continue;
+        BuildProblem p;
+        p.line = place(c.where, &p.path);
+        if (!p.line || !had.emplace(p.path, p.line, c.text).second) continue;
+        p.severity = c.meant ? 3 : 2;
+        p.message = c.text;
+        p.code = "key-conflict";
+        BuildNote n;
+        if (n.line = place(c.other_where, &n.path); n.line) {
+            n.message = c.other;
+            p.notes.push_back(std::move(n));
+        }
+        out.push_back(std::move(p));
+    }
+    std::ranges::stable_sort(out, [](const BuildProblem& a, const BuildProblem& b) { return std::tie(a.path, a.line) < std::tie(b.path, b.line); });
     return out;
 }
 

@@ -34,7 +34,7 @@ public:
     void pr_create(const PrNew& pr, Got<i64> got) override;
     void pr_base(Got<PrBase> got) override;
     void pr_of_branch(const std::string& root, const std::string& branch, std::function<void(i64, const std::vector<PrCheck>&)> got) override;
-    void ci_runs(const std::string& branch, int most, Got<std::vector<CiRun>> got) override;
+    void ci_runs(const CiRunsWanted& want, Got<std::vector<CiRun>> got) override;
     void ci_run(i64 run, Got<CiRunView> got) override;
     void ci_artefacts(i64 run, Got<std::vector<CiArtefact>> got) override;
     void ci_artefact(i64 run, const CiArtefact& a, const std::string& dir, Done done) override;

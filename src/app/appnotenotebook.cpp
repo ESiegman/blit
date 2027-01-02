@@ -40,6 +40,7 @@ struct NoteNotebookFeature::Work {
     std::string kept, pictures;        // the notebook it was made of, and the folder that and its pictures are in
     bool wiki = false;
     std::string to, made;              // the notebook's file, and what is to be in it
+    FileWrite out;                     // (that file, once it may be written)
     std::vector<std::string> lost;     // the pictures that are not there
     size_t cells = 0;
 };
@@ -139,11 +140,10 @@ void NoteNotebookFeature::give_out(const std::shared_ptr<Work>& w) {
         std::vector<NotebookCell> cells;
         std::string script;
         if (notebook_read(w->made, &cells, &script)) w->cells = cells.size();
-        return [this, w, kind = fs_kind(w->to)] {
-            const std::string name(path_base(w->to));
+        return [this, w] {
             under_way_ = false;
-            if (kind == 2) return status_.notify("Not exported: " + name + " is a folder", 2);
-            if (kind == 1 && !status_.confirm(name + " is there already. Write over it?", "Write over it", "Cancel", false)) return;
+            w->out = FileWrite(w->to, "the note exported");
+            if (std::string why; !writes_.write_ask(w->out, &why)) return why.empty() ? void() : status_.notify("Not exported: " + why, 2);
             write(w);
         };
     });
@@ -152,10 +152,11 @@ void NoteNotebookFeature::give_out(const std::shared_ptr<Work>& w) {
 void NoteNotebookFeature::write(const std::shared_ptr<Work>& w) {
     on_worker(is_remote(w->to), [this, w](std::stop_token) -> std::function<void()> {
         std::string err;
-        const bool ok = fs_write(w->to, w->made, &err);
+        const bool ok = w->out.put(w->made, &err);
         return [this, w, ok, err] {
             under_way_ = false;
             if (!ok) return status_.notify("Not exported: " + err, 2);
+            writes_.write_kept(std::move(w->out));
             std::string said = "Exported " + counted(w->cells, "cell") + " to " + std::string(path_base(w->to));
             if (!w->lost.empty()) said += ", without " + w->lost[0] + (w->lost.size() > 1 ? " and " + counted(w->lost.size() - 1, "other picture") : "") + ", which is not there";
             status_.notify(said, w->lost.empty() ? 0 : 1);

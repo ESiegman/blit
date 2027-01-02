@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
-#include <map>
 #include <memory>
 
+#include "bindiff.hpp"
 #include "elf.hpp"
-#include "elfdiff.hpp"
 #include "fnv.hpp"
 #include "utf8.hpp"
 
@@ -22,8 +22,8 @@ constexpr u64 kConfirm = 32;              // (bytes after them that must be the 
 constexpr u64 kSame = 64u << 10;          // (bytes looked at in one go while they are the same)
 constexpr u64 kRowsMost = 32;             // (rows of each side of a change shown)
 constexpr size_t kHunksMost = 2000;       // (changes laid out)
-constexpr size_t kSymbolsMost = 40;       // (symbols listed whose size changed)
-constexpr u64 kElfMost = 512ull << 20;    // (an ELF read for its sections, at most)
+constexpr size_t kSymbolsMost = 500;      // (symbols listed: of those that grew or shrank, and of those of one size)
+constexpr u64 kProgramMost = 512ull << 20;  // (a program read for its sections and symbols, at most)
 
 u64 hash_of(std::string_view s, u64 at, u64 k) {
     u64 h = 0;
@@ -52,11 +52,12 @@ std::string column(std::string_view s, size_t width) {
 
 std::string signed_text(i64 v) { return (v > 0 ? "+" : "") + std::to_string(v); }
 
-// A row of a table of sizes: a name, what it was and what it is (-1: not there).
-std::string size_row(std::string_view name, i64 was, i64 now) {
+// A row of a table of sizes: a name, what it was and what it is.
+std::string size_row(std::string_view name, const BinChange& c) {
+    const bool added = c.how == BinChange::kNew, gone = c.how == BinChange::kGone;
     char sizes[80];
-    std::snprintf(sizes, sizeof sizes, " %10s  %10s  ", was < 0 ? "(none)" : std::to_string(was).c_str(), now < 0 ? "(none)" : std::to_string(now).c_str());
-    return "  " + column(name, 34) + sizes + (was < 0 ? "new" : now < 0 ? "gone" : signed_text(now - was)) + "\n";
+    std::snprintf(sizes, sizeof sizes, " %10s  %10s  ", added ? "(none)" : std::to_string(c.before).c_str(), gone ? "(none)" : std::to_string(c.now).c_str());
+    return "  " + column(name, 34) + sizes + (added ? "new" : gone ? "gone" : c.how == BinChange::kBytes ? "other bytes" : signed_text(c.grown())) + "\n";
 }
 
 }  // namespace
@@ -168,7 +169,7 @@ std::vector<HexHunk> hex_diff(std::string_view a, std::string_view b, std::stop_
     return merged;
 }
 
-HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vector<HexHunk>& hunks, const std::string& name_a, const std::string& name_b) {
+HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vector<HexHunk>& hunks, const std::string& name_a, const std::string& name_b, std::stop_token stop) {
     HexDiffText t;
     u8 now = 255;
     auto style = [&](u8 s) {
@@ -193,71 +194,45 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
             4);
     t.summary = std::to_string(hunks.size()) + (hunks.size() == 1 ? " change, " : " changes, ") + std::to_string(differ_a) + " and " + std::to_string(differ_b) + " bytes";
 
-    // Two ELF files: their sections' and symbols' sizes, and where each change is.
-    std::shared_ptr<const Elf> ea, eb;
-    if (is_elf(a) && is_elf(b) && a.size() <= kElfMost && b.size() <= kElfMost) {
-        std::string why;
-        ea = Elf::read(std::string(a), &why);
-        eb = ea ? Elf::read(std::string(b), &why) : nullptr;
-        if (!eb) ea = nullptr;
-    }
-    if (ea) {
-        const std::string ida = ea->build_id(), idb = eb->build_id();
-        put("ELF " + ea->machine_name() + (ida.empty() && idb.empty() ? std::string() : ida == idb ? "  \xC2\xB7 the same build id" : "  \xC2\xB7 build id " + (ida.empty() ? std::string("none") : ida.substr(0, 12)) + " \xE2\x86\x92 " + (idb.empty() ? std::string("none") : idb.substr(0, 12))) + "\n", 4);
+    // Two programs: their sections' sizes, the symbols that changed, and where each change is.
+    const bool small = a.size() <= kProgramMost && b.size() <= kProgramMost;
+    const std::shared_ptr<const BinFile> fa = small ? bin_program(a) : nullptr, fb = fa ? bin_program(b) : nullptr;
+    const std::shared_ptr<const Elf> ea = fb ? fa->elf : nullptr;
+    if (fb) {
+        const auto id = [](const BinFile& f) { return f.id.empty() ? std::string("none") : f.id.substr(0, 12); };
+        const std::string what = fa->format == "Mach-O" ? "uuid" : "build id";
+        put(fa->format + " " + fa->machine + (fa->id.empty() && fb->id.empty() ? std::string() : fa->id == fb->id ? "  \xC2\xB7 the same " + what : "  \xC2\xB7 " + what + " " + id(*fa) + " \xE2\x86\x92 " + id(*fb)) + "\n", 4);
+        BinDiff d = bin_diff(*fa, *fb, stop);
+        // (The sections in the file's order, the new ones last; the symbols by how much they changed.)
+        std::ranges::stable_sort(d.changes, [](const BinChange& x, const BinChange& y) {
+            if (x.of != y.of) return x.of < y.of;
+            if (x.of == BinChange::kSection) return x.was_at != y.was_at ? x.was_at < y.was_at : x.at < y.at;
+            return std::abs(x.grown()) > std::abs(y.grown());
+        });
         put("\n", 0);
         put("Sections                              " + column(name_a, 10) + "  " + column(name_b, 10) + "  change\n", 3);
-        std::map<std::string, std::pair<i64, i64>> secs;  // (by name: each file's size, -1 none)
-        std::vector<std::string> order;
-        for (const ElfSection& s : ea->sections())
-            if (!s.name.empty()) {
-                auto [it, made] = secs.try_emplace(std::string(s.name), std::pair<i64, i64>{-1, -1});
-                if (made) order.emplace_back(s.name);
-                it->second.first = std::max<i64>(it->second.first, 0) + static_cast<i64>(s.size);  // (several of one name: added up)
-            }
-        for (const ElfSection& s : eb->sections())
-            if (!s.name.empty()) {
-                auto [it, made] = secs.try_emplace(std::string(s.name), std::pair<i64, i64>{-1, -1});
-                if (made) order.emplace_back(s.name);
-                it->second.second = std::max<i64>(it->second.second, 0) + static_cast<i64>(s.size);
-            }
-        size_t changed = 0;
-        for (const std::string& n : order) {
-            const auto [sa, sb] = secs[n];
-            if (sa == sb) continue;
-            ++changed;
-            put(size_row(n, sa, sb), 0);
-        }
-        if (!changed) put("  each of the " + std::to_string(order.size()) + " sections the same size\n", 4);
-        // (One made from another file with the same name is another symbol.)
-        const std::map<std::string, ElfSymbolSize> syms_a = elf_symbol_sizes(*ea), syms_b = elf_symbol_sizes(*eb);
-        struct Change {
-            std::string_view name;
-            i64 sa, sb;
-        };
-        std::vector<Change> ch;
-        for (const auto& [n, s] : syms_a) {
-            const auto it = syms_b.find(n);
-            if (it == syms_b.end()) ch.push_back({n, static_cast<i64>(s.size), -1});
-            else if (it->second.size != s.size) ch.push_back({n, static_cast<i64>(s.size), static_cast<i64>(it->second.size)});
-        }
-        for (const auto& [n, s] : syms_b)
-            if (!syms_a.contains(n)) ch.push_back({n, -1, static_cast<i64>(s.size)});
-        auto by = [](const Change& c) { return c.sa < 0 ? c.sb : c.sb < 0 ? c.sa : c.sb > c.sa ? c.sb - c.sa : c.sa - c.sb; };
-        std::sort(ch.begin(), ch.end(), [&](const Change& x, const Change& y) { return by(x) != by(y) ? by(x) > by(y) : x.name < y.name; });
+        const size_t sections = d.count(BinChange::kSection) - d.count(BinChange::kSection, BinChange::kBytes), symbols = d.count(BinChange::kSymbol);
+        for (const BinChange& c : d.changes)
+            if (c.of == BinChange::kSection && c.how != BinChange::kBytes) put(size_row(c.name, c), 0);
+        if (!sections) put("  each of the " + std::to_string(d.sections_before.count) + " sections the same size\n", 4);
         put("\n", 0);
-        put("Symbols whose size changed\n", 3);
-        if (ch.empty()) put("  none of the " + std::to_string(syms_a.size()) + "\n", 4);
-        for (size_t i = 0; i < ch.size() && i < kSymbolsMost; ++i) {
-            const Change& c = ch[i];
-            std::string n(c.name);
-            if (utf8_count(n) > 34) {  // (its file kept)
-                const size_t file = n.ends_with(')') ? std::min<size_t>(utf8_count(std::string_view(n).substr(std::min(n.rfind(" ("), n.size()))), 20) : 0;
-                n = std::string(utf8_head(n, 32 - file)) + ".." + std::string(utf8_tail(n, file));
+        put("Symbols that changed\n", 3);
+        if (!symbols) put("  none of the " + std::to_string(d.symbols_before.count) + "\n", 4);
+        // (Those of the same size are after the others, with room of their own.)
+        for (const bool sized : {true, false}) {
+            size_t n = 0;
+            for (const BinChange& c : d.changes) {
+                if (c.of != BinChange::kSymbol || (c.how != BinChange::kBytes) != sized || ++n > kSymbolsMost) continue;
+                std::string name = c.name;
+                if (utf8_count(name) > 34) {  // (its file kept)
+                    const size_t file = name.ends_with(')') ? std::min<size_t>(utf8_count(std::string_view(name).substr(std::min(name.rfind(" ("), name.size()))), 20) : 0;
+                    name = std::string(utf8_head(name, 32 - file)) + ".." + std::string(utf8_tail(name, file));
+                }
+                put(size_row(name, c), 0);
             }
-            put(size_row(n, c.sa, c.sb), 0);
+            if (n > kSymbolsMost) put("  and " + std::to_string(n - kSymbolsMost) + (sized ? " more\n" : " more of the same size\n"), 4);
         }
-        if (ch.size() > kSymbolsMost) put("  and " + std::to_string(ch.size() - kSymbolsMost) + " more\n", 4);
-        t.summary += " | sections changed " + std::to_string(changed) + " | symbols changed " + std::to_string(ch.size());
+        t.summary += " | sections changed " + std::to_string(sections) + " | symbols changed " + std::to_string(symbols);
     }
 
     // Where an offset of the first file is: its section, and the function at it.

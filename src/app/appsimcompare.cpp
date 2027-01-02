@@ -54,8 +54,8 @@ struct SimCompareFeature::Ui {
     ChipText text;
 };
 
-SimCompareFeature::SimCompareFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, DebugAccess& debug, BoardAccess& board)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), debug_(debug), board_(board) {}
+SimCompareFeature::SimCompareFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, DebugAccess& debug, BoardAccess& board, WriteAccess& writes)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), debug_(debug), board_(board), writes_(writes) {}
 
 SimCompareFeature::~SimCompareFeature() {
     if (ui_) ui_->stop = true;
@@ -279,8 +279,7 @@ void SimCompareFeature::keep() {
         if (to.empty()) return {};
         if (!to.ends_with(".record")) to += ".record";
         const std::string at = to[0] == '/' ? to : root + "/" + to;
-        if (fs_kind(at) != 0 && !status_.confirm(to + " is there already", "Replace")) return {};
-        if (!fs_mkdirs(parent_of(at), &why) || !fs_write(at, text, &why)) return "The record was not kept: " + why;
+        if (!writes_.write_file(FileWrite(at, "the board's record kept"), text, &why)) return why.empty() ? why : "The record was not kept: " + why;
         status_.notify("Kept as " + to + ". With \"board\": \"" + to + "\" in " + kCompareConfig + " the simulator is compared with it, and no board is needed");
         return {};
     });

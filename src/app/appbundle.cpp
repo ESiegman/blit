@@ -135,8 +135,8 @@ struct BundleFeature::Shown {
 };
 
 BundleFeature::BundleFeature(DebugFeature& debugging, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
-                             SessionAccess& session)
-    : debugging_(debugging), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), session_(session),
+                             SessionAccess& session, WriteAccess& writes)
+    : debugging_(debugging), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), session_(session), writes_(writes),
       ui_(std::make_unique<Shown>()) {}
 BundleFeature::~BundleFeature() = default;
 
@@ -163,20 +163,22 @@ void BundleFeature::save() {
             if (typed.empty()) return {};
             const std::string dest = typed.starts_with("~/") ? home_dir() + typed.substr(1) : full_path(typed);
             if (is_remote(dest)) return "The bundle is written on this machine: name a file here";
-            write(dest, steps);
+            const auto out = std::make_shared<FileWrite>(dest, "the debug bundle saved");
+            if (std::string why; !writes_.write_ask(*out, &why)) return why;
+            write(out, steps);
             return {};
         });
     });
 }
 
-void BundleFeature::write(const std::string& dest, const std::string& steps) {
+void BundleFeature::write(const std::shared_ptr<FileWrite>& out, const std::string& steps) {
     ++ui_->saving;
     auto s = std::make_shared<BundleSource>();
     s->about.steps = bundle_steps(steps);
     if (!debugging_.made() || !debugging_.stopped()) {
         s->about.not_in.emplace_back("A stop: the program was not paused in the debugger");
         gather(s.get());
-        return make(std::move(*s), dest);
+        return make(std::move(*s), out);
     }
     Debugger& dbg = debugging_.dbg();
     const Debugger::StopNow now = dbg.debug_stop_now();
@@ -184,15 +186,15 @@ void BundleFeature::write(const std::string& dest, const std::string& steps) {
     start.reason = now.reason, start.exception = now.exception, start.details = now.details, start.debugger = now.debugger, start.thread = now.thread;
     status_.notify("Reading the stop\xE2\x80\xA6");
     // (Its last answer may come as the session is let go of: gone on with once that is done.)
-    stop_record(dbg, std::move(start), [this, s, dest](StopRecord r) {
-        tasks_.main_queue().post([this, s, dest, r = std::move(r)]() mutable {
+    stop_record(dbg, std::move(start), [this, s, out](StopRecord r) {
+        tasks_.main_queue().post([this, s, out, r = std::move(r)]() mutable {
             for (const StopThread& t : r.threads)
                 for (const StopFrame& f : t.frames)
                     if (!f.path.empty() && !SDL_GetPathInfo(f.path.c_str(), nullptr))
                         if (const std::string here = debug_.path_mapped(f.path); !here.empty()) s->here[f.path] = here;
             s->stop = std::move(r);
             gather(s.get());
-            make(std::move(*s), dest);
+            make(std::move(*s), out);
         });
     });
 }
@@ -275,16 +277,17 @@ void BundleFeature::gather(BundleSource* s) {
     }
 }
 
-void BundleFeature::make(BundleSource s, const std::string& dest) {
-    tasks_.job([this, s = std::move(s), dest](std::stop_token) mutable -> std::function<void()> {
+void BundleFeature::make(BundleSource s, const std::shared_ptr<FileWrite>& out) {
+    tasks_.job([this, s = std::move(s), out](std::stop_token) mutable -> std::function<void()> {
         std::string why;
         std::vector<BundleLook> look;
         const std::string bytes = bundle_make(std::move(s), &why, &look);
-        const bool ok = !bytes.empty() && fs_mkdirs(parent_of(dest), &why) && fs_write(dest, bytes, &why);
-        return [this, ok, why, dest, look = std::move(look)] {
+        const bool ok = !bytes.empty() && out->put(bytes, &why);
+        return [this, ok, why, out, dest = out->path, look = std::move(look)] {
             --ui_->saving;
             status_.unnotify("Reading the stop\xE2\x80\xA6");
             if (!ok) return status_.notify("Cannot write the bundle: " + why, 2);
+            writes_.write_kept(std::move(*out));
             status_.notify("Saved the debug state in " + dest + ". Look it over before you share it: " + (look.empty() ? "this is what is in it" : "the page lists what still seems private"), look.empty() ? 0 : 1);
             take(dest, false, look);
         };

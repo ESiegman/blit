@@ -737,10 +737,10 @@ void DiagramViewFeature::save() {
         const DiagramView& view = *now->diagram;
         std::string path = full_path(typed);
         const bool svg = path.ends_with(".svg");
-        if (path.ends_with(".mmd") || path.ends_with(".md")) return save_text(path, view.page.diagrams[view.part].source), std::string();
+        if (path.ends_with(".mmd") || path.ends_with(".md")) return save_text(path, view.page.diagrams[view.part].source);
         if (!svg && !path.ends_with(".png")) path += ".png";
-        if (fs_kind(path) == 2) return path + " is a folder";
-        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return {};
+        const auto w = std::make_shared<FileWrite>(path, "the diagram saved");
+        if (std::string why; !writes_.write_ask(*w, &why)) return why;
         DiagramPage page = view.page;
         if (view.follows) page.heading.clear(), page.diagrams[view.part].about.clear(), page.diagrams[view.part].name.clear();  // (a file's: the diagram alone)
         if (view.follows && page.diagrams.size() > 1) {
@@ -748,7 +748,7 @@ void DiagramViewFeature::save() {
             page.nodes.clear(), page.badges.clear();
         }
         const size_t part = view.follows ? 0 : view.part;
-        save_drawing(path, [page = std::move(page), part](const DiagramStyle& st, Drawing* dr, std::string* why) { return diagram_tab_draw(page, part, -1, st, dr, nullptr, why); });
+        save_drawing(w, [page = std::move(page), part](const DiagramStyle& st, Drawing* dr, std::string* why) { return diagram_tab_draw(page, part, -1, st, dr, nullptr, why); });
         return {};
     });
 }
@@ -764,15 +764,16 @@ void DiagramViewFeature::save_schematic() {
         std::string path = typed.empty() ? typed : full_path(typed);
         if (path.empty()) return {};
         if (!path.ends_with(".svg") && !path.ends_with(".png")) path += ".svg";
-        if (fs_kind(path) == 2) return path + " is a folder";
-        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return {};
-        save_drawing(path, [drawn](const DiagramStyle&, Drawing* dr, std::string*) { return *dr = *drawn, true; });
+        const auto w = std::make_shared<FileWrite>(path, "the schematic saved");
+        if (std::string why; !writes_.write_ask(*w, &why)) return why;
+        save_drawing(w, [drawn](const DiagramStyle&, Drawing* dr, std::string*) { return *dr = *drawn, true; });
         return {};
     });
 }
 
-void DiagramViewFeature::save_drawing(std::string path, std::function<bool(const DiagramStyle&, Drawing*, std::string*)> draw) {
-    tasks_.job([this, look = look_now(), path = std::move(path), draw = std::move(draw)](std::stop_token stop) -> std::function<void()> {
+void DiagramViewFeature::save_drawing(std::shared_ptr<FileWrite> w, std::function<bool(const DiagramStyle&, Drawing*, std::string*)> draw) {
+    tasks_.job([this, look = look_now(), w = std::move(w), draw = std::move(draw)](std::stop_token stop) -> std::function<void()> {
+        const std::string path = w->path;
         DiagramFont font;
         font.open(look.font_path, look.font_index, look.fallbacks);
         DiagramStyle st;
@@ -788,41 +789,46 @@ void DiagramViewFeature::save_drawing(std::string path, std::function<bool(const
                 size = " (" + std::to_string(img.w()) + " x " + std::to_string(img.h()) + ")";
             }
             if (bytes.empty()) why = "it could not be packed";
-            else if (!fs_write(path, bytes, &why) && why.empty()) why = "it could not be written";
+            else if (!w->put(std::move(bytes), &why) && why.empty()) why = "it could not be written";
         } else if (why.empty()) {
             why = "it could not be drawn";
         }
-        return [this, path, why, size] {
-            if (why.empty()) status_.notify("Saved " + leaf(path) + size, 0, path);
-            else status_.notify("Not saved: " + why, 1);
+        return [this, w, path, why, size] {
+            if (!why.empty()) return status_.notify("Not saved: " + why, 1);
+            writes_.write_kept(std::move(*w));
+            status_.notify("Saved " + leaf(path) + size, 0, path);
         };
     });
 }
 
-void DiagramViewFeature::save_text(const std::string& path, std::string source) {
+// (Why it was not saved, if it was not: the box asks again.)
+std::string DiagramViewFeature::save_text(const std::string& path, std::string source) {
     if (source.empty() || sys_is_source(source) || memmap_source(source) || hls_schedule_source(source) || wavedrom_source(source))
-        return status_.notify("This diagram has no Mermaid text: save it as a picture (.png or .svg)", 1);
+        return "This diagram has no Mermaid text: save it as a picture (.png or .svg)";
     if (source.back() != '\n') source += '\n';
     const bool markdown = path.ends_with(".md");
-    const int there = fs_kind(path);
-    if (there == 2) return status_.notify(path + " is a folder", 1);
-    if (there == 1) {
-        for (const Doc* d : docs_.open_docs())
-            if (!d->ed.path.empty() && full_path(d->ed.path) == path && d->ed.modified()) return status_.notify(leaf(path) + " has changes not saved: save it first", 1);
-        if (!status_.confirm(markdown ? "Add the diagram at the end of " + leaf(path) + "?" : leaf(path) + " is there: write over it?", markdown ? "Add it" : "Write over it")) return;
-    }
+    FileWrite w(path, "the diagram saved");
     std::string text, why;
-    if (markdown) {
-        if (there == 1 && !fs_read_whole(path, &text, &why, 64u << 20, {})) return status_.notify("Not saved: " + why, 1);
+    if (markdown) {  // (at the end of what is there, which stays: a question of its own)
+        if (!w.look(&why)) return "Not saved: " + why;
+        if (w.there == 2) return leaf(path) + " is a folder: type a file's name";
+        for (const Doc* d : docs_.open_docs())
+            if (!d->ed.path.empty() && full_path(d->ed.path) == path && d->ed.modified()) return leaf(path) + " has changes not saved";
+        if (w.there && !status_.confirm("Add the diagram at the end of " + leaf(path) + "?", "Add it")) return {};
+        if (w.there && !fs_read_whole(path, &text, &why, 64u << 20, {})) return "Not saved: " + why;
         if (!text.empty()) text += text.back() == '\n' ? "\n" : "\n\n";
         text += "```mermaid\n" + source + "```\n";
     } else {
+        if (!writes_.write_ask(w, &why)) return why;
         text = std::move(source);
     }
-    if (!fs_write(path, text, &why)) return status_.notify("Not saved: " + (why.empty() ? path + " could not be written" : why), 1);
-    status_.notify_act((there == 1 && markdown ? "Added to " : "Saved ") + leaf(path), 0, "Open", [this, path] {
+    const bool added = w.there && markdown;
+    if (!w.put(std::move(text), &why)) return "Not saved: " + why;
+    writes_.write_kept(std::move(w));
+    status_.notify_act((added ? "Added to " : "Saved ") + leaf(path), 0, "Open", [this, path] {
         if (!docs_.open_place(path, 1, 0)) status_.notify("Could not open " + path, 1);
     });
+    return {};
 }
 
 bool DiagramViewFeature::busy() const {

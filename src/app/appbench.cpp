@@ -198,6 +198,7 @@
 #include "apprtos.hpp"
 #include "appstreamhealth.hpp"
 #include "appgitabsorb.hpp"
+#include "appcomparerun.hpp"
 #include "apprangediff.hpp"
 #include "appkconfig.hpp"
 #include "appliterate.hpp"
@@ -2786,6 +2787,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", git_absorb().dump().c_str());
         } else if (verb == "rangedump") {  // the Versions compared tab's (apprangediff.cpp)
             std::fprintf(stderr, "%s\n", range_diff().dump().c_str());
+        } else if (verb == "comparisondump") {  // the Comparison tab's lines, joined by | (appcomparerun.cpp)
+            std::fprintf(stderr, "%s\n", comparison().dump().c_str());
+        } else if (verb == "comparisonwait") {  // comparisonwait:TEXT, the Comparison tab has TEXT in it (60 s at most)
+            if (!settle_until([&] { return comparison().dump().find(arg) != std::string::npos; }, 60'000)) std::fprintf(stderr, "comparisonwait: %s\n", comparison().dump().c_str());
         } else if (verb == "healthdump") {  // the Stream health tab's lines, joined by | (appstreamhealth.cpp)
             std::fprintf(stderr, "%s\n", stream_health().dump().c_str());
         } else if (verb == "healthwait") {  // healthwait:TEXT, the Stream health tab has TEXT in it (30 s at most)

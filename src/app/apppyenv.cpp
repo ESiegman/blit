@@ -174,14 +174,24 @@ void PyEnvFeature::types() {
         const std::string root = there_of(py.root, &host);
         const std::string python = py.exe.empty() ? "python3" : py.exe;
         tasks_.host_run(host, {"sh", "-c", typecheck_find(), "sh", python}, root, [this, host, python, dir = py.root](int, const std::string& out, const std::string&) {
-            const TypecheckFound found = typecheck_found(out);
-            if (found.program.empty()) {
-                const std::string name = found.name.empty() ? "ty" : found.name;
-                return status_.notify_act(found.name.empty() ? "No type checker for Python is installed: ty, mypy, basedpyright or pyright" : "The project is checked by " + name + ", which is not installed", 1, "Install",
-                                          [this, name, host] { status_.install_offer(name, host); });
+            std::vector<TypecheckFound> found = typecheck_found(out), missing;
+            for (const TypecheckFound& f : found)
+                if (f.program.empty()) missing.push_back(f);
+            std::erase_if(found, [](const TypecheckFound& f) { return f.program.empty(); });
+            const auto names = [](const std::vector<TypecheckFound>& of) {
+                std::string all;
+                for (const TypecheckFound& f : of) all += (all.empty() ? "" : ", ") + f.name;
+                return all;
+            };
+            // (Each that is set up and not there is offered; the others run all the same.)
+            for (const TypecheckFound& f : missing)
+                status_.notify_act("The project is checked by " + f.name + ", which is not installed", 1, "Install", [this, name = f.name, host] { status_.install_offer(name, host); });
+            if (found.empty()) {
+                if (missing.empty()) status_.notify_act("No type checker for Python is installed: ty, mypy, basedpyright or pyright", 1, "Install", [this, host] { status_.install_offer("ty", host); });
+                return;
             }
-            tasks_.run_command(dir, typecheck_command(found, python), "Check the types (" + found.name + ")", [this, name = found.name](int status) {
-                if (status == 0) status_.notify("No type errors (" + name + ")");
+            tasks_.run_command(dir, typecheck_commands(found, python), "Check the types (" + names(found) + ")", [this, by = names(found)](int status) {
+                if (status == 0) status_.notify("No type errors (" + by + ")");
             });
         });
     });

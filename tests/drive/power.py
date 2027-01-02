@@ -104,6 +104,15 @@ def test_energy_per_region(t):
         t.check("each sample's current, D0 as it was then: 5 mA while it is high, 1 mA else", (len(currents) > 10000, {(float(r[1]), r[4]) for r in currents}), (True, {(5000.0, "1"), (1000.0, "0")}))
         t.check("in seconds, going up", all(float(a[0]) < float(b[0]) for a, b in zip(rows, rows[1:])) and 1 < float(rows[-1][0]) < 60, True)
         t.check("how many, said", any("Saved %d samples to" % len(currents) in l for l in said) or said, True)
+        # The name taken: asked about, and what was there back with one undo.
+        t.write("proj/p.csv", "mine\n")
+        save = "command:Save the PPK2 recording as CSV\u2026;key:ctrl+u;text:%s;key:Return;settle;frame" % t.path("proj/p.csv")
+        b("answer:no;" + save)
+        t.check("taken: asked", (b.last("asked"), open(t.path("proj/p.csv")).read()), ("p.csv is there already, and has changed since blit wrote it. Write over it?", "mine\n"))
+        b("answer:yes;" + save)
+        t.check("written over", open(t.path("proj/p.csv")).readline().startswith("seconds,"), True)
+        b("command:Undo the last change to files;settle;frame")
+        t.check("back with one undo", (open(t.path("proj/p.csv")).read(), [f for f in os.listdir(t.path("proj")) if f.startswith(".blit-")]), ("mine\n", []))
     finally:
         b.close()
 

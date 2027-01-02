@@ -30,21 +30,6 @@ std::string stem_of(const std::string& path) {
 
 std::string beside(const std::string& path, const std::string& name) { return name.starts_with('/') ? name : std::string(path_dir(path)) + "/" + name; }
 
-// The steps that make a file's text this one (none: it is so already).
-void write_steps(const std::string& path, const std::string& text, FileTx* tx) {
-    if (fs_kind(path) == 1) {
-        std::string was;
-        if (fs_read(path, &was, 16u << 20) && was == text) return;
-        tx->steps.push_back({FileStep::kText, path, {}, was, text});
-        return;
-    }
-    std::vector<std::string> dirs;  // (the folders it needs, the outermost last)
-    for (std::string dir(path_dir(path)); !dir.empty() && fs_kind(dir) == 0; dir = path_dir(dir)) dirs.push_back(dir);
-    for (auto it = dirs.rbegin(); it != dirs.rend(); ++it)
-        if (std::ranges::none_of(tx->steps, [&](const FileStep& s) { return s.kind == FileStep::kMakeDir && s.path == *it; })) tx->steps.push_back({FileStep::kMakeDir, *it, {}, {}, {}});
-    tx->steps.push_back({FileStep::kMake, path, {}, {}, text});
-}
-
 }  // namespace
 
 Doc* MemmapFeature::map_here(int* item, bool say) {
@@ -79,11 +64,13 @@ void MemmapFeature::edit(u64 doc, u64 at, u64 to, const std::string& with) {
 }
 
 bool MemmapFeature::make_file(const std::string& path, const std::string& text) {
-    FileTx tx{"the new memory map", 0, {}};
-    write_steps(path, text, &tx);
-    std::vector<std::string> failed;
-    if (!tx.empty() && !session_.files_do(tx, &failed)) return status_.notify("Not written: " + session_.files_said(failed), 2), false;
-    if (!tx.empty()) session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+    FileWrite w(path, {});
+    w.text = text, w.folder = true;
+    std::string why;
+    if (const auto wrote = writes_.write_files("the new memory map", {std::move(w)}, &why); wrote == WriteAccess::kLeft || wrote == WriteAccess::kFailed) {
+        if (!why.empty()) status_.refuse("Not written: " + why);
+        return false;
+    }
     panels_.panel_refresh();
     if (!docs_.open_file(path, true)) return false;
     panels_.diagram_beside();
@@ -120,7 +107,6 @@ void MemmapFeature::read_text(const std::string& from, const std::string& text) 
     status_.ask("Read " + std::string(path_base(from)) + " into", stem_of(from) + ".memmap", [this, m, left](const std::string& typed) {
         if (typed.empty()) return;
         const std::string path = typed.ends_with(".memmap") ? typed : typed + ".memmap";
-        if (fs_kind(path) != 0 && !status_.confirm(std::string(path_base(path)) + " is there already.", "Write over it")) return;
         if (!make_file(path, memmap_text(m))) return;
         if (left.empty()) return;
         std::string all;
@@ -160,22 +146,18 @@ void MemmapFeature::write() {
     if (std::ranges::none_of(m.items, [](const MemItem& it) { return it.kind == MemItem::kRegion; })) return status_.notify("Not written: the map has no regions", 1);
     const std::string stem(path_base(stem_of(path)));
     const std::string ld = beside(path, m.linker.empty() ? stem + ".ld" : m.linker), header = beside(path, m.header.empty() ? stem + ".h" : m.header);
-    FileTx tx{"the memory map's files", 0, {}};
-    for (const auto& [to, text] : {std::pair{ld, memmap_ld(m, name)}, std::pair{header, memmap_header(m, name, std::string(path_base(header)))}}) {
-        const std::string leaf(path_base(to));
-        for (const Doc* o : docs_.open_docs())
-            if (o->ed.path == to && o->ed.modified()) return status_.notify("Not written: " + leaf + " has changes not saved", 1);
-        std::string was;
-        if (fs_kind(to) == 1 && !(fs_read(to, &was, 16u << 20) && memmap_generated(was)) && was != text &&
-            !status_.confirm(leaf + " was not written from a memory map.", "Write over it", "Cancel", false))
-            return;
-        write_steps(to, text, &tx);
-    }
     const std::string both = std::string(path_base(ld)) + " and " + std::string(path_base(header));
-    if (tx.empty()) return status_.notify(both + " are as the map says already");
-    std::vector<std::string> failed;
-    if (!session_.files_do(tx, &failed)) return status_.notify("Not written: " + session_.files_said(failed), 2);
-    session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+    std::vector<FileWrite> files;
+    files.push_back(FileWrite::generated(ld, memmap_ld(m, name)));
+    files.push_back(FileWrite::generated(header, memmap_header(m, name, std::string(path_base(header)))));
+    for (FileWrite& w : files) w.folder = true;
+    std::string why;
+    switch (writes_.write_files("the memory map's files", std::move(files), &why)) {
+        case WriteAccess::kSame: return status_.notify(both + " are as the map says already");
+        case WriteAccess::kLeft: return;
+        case WriteAccess::kFailed: return status_.notify("Not written: " + why, 1);
+        case WriteAccess::kWrote: break;
+    }
     panels_.panel_refresh();
     status_.notify("Wrote " + both + (plan.problems.empty() ? "" : ": line " + std::to_string(plan.problems[0].line) + ": " + plan.problems[0].text), plan.problems.empty() ? 0 : 1);
 }

@@ -877,21 +877,177 @@ def test_misra_check(t):
     log = t.path("log")
     t.write("bin/cppcheck", '#!/bin/sh\necho "cppcheck $*" >>"%s"\n'
             'echo "%s/Core/Src/main.c:1:44: warning: Both operands of an operator shall have the same essential type category. [misra-c2012-10.4]" >&2\n'
-            'echo "%s/Core/Src/main.c:1:5: warning: A function shall have a prototype [misra-c2012-8.4]" >&2\n' % (log, p, p), 0o755)
+            'echo "%s/Core/Src/main.c:1:5: warning: A function shall have a prototype [misra-c2012-8.4]" >&2\n'
+            'echo "%s/Core/Src/main.c:1:5: style: A name hides another [shadowVariable]" >&2\n' % (log, p, p, p), 0o755)
     got = t.once("workdir:%s;command:Check the code against MISRA C (cppcheck);buildwait;settle;frame;docdump:20;problemsdump" % p, p + "/Core/Src/main.c")
     j = " / ".join(got)
     t.check("the page: by rule", "2 findings of 2 rules in 1 files" in j and "| 10.4 | 1 | Core/Src/main.c:1 | 1 | Both operands" in j, True)
     t.check("in Problems", "misra-c2012-10.4" in j or "Both operands of an operator" in j, True)
     with open(log) as f:
         run = f.read().strip()
-    t.check("cppcheck as asked", re.sub(r"--addon=\S*misra/misra.json", "--addon=X", re.sub(r"-j \d+", "-j N", run.replace(p, "P"))),
-            "cppcheck --addon=" + "X --enable=information --inline-suppr --quiet -j N --template={file}:{line}:{column}: {severity}: {message} [{id}] -i P/Drivers --suppress=*:P/Drivers/* "
+    t.check("cppcheck as asked", re.sub(r"=\S*/misra/[0-9a-f]{16}/", "=C/", re.sub(r"-j \d+", "-j N", run.replace(p, "P"))),
+            "cppcheck --version\ncppcheck --addon=C/misra.json --enable=style,information --inline-suppr --quiet -j N --template={file}:{line}:{column}: {severity}: {message} [{id}] --cppcheck-build-dir=C/build -i P/Drivers --suppress=*:P/Drivers/* "
             "-i P/build --suppress=*:P/build/* --suppress=missingIncludeSystem --project=P/build/compile_commands.json")
     # cppcheck itself failing is no clean result: said, with why.
     t.write("bin/cppcheck", '#!/bin/sh\necho "cppcheck: error: Failed to load project \'compile_commands.json\'. An error occurred." >&2\nexit 1\n', 0o755)
     got = t.once("workdir:%s;command:Check the code against MISRA C (cppcheck);buildwait;settle;frame;docdump:20" % p, p + "/Core/Src/main.c")
     j = " / ".join(got)
     t.check("a cppcheck that fails: the page says so, and why", "cppcheck failed (exit status 1): Failed to load project 'compile_commands.json'. An error occurred." in j and "found nothing" not in j, True)
+
+
+# cppcheck with its misra addon, as far as this needs: each file read gives its
+# own findings and a summary; what it kept of one that is the same is used
+# again; then the rules over every file's summary. It logs what it was asked,
+# and what it read.
+CPPCHECK = r"""
+import hashlib, json, os, re, sys
+args = sys.argv[1:]
+def log(*said):
+    with open(LOG, "a") as f:
+        f.write(json.dumps(said) + "\n")
+if args == ["--version"]:
+    print("Cppcheck 2.99")
+    sys.exit()
+def given(name):
+    return [a[len(name):] for a in args if a.startswith(name)]
+kept = (given("--cppcheck-build-dir=") + [""])[0]
+log("run", kept, given("--file-filter="))
+if kept and not os.path.isdir(kept):
+    print("cppcheck: error: Directory '%s' specified by --cppcheck-build-dir argument has to be existent." % kept)
+    sys.exit(1)
+skip = [args[i + 1] + "/" for i, a in enumerate(args) if a == "-i"]
+if given("--project="):
+    files = [c["file"] for c in json.load(open(given("--project=")[0]))]
+elif args[-1].endswith(".c"):
+    files = [args[-1]]
+else:
+    files = [os.path.join(d, n) for d, _, ns in sorted(os.walk(args[-1])) for n in sorted(ns) if n.endswith(".c")]
+files = [f for f in files if not f.startswith(tuple(skip)) and f in (given("--file-filter=") or [f])]
+def say(at, rule):
+    hides = [s[2:-1] for s in given("--suppress=") if s.startswith("*:")]
+    # (A rule is "style", said only where that is enabled; so is cppcheck's own.)
+    if "style" in (given("--enable=") + [""])[0].split(",") and not at[0].startswith(tuple(h for h in hides if h)):
+        print("%s:%d:%d: style: The scope can be reduced. [variableScope]" % at)
+        print("%s:%d:%d: style: Rule %s's words [misra-c2012-%s]" % (*at, rule, rule))
+all = []
+for f in files:
+    text = open(f).read()
+    parts = [(f, text)] + [(h, open(h).read()) for h in (os.path.join(os.path.dirname(f), n) for n in re.findall('#include "(.*)"', text)) if os.path.exists(h)]
+    same = hashlib.sha1(repr(parts).encode()).hexdigest()
+    at = os.path.join(kept, hashlib.sha1(f.encode()).hexdigest()) if kept else ""
+    was = json.load(open(at)) if at and os.path.exists(at) else {}
+    if was.get("same") != same:
+        log("read", os.path.basename(f))
+        was = {"same": same, "own": [], "macros": [], "statics": [], "uses": []}
+        for name, body in parts:
+            for n, line in enumerate(body.split("\n"), 1):
+                for m in re.finditer(r"x \+ 1", line):
+                    was["own"].append([[name, n, m.start() + 1], "10.4"])
+                for m in re.finditer(r"#define (\w+)", line):
+                    was["macros"].append([m[1], [name, n, 1]])
+                for m in re.finditer(r"static int (\w+)", line):
+                    was["statics"].append([m[1], [name, n, 12]])
+                was["uses"] += re.findall(r"\b[A-Z]+\b", re.sub("#.*", "", line))
+        if at:
+            json.dump(was, open(at, "w"))
+    all.append(was)
+said = []
+for w in all:
+    said += w["own"]
+uses = {u for w in all for u in w["uses"]}
+said += [[at, "2.5"] for w in all for name, at in w["macros"] if name not in uses]
+statics = [s for w in all for s in w["statics"]]
+said += [[at, "5.9"] for name, at in statics if sum(name == n for n, _ in statics) > 1]
+for at, rule in sorted({(tuple(at), rule) for at, rule in said}):
+    say(at, rule)
+"""
+
+
+def test_misra_check_of_one_file(t):
+    # What the project's check finds in a file, the check of that file finds,
+    # a rule over every file too, and with only what has changed read again.
+    import shutil
+    setup(t)
+    p, log = t.path("fw"), t.path("log")
+    main, uart, hdr = "Core/Src/main.c", "Core/Src/uart.c", "Core/Src/main.h"
+    t.write("fw/" + hdr, "#define SPARE 1\n#define RATE 9600\n")
+    t.write("fw/" + main, '#include "main.h"\n#define UNUSED 1\n#define SHARED 2\nstatic int count;\nint main(void) { unsigned x = 1; return x + 1; }\n')
+    t.write("fw/" + uart, '#include "main.h"\nstatic int count;\nint rate(int x) { return RATE + x + 1; }\n')
+    t.write("fw/Drivers/hal.c", "#define HAL 1\nint hal(int x) { return x + 1; }\n")
+    t.write("fw/tool.c", "#define TOOL 1\nint tool(int x) { return x + 1; }\n")
+
+    def database(*files):
+        t.write("fw/build/compile_commands.json", json.dumps([{"directory": p + "/build", "file": p + "/" + f, "command": "cc -c " + p + "/" + f} for f in files]))
+
+    database(main, uart, "Drivers/hal.c")
+    t.write("bin/cppcheck", "#!%s\nLOG = %r\n%s" % (sys.executable, log, CPPCHECK), 0o755)
+
+    def check(file, whole=False):
+        """The page, the problems of each file, and what cppcheck was asked and read."""
+        if os.path.exists(log):
+            os.remove(log)
+        name = "the code" if whole else "this file"
+        out = t.once("workdir:%s;command:Check %s against MISRA C (cppcheck);settle;buildwait;settle;frame;docdump:30;problemsdump" % (p, name), p + "/" + file)
+        found, at = {}, None
+        for l in next(l for l in out if " | file " in l).split(" | "):
+            l = l.strip(" >")
+            if l.startswith("file "):
+                at = found.setdefault(l[5:], [])
+            elif at is not None and l.startswith("W "):
+                at.append(l)
+        with open(log) as f:
+            told = [json.loads(l) for l in f]
+        return " / ".join(out), found, [x[1:] for x in told if x[0] == "run"], sorted(x[1] for x in told if x[0] == "read")
+
+    _, project, asked, read = check(main, whole=True)
+    kept = asked[0][0]
+    t.check("the project's: read, the vendor's left out", read, ["main.c", "uart.c"])
+    t.check("a folder of the project's for what it read", kept.endswith("/build") and os.path.isdir(kept), True)
+    t.check("rules of one file and of all in main.c", [re.search(r"Rule (\S+)'s", l)[1] for l in project[main]], ["2.5", "2.5", "5.9", "10.4"])
+    page, here, asked, read = check(main)
+    t.check("the file's: all of the project's that is in it, and nothing else", here, {main: project[main]})
+    t.check("the same folder, no file filter", asked, [[kept, []]])
+    t.check("nothing has changed: nothing read again", read, [])
+    t.check("its page", "4 findings of 3 rules in Core/Src/main.c, the whole project read, from" in page and "Every rule is judged" in page, True)
+    t.check("another file", check(uart)[1:], ({uart: project[uart]}, [[kept, []]], []))
+    t.check("a header", check(hdr)[1:], ({hdr: project[hdr]}, [[kept, []]], []))
+    # One file changes: it is read, and what the others say of it is as the project's check says.
+    t.write("fw/" + uart, '#include "main.h"\nint rate(int x) { return RATE + SHARED + x; }\n')
+    _, here, _, read = check(main)
+    t.check("another changed: it alone is read", read, ["uart.c"])
+    t.check("the rules over all of them judged anew", [re.search(r"Rule (\S+)'s", l)[1] for l in here[main]], ["2.5", "10.4"])
+    t.check("as the project's check has it", check(main, whole=True)[1][main], here[main])
+    # What cppcheck's own hash does not know of: everything is read again.
+    both = ["main.c", "uart.c"]
+    t.write("fw/Core/Inc/new.h", "\n")
+    t.check("a header that was not there", check(main)[3], both)
+    t.check("and then kept", check(main)[3], [])
+    t.write("fw/build/compile_commands.json", open(p + "/build/compile_commands.json").read().replace("cc -c", "cc -Iother -c"))
+    t.check("another include folder", check(main)[3], both)
+    os.remove(os.path.dirname(kept) + "/key")  # (as a run that was stopped leaves it)
+    t.check("after a check that did not finish", check(main)[3], both)
+    t.check("the project's: read again each time", check(main, whole=True)[3], both)
+    # One the project's check does not read: alone, and the page says what that leaves open.
+    for file, why in (("tool.c", "it has no command in"), ("Drivers/hal.c", "Drivers is left out of the project's check")):
+        page, here, asked, read = check(file)
+        t.check(file + ": read alone", ([re.search(r"Rule (\S+)'s", l)[1] for l in here[file]], asked[0][0], read), (["10.4"], "", [os.path.basename(file)]))
+        t.check(file + ": its page", "read alone: " + why in page and "could not be judged for it" in page, True)
+    os.remove(p + "/build/compile_commands.json")
+    t.check("no database", "read alone: the project has no compile_commands.json" in check(main)[0], True)
+    t.write("fw/notes.txt", "x\n")
+    t.check("a file of another kind", "MISRA C: a C or C++ file of this machine in front" in " / ".join(t.once("workdir:%s;command:Check this file against MISRA C (cppcheck);frame" % p, p + "/notes.txt")), True)
+    # Another check of the project has the folder: this one waits until it has ended.
+    import fcntl
+    database(main, uart)
+    os.remove(log)
+    with open(os.path.dirname(kept) + "/lock") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        b = t.blit(p + "/" + main)
+        b("workdir:%s;frame;command:Check this file against MISRA C (cppcheck);settle;wait:1000;frame" % p)
+        t.check("waits while another has it", os.path.exists(log), False)
+    b("buildwait;settle;frame")
+    t.check("and then runs", os.path.exists(log), True)
+    shutil.rmtree(os.path.dirname(kept))
 
 
 def test_secure_boot_check(t):

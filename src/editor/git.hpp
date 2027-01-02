@@ -358,7 +358,8 @@ std::vector<LineEdit> line_edits_within(std::string_view now, std::string_view f
 // `git ARGS` in a repository (here, or on the machine it is on; a Jujutsu
 // one's commits too), run to its end by whoever asks: a worker's call, for
 // what does not go through Git's own threads (a commit's tree: gittree.hpp).
-GitRan git_ran(const std::string& root, const std::vector<std::string>& args, std::string_view input = {}, std::stop_token stop = {});
+// `env`: "NAME=value" in its environment besides what git always gets.
+GitRan git_ran(const std::string& root, const std::vector<std::string>& args, std::string_view input = {}, std::stop_token stop = {}, const std::vector<std::string>& env = {});
 
 // Git in a folder that is not trusted (trust.hpp) runs none of the programs
 // the folder's own .git/config and hooks name: a tarball or ZIP can carry a

@@ -190,21 +190,29 @@ void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::s
         const std::string sub = fn + "_coder";
         const std::string dest = target + "/" + sub;
         std::string err;
-        if (!fs_mkdirs(dest, &err)) return "Not copied: " + err;
-        size_t copied = 0;
+        std::vector<FileWrite> files;
         bool tmw = false;
+        const auto copy = [&](const std::string& name, std::string bytes) {
+            FileWrite w(dest + "/" + name, {}, FileWrite::kChanged);
+            w.text = std::move(bytes), w.folder = true;
+            files.push_back(std::move(w));
+        };
         for (const FsEntry& e : fs_list(folder)) {
             if (e.dir || !codegen_copied(e.name)) continue;
             std::string bytes;
             if (!fs_read(folder + "/" + e.name, &bytes, 64u << 20)) continue;
             tmw = tmw || bytes.find("tmwtypes.h") != std::string::npos;
-            if (fs_write(dest + "/" + e.name, bytes, &err)) ++copied;
+            copy(e.name, std::move(bytes));
         }
-        if (copied == 0) return status_.notify("Nothing copied from " + folder + ": no C there", 1), std::string();
+        if (files.empty()) return status_.notify("Nothing copied from " + folder + ": no C there", 1), std::string();
         if (tmw && fs_kind(dest + "/tmwtypes.h") == 0) {
             std::string bytes;
-            if (const std::string root = matlab_root(); !root.empty() && fs_read(root + "/extern/include/tmwtypes.h", &bytes, 1u << 20)) (void)fs_write(dest + "/tmwtypes.h", bytes, &err), ++copied;
+            if (const std::string root = matlab_root(); !root.empty() && fs_read(root + "/extern/include/tmwtypes.h", &bytes, 1u << 20)) copy("tmwtypes.h", std::move(bytes));
         }
+        const size_t copied = files.size();
+        const WriteAccess::Wrote wrote = writes_.write_files(fn + "'s C copied", std::move(files), &err);
+        if (wrote == WriteAccess::kLeft) return {};
+        if (wrote == WriteAccess::kFailed) return "Not copied: " + err;
         const std::string did = "Copied " + std::to_string(copied) + " files into ", by_hand = "add " + sub + "/*.c to its build and " + sub + " to its include folders";
         const std::string call = ": call " + fn + "() from the firmware (#include \"" + fn + ".h\")";
         std::string cmake;
@@ -216,7 +224,9 @@ void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::s
             std::string text, why;  // (as it is now: it may have been a while)
             if (!fs_read(file, &text, 4u << 20)) return status_.notify(did + sub + "/, but " + file + " cannot be read", 1);
             if (!text.empty() && text.back() != '\n') text += '\n';
-            if (!fs_write(file, text + codegen_cmake_block(sub, name), &why)) return status_.notify("Copied, but CMakeLists.txt not written: " + why, 1);
+            FileWrite w(file, sub + " added to CMakeLists.txt");
+            if (!w.look(&why) || !w.put(text + codegen_cmake_block(sub, name), &why)) return status_.notify("Copied, but CMakeLists.txt not written: " + why, 1);
+            writes_.write_kept(std::move(w));
             status_.notify(did + sub + "/ and added them to " + name + " in its CMakeLists.txt" + call);
         };
         if (names.size() == 1) return add(names[0]), std::string();

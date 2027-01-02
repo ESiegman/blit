@@ -1839,7 +1839,7 @@ it, narrowed by the rest of what is typed. Enter on a folder goes into it
 and Tab completes the row chosen; `..` is the first row, and `~` is the
 home folder. Enter on a file opens it; a name that is not there opens a
 new file of that name (or, when saving, is the name saved under: saving
-over a file that is there asks first). To choose a folder, go into it and
+over a file that is there [asks first](editing.md#a-name-that-is-taken)). To choose a folder, go into it and
 take its first row, "Use this folder".
 
 ### TODOs

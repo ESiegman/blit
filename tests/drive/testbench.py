@@ -64,6 +64,12 @@ def test_cocotb_written(t):
     t.write("p/cocotb_counter/test_counter.py", text + "# mine\n")
     got = run(t, p, "command:Write a cocotb testbench for a module…;frame;key:Return;settle;frame;tabsdump;toastdump", p + "/rtl/counter.sv")
     t.check("again: opened, not written over", ("is there already: opened" in got, open(test).read().endswith("# mine\n")), (True, True))
+    # A Makefile of somebody's own in that folder is asked about; all is as it was after a no.
+    os.remove(test)
+    t.write("p/cocotb_counter/Makefile", "# mine\n")
+    got = run(t, p, "answer:no;command:Write a cocotb testbench for a module…;frame;key:Return;settle;frame;asked", p + "/rtl/counter.sv")
+    t.check("a Makefile there: asked", "Makefile is there already, and blit has no record of writing it. Write over it?" in got, True)
+    t.check("a no: nothing written", (os.path.exists(test), open(p + "/cocotb_counter/Makefile").read()), (False, "# mine\n"))
     # Run in the Tests tab, as it was written for the simulator here.
     if not shutil.which("cocotb-config") or not shutil.which("iverilog"):
         return
