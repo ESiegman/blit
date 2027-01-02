@@ -409,8 +409,14 @@ def test_the_real_rr(t):
     # rr itself, where it is and may count: the failing run recorded, kept
     # with its run, and replayed in the debugger by a blit opened later.
     real = shutil.which("rr", path=t.env["PATH"])
-    if sys.platform != "linux" or not real or not shutil.which("gdb") or subprocess.run([real, "record", "-o", t.path("rr-try"), "true"], env=t.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
-        return t.skip("no rr that can record here")
+    if sys.platform != "linux":
+        return t.skip("rr is Linux's")
+    if not real:
+        return t.skip("no rr")
+    if not shutil.which("gdb"):
+        return t.skip("no gdb")
+    if subprocess.run([real, "record", "-o", t.path("rr-try"), "true"], env=t.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode:
+        return t.skip("rr cannot record here")
     Q, f = queue(t)
     once = at(QUEUE_CPP, "TEST(Queue, Once)")
     b = t.blit(f, size="1300x800")
