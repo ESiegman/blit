@@ -55,8 +55,8 @@ struct Ppk2Feature::Ppk2Ui {
 
 // A recording holds the PPK2: not asked to stop for something else (it would
 // be cut short), but stopped from the Devices tab.
-Ppk2Feature::Ppk2Feature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
-    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices) {
+Ppk2Feature::Ppk2Feature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, WriteAccess& writes)
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices), writes_(writes) {
     devices_.devices().holder({
         .name = "ppk2",
         .claims =
@@ -289,14 +289,15 @@ void Ppk2Feature::save_csv() {
     const std::string from = last_recording();
     if (from.empty()) return;
     if (saving_) return status_.notify("A PPK2 recording is being saved already");
-    csv_path_ask(workspace_, status_, "Save the recording's samples", "ppk2", [this, from](const std::string& path) {
-        if (is_remote(path)) return status_.notify("A recording is saved on this machine only", 1);
+    csv_path_ask(workspace_, status_, writes_, "Save the recording's samples", "ppk2", [this, from](const std::shared_ptr<FileWrite>& to) -> std::string {
+        const std::string path = to->path;
+        if (is_remote(path)) return "A recording is saved on this machine only";
         const std::string note = "Saving the recording's samples\u2026";
         status_.notify(note);
         saving_ = true;
-        tasks_.job([this, from, path, note, names = input_names()](std::stop_token stop) -> std::function<void()> {
+        tasks_.job([this, from, to, path, note, names = input_names()](std::stop_token stop) -> std::function<void()> {
             EnergyCsv csv(names);
-            const std::string part = path + ".part";
+            const std::string part = to->part();
             std::string why, text;
             std::FILE* const out = std::fopen(part.c_str(), "wb");
             if (!out) {
@@ -315,16 +316,18 @@ void Ppk2Feature::save_csv() {
                 const int failed = errno;
                 if (std::fclose(out) != 0 || !wrote) why = "Cannot write " + path + ": " + std::strerror(wrote ? errno : failed);
                 if (stop.stop_requested()) why = "Not saved: blit is quitting";
-                if (why.empty() && std::rename(part.c_str(), path.c_str()) != 0) why = "Cannot write " + path + ": " + std::strerror(errno);
-                if (!why.empty()) std::remove(part.c_str());
+                if (!why.empty()) to->drop_part();
+                else if (!to->put_part(&why)) why = "Cannot write " + path + ": " + why;
             }
-            return [this, note, why, path, n = csv.samples()] {
+            return [this, to, note, why, path, n = csv.samples()] {
                 saving_ = false;
                 status_.unnotify(note);
                 if (!why.empty()) return status_.notify(why, 1);
+                writes_.write_kept(std::move(*to));
                 status_.notify("Saved " + std::to_string(n) + (n == 1 ? " sample to " : " samples to ") + path);
             };
         });
+        return {};
     });
 }
 

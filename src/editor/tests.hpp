@@ -199,6 +199,14 @@ std::vector<TestOutcome> parse_junit(std::string_view xml);
 // printed, however the runner wrote their ESC (parse_junit reads it so).
 std::string report_plain(std::string_view xml);
 
+// How a whole run of a test command ended, from its exit status and the
+// JUnit report it was asked for (`outcomes`; null: it wrote none). Tests that
+// failed are told from a command that could not test at all (its program is
+// not there, its tests could not be started, it wrote no report), and one
+// that ran no test is no pass.
+enum class TestRunEnd : u8 { kPassed, kFailed, kNone, kBroken };
+TestRunEnd test_run_end(int code, bool report_asked, const std::vector<TestOutcome>* outcomes);
+
 // The two values an assertion compared, as a failure's text says them:
 // pytest's `assert L == R` (its "E" lines), unittest's "X != Y",
 // GoogleTest's "Expected equality of these values" (its "Which is:"

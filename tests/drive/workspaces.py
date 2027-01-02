@@ -102,11 +102,11 @@ def test_a_name_that_is_taken(t):
     kept = lambda: open(os.path.join(t.path("state"), "workspaces", "one", "workspace")).read().count("editor.tab_width = 3")
     ask = "command:Save %s as\u2026;key:cmd+A;text:%s;key:Return;frame;asked"
     t.check("the one worked in: not asked about", b.last(ask % ("workspace", "two")), "nothing asked")
-    t.check("another's name: asked about", (b.last("answer:no;" + ask % ("workspace", "one")), kept()), ('A workspace "one" is there already. Write over its folders and its settings with those of now?', 1))
+    t.check("another's name: asked about", (b.last("answer:no;" + ask % ("workspace", "one")), kept()), ('The workspace "one" is there already, as blit wrote it. Write over it?', 1))
     b("answer:yes;" + ask % ("workspace", "one"))
     t.check("written over once agreed to", kept(), 0)
     b("lua:blit.perspective.save('wide');lua:blit.perspective.save('tall')")
-    t.check("a perspective's name too", b.last("answer:no;" + ask % ("perspective", "wide")), 'A perspective "wide" is there already. Write over it with the layout of now?')
+    t.check("a perspective's name too", b.last("answer:no;" + ask % ("perspective", "wide")), 'The perspective "wide" is there already, as blit wrote it. Write over it?')
 
 
 def test_several_deleted(t):

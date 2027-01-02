@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "axicompose.hpp"
+#include "filewrite.hpp"
 #include "sysblocks.hpp"
 
 using namespace blit;
@@ -147,7 +148,8 @@ static void made() {
     // Made again with its own modules in the project's index, by another title: the same.
     const Composed again = compose(text);
     check("the same each time", all_of(again), v);
-    check("blit's own", compose_wrote(c.files[0].text) && compose_wrote(c.files[2].text) && compose_wrote(compose_list(c, "sys.blocks", {}, {}, {})) && !compose_wrote(kLite) ? "yes" : "no", "yes");
+    const auto sealed = [](std::string_view made) { return file_seal_origin(file_sealed(made)) == FileOrigin::kOurs; };
+    check("blit's own", sealed(c.files[0].text) && sealed(c.files[2].text) && sealed(compose_list(c, "sys.blocks", {}, {}, {})) && !sealed(kLite) ? "yes" : "no", "yes");
     check("the list", compose_list(c, "sys.blocks", {"../inc"}, {"X=1"}, {"../rtl.v"}).substr(153), "+define+X=1\n+incdir+../inc\n../rtl.v\nsys.v\nsys_axi.v\n");
     // Streams alone: no interconnect, and no header.
     const Composed s = compose("block a\n  module source\n  out m axis[32]\nblock b\n  module sink\n  in s axis[32]\nwire a.m -> b.s\n");

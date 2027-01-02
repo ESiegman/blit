@@ -10,7 +10,7 @@
 
 #include "bufferaccess.hpp"
 #include "panelhost.hpp"
-#include "sessionaccess.hpp"
+#include "writeaccess.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
 
@@ -20,8 +20,8 @@ struct Doc;
 
 class MemmapFeature {
 public:
-    MemmapFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, SessionAccess& session)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), session_(session) {}
+    MemmapFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, WriteAccess& writes)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), writes_(writes) {}
     void make();         // "New memory map..."
     void draw();         // "Draw the memory map"
     void read_script();  // "Read a linker script into a memory map..."
@@ -44,7 +44,7 @@ private:
     PanelHost& panels_;
     Status& status_;
     Workspace& workspace_;
-    SessionAccess& session_;
+    WriteAccess& writes_;
 };
 
 }  // namespace blit

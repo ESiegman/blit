@@ -73,9 +73,6 @@ bool gitea_run_read(std::string_view json, CiRunView* out);
 bool gitea_jobs_read(std::string_view json, std::vector<CiJob>* out);
 std::vector<CiArtefact> gitea_artefacts_read(std::string_view json);
 
-// A job's log: its lines, without the times before them.
-std::vector<CiLogLine> gitea_log_read(std::string_view log);
-
 // Text of a runner's, its checkout's paths the repository's here: in a
 // container /workspace/OWNER/REPO/, on the machine itself
 // ~/.cache/act/HASH/hostexecutor/.

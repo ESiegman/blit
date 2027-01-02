@@ -50,6 +50,34 @@ def save(t, dest, steps="", before="key:F5;debugwait:stopped;debugwait:answers;"
                   t.path("pump/src/main.c"), size="1600x900", env=e, cwd=t.path("pump"))
 
 
+def test_a_name_that_is_taken(t):
+    """The bundle's name is taken: asked about, and the file there brought back by one undo."""
+    project(t)
+    dest = t.write("out/pump.blitdebug", "mine\n")
+    out = t.once("workdir:%s;key:F5;debugwait:stopped;debugwait:answers;command:Save the debug state as a bundle to share…;key:Return;key:cmd+a;text:%s;key:Return;messagewait:Saved the debug state;settle;asked;command:Undo the last change to files;settle;frame" % (t.path("pump"), dest),
+                 t.path("pump/src/main.c"), size="1600x900", cwd=t.path("pump"))
+    t.check("asked", any("pump.blitdebug is there already, and blit has no record of writing it. Write over it?" in l for l in out) or out, True)
+    t.check("back with one undo", open(dest).read(), "mine\n")
+
+
+def test_memory_saved_over_a_file(t):
+    """"Save the memory shown…", its name taken: the same question, and the same way back."""
+    project(t, " memory")
+    dest = t.write("out/mem.bin", "mine")
+    b = t.blit(t.path("pump/src/main.c"), size="1600x900", cwd=t.path("pump"))
+    try:
+        b("workdir:%s;key:F5;debugwait:stopped;debugwait:answers;command:Show memory at\u2026;text:0x20000010, 32;key:Return;debugwait:answers;frame" % t.path("pump"))
+        save = "command:Save the memory shown\u2026;key:ctrl+U;text:%s;key:Return;frame" % dest
+        b("answer:no;" + save)
+        t.check("asked, and left", (b.last("asked"), open(dest).read()), ("mem.bin is there already, and blit has no record of writing it. Write over it?", "mine"))
+        b("answer:yes;" + save)
+        t.check("written over", open(dest, "rb").read(), bytes(range(16, 48)))
+        b("command:Undo the last change to files;settle;frame")
+        t.check("back with one undo", open(dest).read(), "mine")
+    finally:
+        b.close()
+
+
 def there(t, script, *files):
     """A blit on the other machine: folders of its own, and none of this one's."""
     home = t.path("other")

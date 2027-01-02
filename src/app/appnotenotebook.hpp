@@ -13,6 +13,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -20,8 +21,8 @@ class NotesFeature;
 
 class NoteNotebookFeature {
 public:
-    NoteNotebookFeature(NotesFeature& notes, BufferAccess& docs, Status& status, TaskRunner& tasks, Workspace& workspace)
-        : notes_(notes), docs_(docs), status_(status), tasks_(tasks), workspace_(workspace) {}
+    NoteNotebookFeature(NotesFeature& notes, BufferAccess& docs, Status& status, TaskRunner& tasks, Workspace& workspace, WriteAccess& writes)
+        : notes_(notes), docs_(docs), status_(status), tasks_(tasks), workspace_(workspace), writes_(writes) {}
 
     void take_in();   // the notebook in front, or one asked for
     void give_out();  // the note in front
@@ -39,6 +40,7 @@ private:
     Status& status_;
     TaskRunner& tasks_;
     Workspace& workspace_;
+    WriteAccess& writes_;
     bool under_way_ = false;
 };
 

@@ -1,4 +1,4 @@
-// Two ELF files compared (src/core/elfdiff.hpp, blit --diff a.elf b.elf):
+// Two ELF files compared (src/editor/elfdiff.hpp, blit --diff a.elf b.elf):
 // small ELFs made here, byte by byte (a Mac's compilers make no ELF), with
 // the sections and symbols each case needs.
 #include <cstdio>
@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "bindiff.hpp"
 #include "elfdiff.hpp"
 #include "hexdiff.hpp"
 
@@ -106,17 +107,10 @@ std::string make_elf(std::vector<Sec> secs, const std::vector<Sym>& syms, u64 en
     return b;
 }
 
-std::shared_ptr<const Elf> read(const std::string& bytes) {
-    std::string why;
-    auto e = Elf::read(bytes, &why);
-    if (!e) std::printf("FAIL: the test's ELF is not read: %s\n", why.c_str()), ++failed;
-    return e;
-}
-
 int diff(const std::string& a, const std::string& b, std::string* out) {
-    auto ea = read(a), eb = read(b);
-    if (!ea || !eb) return -1;
-    return elf_diff(*ea, *eb, "a.elf", "b.elf", out);
+    const auto fa = bin_program(a), fb = bin_program(b);
+    if (!fa || !fb) return std::printf("FAIL: the test's ELF is not read\n"), ++failed, -1;
+    return elf_diff(*fa, *fb, "a.elf", "b.elf", out);
 }
 
 }  // namespace

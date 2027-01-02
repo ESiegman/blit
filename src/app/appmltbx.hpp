@@ -8,13 +8,14 @@
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
 class MatlabToolsFeature {
 public:
-    MatlabToolsFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, MatlabAccess& matlab)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), matlab_(matlab) {}
+    MatlabToolsFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, MatlabAccess& matlab, WriteAccess& writes)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), matlab_(matlab), writes_(writes) {}
     void toolbox_package();  // the project packaged as an .mltbx by MATLAB
     void depends();          // the files and toolboxes the function in front needs
     void codegen();          // MATLAB Coder's C for the function in front
@@ -27,6 +28,7 @@ private:
     Status& status_;
     Workspace& workspace_;
     MatlabAccess& matlab_;
+    WriteAccess& writes_;
 };
 
 }  // namespace blit

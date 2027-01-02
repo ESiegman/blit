@@ -30,12 +30,11 @@ namespace {
 
 constexpr size_t kMostUses = 40;  // of one instruction, listed
 constexpr size_t kMostBars = 11;
-constexpr std::string_view kWritten = "Written by blit from";  // (insn_header's)
 
 }  // namespace
 
-InsnFeature::InsnFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), book_(std::make_unique<Book>()), irqs_(std::make_unique<Irqs>()) {}
+InsnFeature::InsnFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, HdlAccess& hdl_tools, WriteAccess& writes)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), hdl_tools_(hdl_tools), writes_(writes), book_(std::make_unique<Book>()), irqs_(std::make_unique<Irqs>()) {}
 InsnFeature::~InsnFeature() = default;
 
 bool InsnFeature::busy() const { return book_->going > 0 || irqs_->going > 0 || !go_.empty(); }
@@ -259,12 +258,18 @@ bool InsnFeature::write_header(bool asked) {
     if (std::ranges::any_of(u.book->faults(), &InsnFault::error)) return status_.notify("Not written while " + std::string(kInsnFile) + " has faults: they are in Problems", 1), false;
     if (u.book->insns().empty()) return asked ? status_.notify("No instruction is described yet", 1) : void(), false;
     const std::string path = u.root + "/" + u.book->header();
-    std::string was, why;
-    const bool there = fs_read(path, &was);
-    if (there && !was.contains(kWritten)) return status_.notify(u.book->header() + " is not a file blit wrote: another name for the \"header\", or delete it", 1), false;
     const std::string text = insn_header(*u.book);
-    if (there && was == text) return asked ? status_.notify(u.book->header() + " is as the instructions are") : void(), true;
-    if (!fs_mkdirs(parent_of(path), &why) || !fs_write(path, text, &why)) return status_.notify(why, 2), false;
+    // (Written again by itself as the description is saved: one that is not as
+    // blit wrote it is then left, and said, never a question in the way of a save.)
+    if (std::string was; !asked && fs_kind(path) == 1 && (!fs_read(path, &was) || (file_seal_origin(was) != FileOrigin::kOurs && file_unsealed(was) != text)))
+        return status_.notify(u.book->header() + " is not as blit wrote it, so it was left: \"Show the custom instructions\", w asks and writes it", 1), false;
+    std::string why;
+    switch (writes_.write_files("the custom instructions' header", {FileWrite::generated(path, text)}, &why)) {
+        case WriteAccess::kLeft: return false;
+        case WriteAccess::kFailed: return status_.notify("Not written: " + why, 2), false;
+        case WriteAccess::kSame: return asked ? status_.notify(u.book->header() + " is as the instructions are") : void(), true;
+        case WriteAccess::kWrote: break;
+    }
     status_.notify("Written: " + u.book->header());
     if (asked) docs_.open_file(path);
     return true;

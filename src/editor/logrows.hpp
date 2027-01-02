@@ -67,7 +67,8 @@ public:
     u64 gone() const override { return gone_; }
     std::string shown(u64 r, u32 c) const override;
     CellTone tone(u64 r, u32 c) const override;
-    bool keeps_width(u32 c) const override { return c < kFields; }
+    bool keeps_width(u32 c) const override { return c < kFields && !(lines_ && c == kMessage); }
+    bool keeps_indent(u32 c) const override { return lines_ && c == kMessage; }
     By by(u32 c) const override;
     bool number_of(u64 r, u32 c, CellNumber* out) const override;
     // The log's filter (log_filter_takes), of a row's every field, in a column or not.
@@ -110,6 +111,7 @@ private:
     std::vector<Part> parts_;
     u64 count_ = 0, gone_ = 0, json_ = 0;
     bool timed_ = false;  // (a row with a time has come)
+    bool lines_ = false;  // (LogRows::lines)
     std::string day_;
     std::shared_ptr<const std::vector<u32>> among_;
     std::shared_ptr<const LogEntry> zero_;
@@ -121,6 +123,9 @@ public:
     // thousands at a time.
     LogRows(u64 rows, u64 bytes) : most_rows_(rows), most_bytes_(bytes) {}
     void most(u64 rows, u64 bytes) { most_rows_ = rows, most_bytes_ = bytes; }
+    // The messages are a program's lines as it wrote them: shown indented as
+    // they were, and cut where the fields after them have no room.
+    void lines() { lines_ = true; }
     void add(const LogEntry& e);
     u64 seen() const { return seen_; }  // all that ever came
     // The rows now.
@@ -147,7 +152,7 @@ private:
     std::vector<Seen> seen_cols_;
     std::vector<LogTable::Part> parts_;
     u64 seen_ = 0, json_ = 0, gone_ = 0, bytes_ = 0;
-    bool timed_ = false;
+    bool timed_ = false, lines_ = false;
     std::string day_;
 };
 

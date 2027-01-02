@@ -2,6 +2,7 @@
 // A log read (applog.cpp shows it): a log file's lines, each its time and
 // level as the line says them, and macOS's log stream and journalctl's
 // JSON entries.
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,6 +40,17 @@ struct LogEntry {
     LogClock clock = kLogNoClock;
     bool json = false;  // the line is a JSON object (logtable.hpp), these its fields
     std::vector<LogField> fields;
+};
+
+// A log a feature has whole (a CI job's), for the log view to show
+// (PanelHost::log_show): every entry, in order, nothing coming after them.
+struct LogGiven {
+    std::string title;
+    std::vector<LogEntry> entries;
+    std::vector<std::string> columns;  // the fields on show as columns (none: blit chooses)
+    size_t at = 0;                     // the entry the cursor starts on
+    // Enter on an entry, given its line: false where there is nowhere to go (it is then shown whole).
+    std::function<bool(u64 line)> enter;
 };
 
 // A word of a log file's line that says its level: ERROR, WARN, [W],

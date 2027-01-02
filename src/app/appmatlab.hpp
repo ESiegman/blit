@@ -22,6 +22,7 @@
 #include "taskrunner.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -35,9 +36,9 @@ class MatlabFeature {
 public:
     struct MatlabUi;
     MatlabFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, MatlabAccess& matlab,
-                  LayoutAccess& layout, InputAccess& input, ViewAccess& views)
+                  LayoutAccess& layout, InputAccess& input, ViewAccess& views, WriteAccess& writes)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), matlab_(matlab), layout_(layout), input_(input),
-          views_(views) {}
+          views_(views), writes_(writes) {}
     long pid() const;  // (the MATLAB kept running's process, 0 none)
     // A live script's tab (.mlx): its text (mlxedit.hpp) in place of the
     // bytes just read into it; the file its text makes, and written to it.
@@ -136,6 +137,7 @@ private:
     LayoutAccess& layout_;
     InputAccess& input_;
     ViewAccess& views_;
+    WriteAccess& writes_;
     std::string app_said_;  // (why an app just opened is read only: said on the next frame)
     u64 app_refused_ns_ = 0;
     std::shared_ptr<MatlabUi> matlabui_;  // (made on the first frame)

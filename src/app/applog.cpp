@@ -23,6 +23,9 @@
 //   c        which fields are columns (none named: blit chooses again)
 //   o        the entry whole, each field on a line
 //
+// A log a feature has whole (show(): a CI job's) is such a table too, with
+// nothing to follow: Space does nothing, and Enter goes where the feature says.
+//
 // The last 20,000 entries are kept, of a structured log 2,000,000. While the tab is not on show nothing is
 // drawn: what comes is kept, and drawn when it is (the rule for live views).
 #include <SDL3/SDL.h>
@@ -32,6 +35,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -154,6 +158,9 @@ struct LogTab {
     u64 zero_id = 0;
     std::string day;  // (LogTable's, as it was shown)
     bool again = false, hide = false, to_end = false;  // (TableFeed's, for the next)
+    bool whole = false;  // a feature's (LogGiven): all there is of it, in `follow`
+    size_t at = 0;       // (its cursor, as it opens)
+    std::function<bool(u64)> enter;
     std::string source;  // a log file's tab: the file (ssh://host/... for another machine's), followed
 };
 
@@ -309,6 +316,22 @@ void LogFeature::file_open() {
             take({}, true, why);
         });
     fill(*d);
+}
+
+Doc* LogFeature::show(u64* id, LogGiven log) {
+    Doc* d = panels_.view_open(id, log.title.c_str());
+    auto t = std::make_shared<LogTab>();
+    t->title = std::move(log.title), t->whole = true, t->at = log.at;
+    t->named = std::move(log.columns), t->enter = std::move(log.enter);
+    t->follow = std::make_shared<LogFollow>();
+    t->follow->json = true;
+    t->follow->rows.most(kRowsKept, kBytesKept);
+    t->follow->rows.lines();
+    for (const LogEntry& e : log.entries) t->follow->rows.add(e);
+    d->log = t;
+    d->table.reset();  // (one shown before, in its place)
+    fill(*d);
+    return d;
 }
 
 // "Show the system log": of the machine the file in front is on.
@@ -519,7 +542,7 @@ void LogFeature::fill_table(Doc& d) {
     if (!d.table) {
         t.kept.clear(), t.shown.clear(), t.seen = t.drawn_seen = 0;  // (its rows have them)
         panels_.view_fill(d.id, {}, {}, {}, 0, 0);
-        t.to_end = !t.paused;
+        t.to_end = !t.paused && !t.whole;
     }
     const LogTable& now = *t.table;
     // (chosen again only once there are twice as many, so that the columns
@@ -545,14 +568,30 @@ void LogFeature::fill_table(Doc& d) {
     for (const LogField& f : now.same()) same += (same.empty() ? "in every row: " : ", ") + f.key + "=" + f.value.substr(0, 60);
     std::ranges::replace(same, '\n', ' ');
     if (!same.empty()) say(same);
-    feed.follow = !t.paused;
+    feed.follow = !t.paused && !t.whole;
+    feed.at = t.at - std::min<u64>(t.at, now.gone());
     feed.again = std::exchange(t.again, false), feed.hide = std::exchange(t.hide, false), feed.to_end = std::exchange(t.to_end, false);
     feed.enter = [this, doc = d.id](u64 id, u32, const std::vector<std::string>&) {  // (the line, in the file)
         const Doc* dd = docs_.find_doc(doc);
         LogEntry e;
-        if (dd && dd->log && log_row(*dd->log, static_cast<i64>(id), &e) && e.line) docs_.open_place(dd->log->source, e.line, 0);
+        if (!dd || !dd->log || !log_row(*dd->log, static_cast<i64>(id), &e)) return;
+        if (!dd->log->whole) {
+            if (e.line) docs_.open_place(dd->log->source, e.line, 0);
+        } else if (const auto go = dd->log->enter; !go || !go(e.line)) {
+            entry_open(e, dd->log->title);
+        }
     };
     panels_.table_feed(d.id, std::move(feed));
+}
+
+// An entry whole, each field on a line, in a tab to read.
+void LogFeature::entry_open(const LogEntry& e, const std::string& title) {
+    Doc* r = docs_.new_doc();
+    r->title = title + ":" + std::to_string(e.line);
+    r->read_only = true;
+    r->ed.open_bytes({}, log_entry_text(e));
+    r->ed.mark_saved();
+    docs_.show_doc(r->id);
 }
 
 // The entry the cursor is on (null: it is on the heading, or the entry is no longer kept).
@@ -572,6 +611,7 @@ bool LogFeature::table_key(Doc& d, SDL_Keycode key) {
     switch (key) {
         case SDLK_V: t.least = next_shown(t.least); break;
         case SDLK_SPACE:
+            if (t.whole) return true;  // (nothing more comes)
             t.paused = !t.paused;
             t.to_end = !t.paused;
             break;
@@ -581,18 +621,11 @@ bool LogFeature::table_key(Doc& d, SDL_Keycode key) {
             if (t.zero && t.zero_id == static_cast<u64>(at.id)) t.zero.reset();
             else t.zero = std::move(e), t.zero_id = static_cast<u64>(at.id);
             t.again = true;
-            t.paused = true;  // (the cursor stays on it)
+            t.paused = !t.whole;  // (the cursor stays on it)
             break;
-        case SDLK_O: {
-            if (!log_row(t, at.id, &e)) return true;
-            Doc* r = docs_.new_doc();
-            r->title = t.source.substr(t.source.rfind('/') + 1) + ":" + std::to_string(e.line);
-            r->read_only = true;
-            r->ed.open_bytes({}, log_entry_text(e));
-            r->ed.mark_saved();
-            docs_.show_doc(r->id);
+        case SDLK_O:
+            if (log_row(t, at.id, &e)) entry_open(e, t.whole ? t.title : t.source.substr(t.source.rfind('/') + 1));
             return true;
-        }
         case SDLK_C: return columns_ask(d), true;
         default: return false;
     }

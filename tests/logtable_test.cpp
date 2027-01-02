@@ -159,6 +159,11 @@ static void as_rows() {
     check("two days", put.table()->day() + put.table()->shown(0, LogTable::kTime), "2026-12-03T12:00:00.000Z");
 
     // Zones and clocks apart: by the time itself, not its text.
+    LogRows said(1000, 1 << 20);
+    said.add(entry("    7 |  x"));
+    check("a log's messages: as wide as they are", std::to_string(said.table()->keeps_width(LogTable::kMessage)) + std::to_string(said.table()->keeps_indent(LogTable::kMessage)), "10");
+    said.lines();
+    check("a program's lines: indented, and cut for the fields after them", std::to_string(said.table()->keeps_width(LogTable::kMessage)) + std::to_string(said.table()->keeps_indent(LogTable::kMessage)) + std::to_string(said.table()->keeps_width(LogTable::kTime)), "011");
     LogRows zones(1000, 1 << 20);
     zones.add(entry(R"({"time":"2026-12-03T12:00:00Z","msg":"b"})", 1));
     zones.add(entry(R"({"time":"2026-12-03T06:30:00-05:00","msg":"a"})", 2));

@@ -7,6 +7,10 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
 
 #include "fsio.hpp"
 #include "git.hpp"
@@ -170,11 +174,33 @@ void GitHubServer::pr_of_branch(const std::string& root, const std::string& bran
     });
 }
 
-void GitHubServer::ci_runs(const std::string& branch, int most, Got<std::vector<CiRun>> got) {
-    std::vector<std::string> args = {"run", "list"};
-    if (!branch.empty()) args.insert(args.end(), {"--branch", branch});
-    args.insert(args.end(), {"--limit", std::to_string(most), "--json", "databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt"});
-    run(std::move(args), [got = std::move(got)](int code, const std::string& out, const std::string& err) { got(fault(code, out, err), ci_runs_read(out)); });
+// (gh lists one result at a time: those that failed are asked for by each way
+// there is to, and put together.)
+void GitHubServer::ci_runs(const CiRunsWanted& want, Got<std::vector<CiRun>> got) {
+    struct Asked {
+        size_t left = 0;
+        ForgeFault fault;
+        std::vector<CiRun> runs;
+    };
+    std::vector<std::string> results = {""};
+    if (want.failed) results = {"failure", "timed_out", "startup_failure"};
+    auto asked = std::make_shared<Asked>();
+    asked->left = results.size();
+    for (const std::string& result : results) {
+        std::vector<std::string> args = {"run", "list"};
+        if (!want.branch.empty()) args.insert(args.end(), {"--branch", want.branch});
+        if (!result.empty()) args.insert(args.end(), {"--status", result});
+        args.insert(args.end(), {"--limit", std::to_string(want.most), "--json", "databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt"});
+        run(std::move(args), [asked, got, most = static_cast<size_t>(want.most)](int code, const std::string& out, const std::string& err) {
+            if (const ForgeFault f = fault(code, out, err); !f.ok() && asked->fault.ok()) asked->fault = f;
+            for (CiRun& r : ci_runs_read(out))
+                if (!std::ranges::contains(asked->runs, r.id, &CiRun::id)) asked->runs.push_back(std::move(r));
+            if (--asked->left) return;
+            std::ranges::stable_sort(asked->runs, std::greater<>(), &CiRun::created);
+            if (asked->runs.size() > most) asked->runs.resize(most);
+            got(asked->fault, asked->runs);
+        });
+    }
 }
 
 void GitHubServer::ci_run(i64 id, Got<CiRunView> got) {
@@ -194,9 +220,18 @@ void GitHubServer::ci_artefacts(i64 id, Got<std::vector<CiArtefact>> got) {
 // (gh takes the zip apart: what comes is the folder)
 void GitHubServer::ci_artefact(i64 id, const CiArtefact& a, const std::string& dir, Done done) { tell({"run", "download", std::to_string(id), "-n", a.name, "-D", dir}, std::move(done)); }
 
+// (gh does not know the steps of some logs: they are then told by their times.)
 void GitHubServer::ci_job_log(i64 id, i64 job, Got<std::vector<CiLogLine>> got) {
-    run({"run", "view", std::to_string(id), "--job", std::to_string(job), "--log"},
-        [got = std::move(got)](int code, const std::string& out, const std::string& err) { got(fault(code, out, err), code == 0 ? ci_log_read(out) : std::vector<CiLogLine>{}); });
+    run({"run", "view", std::to_string(id), "--job", std::to_string(job), "--log"}, [this, id, job, got = std::move(got)](int code, const std::string& out, const std::string& err) {
+        if (code != 0) return got(fault(code, out, err), {});
+        std::vector<CiLogLine> log = ci_log_read(out);
+        if (std::ranges::none_of(log, [](const CiLogLine& l) { return l.step.empty() && !l.time.empty(); })) return got({}, log);
+        ci_run(id, [job, got, log = std::move(log)](const ForgeFault&, const CiRunView& v) mutable {
+            const auto of = std::ranges::find(v.jobs, job, &CiJob::id);
+            if (of != v.jobs.end()) ci_log_steps(&log, of->steps);  // (not known: the log is shown all the same)
+            got({}, log);
+        });
+    });
 }
 
 void GitHubServer::ci_rerun(i64 id, Done done) { tell({"run", "rerun", std::to_string(id), "--failed"}, std::move(done)); }

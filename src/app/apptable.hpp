@@ -20,6 +20,7 @@
 #include "taskrunner.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -35,9 +36,9 @@ struct TableView;
 class TableFeature {
 public:
     TableFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PerfAccess& perf, FrameAccess& frame,
-                 LayoutAccess& layout, InputAccess& input, ViewAccess& views)
+                 LayoutAccess& layout, InputAccess& input, ViewAccess& views, WriteAccess& writes)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), perf_(perf), frame_(frame), layout_(layout),
-          input_(input), views_(views) {}
+          input_(input), views_(views), writes_(writes) {}
     // A place in the source as the build that made a report names it, on
     // whatever machine that was: that file, else the one its path ends in
     // beside the report or in the project.
@@ -110,6 +111,7 @@ private:
     LayoutAccess& layout_;
     InputAccess& input_;
     ViewAccess& views_;
+    WriteAccess& writes_;
     std::shared_ptr<Tables> tables_;
     std::shared_ptr<CompareUi> compare_;
 };

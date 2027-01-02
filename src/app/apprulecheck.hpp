@@ -22,8 +22,8 @@ public:
     RuleCheckFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, SessionAccess& session);
     ~RuleCheckFeature();
 
-    void check_rules();           // the rule files of the project and the shared ones
-    void check_cert(bool whole);  // CERT C and C++: the project, or the file in front
+    void check_rules(bool whole);  // the rule files of the project and the shared ones: the project, or the file in front
+    void check_cert(bool whole);   // CERT C and C++: the project, or the file in front
     void waive();                 // the finding picked in Problems, or at the cursor
     void accepted_page();         // every accepted finding, its reason, whether it still matches
     void accepted_move_older();   // the older waiver files' entries taken into the one store

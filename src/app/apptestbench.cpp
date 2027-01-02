@@ -159,6 +159,19 @@ void TestbenchFeature::cocotb() {
     choose_module("Write a cocotb testbench", true, [this](const HdlModule& m) { write_cocotb(m); });
 }
 
+// A testbench's files: one of them that is there already is asked about.
+bool TestbenchFeature::write_all(const std::string& what, const std::string& folder, const std::vector<TbFile>& files) {
+    std::vector<FileWrite> writes;
+    for (const TbFile& f : files) {
+        writes.emplace_back(folder + "/" + f.name, std::string(), FileWrite::kChanged);
+        writes.back().text = f.text, writes.back().folder = true;
+    }
+    std::string why;
+    const WriteAccess::Wrote wrote = writes_.write_files(what, std::move(writes), &why);
+    if (wrote == WriteAccess::kFailed) status_.notify("Not written: " + why, 1);
+    return wrote == WriteAccess::kWrote || wrote == WriteAccess::kSame;
+}
+
 void TestbenchFeature::write_cocotb(const HdlModule& m) {
     const Design d = design_of(m);
     if (!d.plan.interface.empty()) return status_.notify(m.name + "'s port " + d.plan.interface + " is an interface, which cocotb cannot drive by its bits", 1);
@@ -182,10 +195,7 @@ void TestbenchFeature::write_cocotb(const HdlModule& m) {
     for (const std::string& f : d.sources) with.sources.push_back(relative_to(f, folder));
     for (const std::string& f : d.incdirs) with.incdirs.push_back(relative_to(f, folder));
     with.defines = d.defines;
-    std::string err;
-    if (!fs_mkdirs(folder, &err)) return status_.notify("Could not make " + folder + ": " + err, 1);
-    for (const TbFile& f : tb_cocotb(d.plan, with))
-        if (!fs_write(folder + "/" + f.name, f.text, &err)) return status_.notify("Could not write " + folder + "/" + f.name + ": " + err, 1);
+    if (!write_all("the cocotb testbench", folder, tb_cocotb(d.plan, with))) return;
     docs_.open_file(test, true);
     std::string missing;
     if (Lsp::find_program("cocotb-config").empty()) missing = "cocotb is not on the PATH (pip install cocotb)";
@@ -223,7 +233,7 @@ void TestbenchFeature::write_uvm(const HdlModule& m) {
     const TbUvmTool& with = *tb_uvm_tool(tool);
 
     std::string err;
-    if (!fs_mkdirs(folder, &err) || !fs_mkdirs(d.root + "/.blit", &err)) return status_.notify("Could not make " + folder + ": " + err, 1);
+    if (!fs_mkdirs(d.root + "/.blit", &err)) return status_.notify("Could not make " + d.root + "/.blit: " + err, 1);
     // Its file list: the library where the simulator has none of its own, the design and the testbench.
     // (Its paths from the project's folder, as a configuration's are.)
     std::string list = "# " + m.name + "'s UVM testbench (written by blit): the design's sources it needs, then its own.\n# The paths are from the project's folder, where it is run.\n";
@@ -235,8 +245,7 @@ void TestbenchFeature::write_uvm(const HdlModule& m) {
     std::vector<TbFile> files = tb_uvm(d.plan);
     for (const TbFile& f : files) list += "tb/" + name + "/" + f.name + "\n";
     files.push_back({name + ".f", list});
-    for (const TbFile& f : files)
-        if (!fs_write(folder + "/" + f.name, f.text, &err)) return status_.notify("Could not write " + folder + "/" + f.name + ": " + err, 1);
+    if (!write_all("the UVM testbench", folder, files)) return;
 
     // Its configuration, chosen; the file list the project had, one to go back to.
     if (std::string own; cs.configs.empty() && hdl_tools_.hdl_project_list(&own) && !own.empty()) {
@@ -318,7 +327,7 @@ void TestbenchFeature::write_replay(const std::shared_ptr<const Wave>& w, const 
     const std::string* rootp = workspace_.open_folder();
     const std::string root = rootp ? *rootp : parent_of(m.at.file), dir = tb_folder(rootp, m.at.file), ext = m.vhdl ? ".vhd" : ".sv";
     std::string name;
-    for (int n = 1; name.empty() || fs_kind(dir + "/" + name + ext) != 0; ++n) name = m.name + "_replay" + (n > 1 ? std::to_string(n) : std::string()) + "_tb";
+    for (int n = 1; name.empty() || fs_kind(dir + "/" + name + ext) != 0 || fs_kind(dir + "/" + name + ext + ".vec") != 0; ++n) name = m.name + "_replay" + (n > 1 ? std::to_string(n) : std::string()) + "_tb";
     const std::string path = dir + "/" + name + ext;
     replaying_ = true;
     status_.notify("Replaying " + in.path + " from " + leaf(dump) + "\xE2\x80\xA6");

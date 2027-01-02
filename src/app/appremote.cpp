@@ -891,20 +891,26 @@ void RemoteFeature::copy_pick(bool here) {
     session_.ask_copy_to(typed, from, here);
 }
 
-void RemoteFeature::copy_file(const std::string& from, const std::string& to, bool replace) {
-    if (from == to) return status_.notify("A copy cannot be saved over its own file", kWarn);
+void RemoteFeature::copy_file(const std::string& from, std::shared_ptr<FileWrite> out, bool replace) {
+    if (from == out->path) return status_.notify("A copy cannot be saved over its own file", kWarn);
     const Doc& front = *docs_.front_doc();
     const bool changed = front.ed.path == from && front.ed.modified();
     ++copies_;
-    session_.copy_thread([this, from, to, changed, replace](std::stop_token stop) {
+    session_.copy_thread([this, from, out = std::move(out), changed, replace](std::stop_token stop) {
+        const std::string& to = out->path;
         std::string why;
         // (The box may have named it before its folder was listed.)
         int kind = 0;
-        bool ok = replace || carry_there(to, &kind, &why, stop);
-        if (ok && kind) ok = false, why = "there is one of that name already";
-        if (ok) ok = fs_copy(from, to, &why, stop);  // (a part at a time: a file of gigabytes is not held here whole)
+        bool ok = carry_there(to, &kind, &why, stop);
+        if (ok && kind && !replace) ok = false, why = "there is one of that name already";
+        if (ok && kind && is_remote(to)) ok = out->look(&why);  // (one here was looked at as it was asked about)
+        // (A part at a time: a file of gigabytes is not held here whole. What
+        // is there keeps its place until all of the new one is beside it.)
+        if (ok && !kind) ok = fs_copy(from, to, &why, stop);
+        else if (ok && !(ok = fs_copy(from, out->part(), &why, stop) && out->put_part(&why))) out->drop_part();
         {
             std::lock_guard lock(copy_mu_);
+            if (ok && kind) copy_kept_.push_back(out);
             if (ok) copy_said_.emplace_back("Saved a copy of " + base_name(from) + " as " + tilde_path(to) + (changed ? " (as it was last saved)" : ""), kInfo);
             else if (!stop.stop_requested()) copy_said_.emplace_back("No copy of " + base_name(from) + " saved as " + tilde_path(to) + ": " + why, kError);
         }
@@ -915,10 +921,12 @@ void RemoteFeature::copy_file(const std::string& from, const std::string& to, bo
 
 void RemoteFeature::copy_sync() {
     std::vector<std::pair<std::string, int>> said;
+    std::vector<std::shared_ptr<FileWrite>> kept;
     {
         std::lock_guard lock(copy_mu_);
-        said.swap(copy_said_);
+        said.swap(copy_said_), kept.swap(copy_kept_);
     }
+    for (const std::shared_ptr<FileWrite>& w : kept) writes_.write_kept(std::move(*w));
     for (const auto& [text, level] : said) status_.notify(text, level);
 }
 

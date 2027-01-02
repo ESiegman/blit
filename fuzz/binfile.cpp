@@ -3,13 +3,14 @@
 // say (ELF, Mach-O and its universal files, an archive, a firmware image,
 // what holds other files, a linker's map), then what is worked out of any of
 // them: each symbol's name and place, an object file's relocations, its
-// bytes in memory, the objects a map gives, and the files in it, each read
-// the same way.
+// bytes in memory, the objects a map gives, what differs between it and
+// itself (bindiff.hpp), and the files in it, each read the same way.
 #include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
 
+#include "bindiff.hpp"
 #include "binfile.hpp"
 #include "fsio.hpp"
 #include "fwimage.hpp"
@@ -38,6 +39,8 @@ void look(const blit::BinFile& f, int depth) {
         if (!s.bytes.empty()) n += static_cast<unsigned char>(s.bytes.front()) + static_cast<unsigned char>(s.bytes.back());
     if (f.fixes) n += f.fixes().size();
     if (f.refs) n += f.refs().size();
+    if (f.slots) n += f.slots().size();
+    if (!depth && f.symbols.size() < 4096) n += blit::bin_diff(f, f).changes.size();
     n += f.loaded() + blit::bin_image(f).total() + blit::bin_pieces(f).size();
     if (f.tree) n += blit::bin_map_objects(f, *f.tree).size();
     kept = n;

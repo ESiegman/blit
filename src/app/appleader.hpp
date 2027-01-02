@@ -23,6 +23,7 @@
 namespace blit {
 
 struct FrameDesc;
+struct KeyConflict;  // (commandcheck.hpp)
 
 class LeaderFeature {
 public:
@@ -76,7 +77,7 @@ public:
     std::string dump(bool want_box = false);
     bool click(const std::string& key);
     std::string check();
-    std::string conflicts();
+    std::vector<KeyConflict> conflicts();
 
 private:
     struct Ui;

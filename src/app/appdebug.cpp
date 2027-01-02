@@ -70,6 +70,7 @@ struct DebugFeature::Host final : Debugger::Host {
         f.status_.ask_file(prompt, typed, std::move(answer));
         if (what == kNewFile) f.input_.ask_any_name();
     }
+    bool write_file(const std::string& path, const std::string& what, std::string bytes, std::string* why) override { return f.writes_.write_file(FileWrite(path, what), std::move(bytes), why); }
     AskRefuse ask_again() override { return f.status_.ask_again(); }
     void choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose) override { f.status_.choose(prompt, std::move(items), std::move(chose)); }
     void find_on_tab(std::function<void(const std::string&)> tab) override { f.input_.find_on_tab(std::move(tab)); }
@@ -237,10 +238,10 @@ struct DebugFeature::Host final : Debugger::Host {
 DebugFeature::DebugFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
                            DebugAccess& debug, BoardAccess& board, PythonAccess& python, NotebookAccess& notebooks, ScriptAccess& scripts,
                            DocsAccess& pages, TestAccess& tests, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout,
-                           InputAccess& input, SessionAccess& session, DeviceAccess& devices)
+                           InputAccess& input, SessionAccess& session, DeviceAccess& devices, WriteAccess& writes)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board),
       python_(python), notebooks_(notebooks), scripts_(scripts), pages_(pages), tests_(tests), terms_(terms), frame_(frame),
-      layout_(layout), input_(input), session_(session), devices_(devices) {}
+      layout_(layout), input_(input), session_(session), devices_(devices), writes_(writes) {}
 DebugFeature::~DebugFeature() = default;
 
 void DebugFeature::create() {

@@ -279,16 +279,20 @@ void GiteaServer::pr_of_branch(const std::string&, const std::string& branch, st
         [got = std::move(got)](const ForgeFault& f, const PrView& v) { got(f.ok() ? v.number : 0, v.checks); });
 }
 
-void GiteaServer::ci_runs(const std::string& branch, int most, Got<std::vector<CiRun>> got) {
+void GiteaServer::ci_runs(const CiRunsWanted& want, Got<std::vector<CiRun>> got) {
     ask<std::vector<CiRun>>(
-        [branch, most](Talk& t, std::vector<CiRun>* out) {
-            // (Gitea narrows by branch=, Forgejo by ref=; each passes over the other's)
-            std::string what = "/actions/runs?limit=" + std::to_string(branch.empty() ? most : 50);
+        [want](Talk& t, std::vector<CiRun>* out) {
+            // (Gitea narrows by branch=, Forgejo by ref=; each passes over the
+            // other's, and an older one over status= too: so narrowed again here.)
+            const auto& [branch, failed, most] = want;
+            std::string what = "/actions/runs?limit=" + std::to_string(branch.empty() && !failed ? most : 50);
+            if (failed) what += "&status=failure";
             if (!branch.empty()) what += "&branch=" + percent_encoded(branch) + "&ref=" + percent_encoded("refs/heads/" + branch);
             std::string said;
             ForgeFault f = t.get(what, &said, kNoRuns);
             *out = gitea_runs_read(said);
             if (!branch.empty()) std::erase_if(*out, [&](const CiRun& r) { return r.branch != branch; });
+            if (failed) std::erase_if(*out, [](const CiRun& r) { return !ci_failed(r.conclusion); });
             if (out->size() > static_cast<size_t>(most)) out->resize(static_cast<size_t>(most));
             return f;
         },
@@ -339,12 +343,17 @@ void GiteaServer::ci_artefact(i64, const CiArtefact& a, const std::string& dir, 
         std::move(done));
 }
 
-void GiteaServer::ci_job_log(i64, i64 job, Got<std::vector<CiLogLine>> got) {
+// (The log is one text: which step wrote a line is told by its time.)
+void GiteaServer::ci_job_log(i64 run, i64 job, Got<std::vector<CiLogLine>> got) {
     ask<std::vector<CiLogLine>>(
-        [job](Talk& t, std::vector<CiLogLine>* out) {
+        [run, job](Talk& t, std::vector<CiLogLine>* out) {
             std::string said;
             ForgeFault f = t.get("/actions/jobs/" + std::to_string(job) + "/logs", &said, kNoLog);
-            if (f.ok()) *out = gitea_log_read(said);
+            if (!f.ok()) return f;
+            *out = ci_plain_log_read(said);
+            std::vector<CiJob> jobs;
+            (void)t.jobs(run, &jobs);  // (not known: the log is shown all the same)
+            if (const auto of = std::ranges::find(jobs, job, &CiJob::id); of != jobs.end()) ci_log_steps(out, of->steps);
             return f;
         },
         std::move(got));

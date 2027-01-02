@@ -134,10 +134,11 @@ static void runs() {
     check("a run", std::string(gitea_run_read(R"({"id":901,"status":"cancelled","workflow_id":"t.yml","title":"B","prettyref":"main","commit_sha":"abc","event":"push","html_url":"https://x/actions/runs/901"})", &v) ? "" : "no ") + v.title + " " + v.status + "/" + v.conclusion + " " + v.sha + " " + v.branch + " " + v.url, "B completed/cancelled abc main https://x/actions/runs/901");
     check("not a run", gitea_run_read(R"({"message":"no"})", &v) ? "read" : "not", "not");
     std::vector<CiJob> jobs;
-    gitea_jobs_read(R"({"total_count":1,"jobs":[{"id":5,"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Make","number":1,"status":"completed","conclusion":"failure"}]}]})", &jobs);
+    gitea_jobs_read(R"({"total_count":1,"jobs":[{"id":5,"name":"build","status":"completed","conclusion":"failure","started_at":"2026-11-30T11:00:00+01:00","completed_at":"2026-11-30T11:01:10+01:00","steps":[{"name":"Make","number":1,"status":"completed","conclusion":"failure","started_at":"2026-11-30T11:00:00+01:00","completed_at":"2026-11-30T11:01:05+01:00"}]}]})", &jobs);
     gitea_jobs_read(R"([{"id":6,"name":"lint","status":"success","task_id":3,"needs":null},{"id":7,"name":"later","status":"blocked"}])", &jobs);
     got.clear();
     for (const CiJob& j : jobs) got += std::to_string(j.id) + " " + j.name + " " + j.status + "/" + j.conclusion + " " + std::to_string(j.steps.size()) + "|";
+    check("how long Gitea's took (Forgejo does not say)", std::to_string(jobs[0].span.seconds()) + " " + std::to_string(jobs[0].steps.at(0).span.seconds()) + " " + std::to_string(jobs[1].span.seconds()), "70 65 0");
     check("both's jobs", got, "5 build completed/failure 1|6 lint completed/success 0|7 later queued/ 0|");
     got.clear();
     for (const char* json : {R"({"total_count":1,"artifacts":[{"id":1,"name":"a","size_in_bytes":5,"expired":false}]})", R"([{"id":2,"name":"b","size_in_bytes":6,"expired":true}])"})
@@ -146,9 +147,6 @@ static void runs() {
 }
 
 static void logs() {
-    std::string got;
-    for (const CiLogLine& l : gitea_log_read("2026-11-30T10:00:01.0000000Z one two\r\nno time\n2026-11-30T10:00:01.0000000Z \n")) got += l.text + "|";
-    check("a log without its times", got, "one two|no time||");
     GiteaSite s;
     gitea_site("https://codeberg.org/ada/poem.git", "", &s);
     check("in a container", gitea_path_map("/workspace/ada/poem/a.c:3: and /workspace/ada/other/b.c", s, "/r"), "/r/a.c:3: and /workspace/ada/other/b.c");

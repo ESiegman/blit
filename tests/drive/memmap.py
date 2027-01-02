@@ -201,7 +201,7 @@ def test_written(t):
     b("command:Undo the last change to files;settle")
     t.check("both taken back", [os.path.exists(d + "/board" + e) for e in (".ld", ".h")], [False, False])
     t.write("w/board.ld", "MEMORY { MINE : ORIGIN = 0, LENGTH = 1K }\n")
-    t.check("one not blit's own: asked", "board.ld was not written from a memory map." in b.one(WRITE + ";asked"), True)
+    t.check("one not blit's own: asked", "board.ld is there already, and blit did not write it. Write over it?" in b.one(WRITE + ";asked"), True)
 
 
 def test_read_back(t):

@@ -12,12 +12,13 @@
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
 class ScpiFeature {
 public:
-    ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, DeviceAccess& devices);
+    ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, DeviceAccess& devices, WriteAccess& writes);
     void connect();                               // (its address asked for)
     void connect_to(const std::string& address);
     void done();
@@ -43,6 +44,7 @@ private:
     Status& status_;
     Workspace& workspace_;
     DeviceAccess& devices_;
+    WriteAccess& writes_;
     std::map<u64, std::shared_ptr<ScpiUi>> tabs_;  // (by its tab)
     std::string last_;
 };
