@@ -11,7 +11,9 @@
 #endif
 
 #include "json.hpp"
+#include "numberchange.hpp"
 #include "process.hpp"
+#include "runfeed.hpp"
 
 namespace blit {
 
@@ -181,40 +183,29 @@ bool bench_read(std::string_view text, std::vector<BenchRun>* runs, std::vector<
     return true;
 }
 
-double mann_whitney_p(const std::vector<double>& a, const std::vector<double>& b) {
-    const size_t n1 = a.size(), n2 = b.size();
-    if (n1 == 0 || n2 == 0) return 1;
-    std::vector<std::pair<double, int>> all;
-    for (const double x : a) all.push_back({x, 0});
-    for (const double x : b) all.push_back({x, 1});
-    std::ranges::sort(all);
-    // (ranks, the tied ones their mean; and the ties' correction)
-    double r1 = 0, ties = 0;
-    for (size_t i = 0; i < all.size();) {
-        size_t j = i;
-        while (j < all.size() && all[j].first == all[i].first) ++j;
-        const double rank = (static_cast<double>(i + 1) + static_cast<double>(j)) / 2.0;
-        for (size_t k = i; k < j; ++k)
-            if (all[k].second == 0) r1 += rank;
-        const double t = static_cast<double>(j - i);
-        ties += t * t * t - t;
-        i = j;
-    }
-    const double u1 = r1 - static_cast<double>(n1 * (n1 + 1)) / 2.0;
-    const double N = static_cast<double>(n1 + n2);
-    const double mu = static_cast<double>(n1 * n2) / 2.0;
-    const double sigma = std::sqrt(static_cast<double>(n1 * n2) / 12.0 * ((N + 1) - ties / (N * (N - 1))));
-    if (sigma <= 0) return 1;
-    const double z = (std::abs(u1 - mu) - 0.5) / sigma;  // (with continuity's correction)
-    return std::erfc(std::max(0.0, z) / std::sqrt(2.0));
-}
-
 std::string bench_failed_words(const BenchRun& run) {
     if (run.failed.empty()) return {};
     std::string out = " (" + std::to_string(run.failed.size()) + " failed: ";
     constexpr size_t kNamed = 3;
     for (size_t i = 0; i < std::min(kNamed, run.failed.size()); ++i) out += (i ? ", " : "") + run.failed[i];
     return out + (run.failed.size() > kNamed ? ", \xE2\x80\xA6)" : ")");
+}
+
+namespace {
+
+constexpr std::string_view kBenchName = "bench: ";  // (what its numbers are kept under begins with)
+
+Measured measured(const BenchRow& r) { return {r.value, r.stddev >= 0 ? r.stddev / std::sqrt(std::max<double>(1, r.n)) : -1, r.samples}; }
+
+}  // namespace
+
+std::vector<FeedMetric> bench_metrics(const BenchRun& run) {
+    std::vector<FeedMetric> m;
+    for (const BenchRow& r : run.rows) {
+        Measured x = measured(r);
+        m.push_back({std::string(kBenchName) + r.name, x.value, r.unit, x.error, std::move(x.samples)});
+    }
+    return m;
 }
 
 std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now) {
@@ -231,23 +222,14 @@ std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now
             seen[b.name] = true;
             c.now = n.value;
             c.change = b.value != 0 ? (n.value - b.value) / b.value : 0;
-            if (b.samples.size() >= 5 && n.samples.size() >= 5) {  // (each run's time, enough of them to tell: the U test, as compare.py)
-                const double p = mann_whitney_p(b.samples, n.samples);
-                char how[48];
-                std::snprintf(how, sizeof how, "U p=%.3f", p);
-                c.how = how;
-                c.verdict = p < 0.05 ? (c.change < 0 ? -1 : 1) : 0;
-            } else {  // (else a band: twice their spread, else 2% of the base)
-                double band = 0.02;
-                if (b.stddev >= 0 && n.stddev >= 0 && b.value > 0) {
-                    const double sb = b.stddev / std::sqrt(std::max<double>(1, b.n)), sn = n.stddev / std::sqrt(std::max<double>(1, n.n));
-                    band = std::max(0.01, 2.0 * std::sqrt(sb * sb + sn * sn) / b.value);
-                }
-                char how[48];
-                std::snprintf(how, sizeof how, "band %.1f%%", band * 100.0);
-                c.how = how;
-                c.verdict = std::abs(c.change) > band ? (c.change < 0 ? -1 : 1) : 0;
-            }
+            const NumberChange told = number_change(measured(b), measured(n), number_rule(kBenchName, b.unit));
+            c.verdict = told.verdict == NumberVerdict::kWorse ? 1 : told.verdict == NumberVerdict::kBetter ? -1 : 0;
+            char how[64];
+            if (told.p < 0) std::snprintf(how, sizeof how, "band %.1f%%", told.band * 100.0);
+            // (Sure, and still no more than such runs differ by from one time to another: by how much.)
+            else if (told.p < 0.05 && !c.verdict) std::snprintf(how, sizeof how, "U p=%.3f, band %.1f%%", told.p, told.band * 100.0);
+            else std::snprintf(how, sizeof how, "U p=%.3f", told.p);
+            c.how = how;
         }
         out.push_back(std::move(c));
     }

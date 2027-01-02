@@ -65,6 +65,7 @@
 #include "appnotes.hpp"
 #include "appremote.hpp"
 #include "apppython.hpp"
+#include "apphistory.hpp"
 #include "apprecovery.hpp"
 #include "appscratch.hpp"
 #include "builds.hpp"
@@ -526,7 +527,7 @@ void App::session_create() {
     session_ = std::make_shared<SessionUi>();
     SessionUi& u = *session_;
     u.dir = sessions_dir(opt_);
-    if (!u.dir.empty()) recovery().folder = u.dir + "/discarded";
+    if (!u.dir.empty()) history().discarded = recovery().folder = u.dir + "/discarded";
     recovery().changed = [this] { snap_soon(); };
     remote().unwritten_changed = [this] { snap_soon(); };
     if (!u.dir.empty()) u.loose = u.dir + (opt_.notes ? "/notes.unsaved" : "/loose.unsaved");

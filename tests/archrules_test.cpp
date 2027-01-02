@@ -13,6 +13,7 @@
 
 #include "archlive.hpp"
 #include "archnames.hpp"
+#include "archpages.hpp"
 #include "archrules.hpp"
 #include "fsio.hpp"
 #include "tomllines.hpp"
@@ -300,6 +301,88 @@ static void shown() {
     check("what an include is there for", joined(arch_used(direct[1], direct[0])), "pins gpio_read");
 }
 
+// The three views of the modules' cycles: the matrix's page, the sketch's list and the report of what to cut. Each as "a b: 2 lines".
+static std::string matrix_cycles(const ArchModules& m, const ArchDsm& d) {
+    std::vector<std::string> of(m.cycles.size());
+    for (size_t k = 0; k < d.names.size(); ++k)
+        if (d.cycle[k] >= 0) of[static_cast<size_t>(d.cycle[k])] += (of[static_cast<size_t>(d.cycle[k])].empty() ? "" : " ") + d.names[k];
+    std::string out;
+    for (const std::string& s : of) out += s + "; ";
+    return out;
+}
+static std::string page_cycles(const std::string& md, const std::string& from, const std::string& to, const std::string& head, const std::string& end) {
+    const size_t lo = md.find(from), hi = std::min(md.find(to, lo + 1), md.size());
+    std::string out;
+    for (size_t at = md.find(head, lo); at < hi; at = md.find(head, at + 1)) {
+        std::string one = md.substr(at + head.size(), md.find(end, at + head.size()) - at - head.size());
+        std::erase(one, ',');
+        out += one + "; ";
+    }
+    return out;
+}
+static void agree(const char* what, const ArchModules& m, const std::string& want) {
+    const ArchDsm d = arch_dsm(m);
+    const std::string matrix = arch_matrix_page(m, d), cuts = arch_cuts_page("/p", m.word(), m.cycles, {}, {});
+    check((std::string(what) + ": the matrix's marks").c_str(), matrix_cycles(m, d), want);
+    check((std::string(what) + ": the list the matrix and the sketch have").c_str(), page_cycles(arch_cycles_section(m), "## Cycles", "\n## ", "- **", "**"), want);
+    check((std::string(what) + ": the list is on the matrix's page").c_str(), matrix.ends_with(arch_cycles_section(m)));
+    check((std::string(what) + ": the cut report").c_str(), page_cycles(cuts, "## Between " + std::string(m.word()), "\n## ", "### ", "\n"), want);
+    std::string marks;
+    for (size_t k = 0; k < m.cycles.size(); ++k) {
+        check((std::string(what) + ": a mark links to its cycle").c_str(), matrix.find("[\xE2\x86\xBB](blit-arch:cuts:" + std::to_string(k) + ")") != std::string::npos);
+        const u32 line = arch_cuts_line(cuts, k);
+        size_t at = 0;
+        for (u32 n = 0; n < line; ++n) at = cuts.find('\n', at) + 1;
+        check((std::string(what) + ": the link's line").c_str(), cuts.compare(at, 4, "### ") == 0);
+    }
+    const size_t n = d.names.size();
+    for (size_t r = 0; r < n; ++r)
+        for (size_t c = r + 1; c < n; ++c)
+            if (d.cells[r][c] && !d.excepted[r * n + c]) check((std::string(what) + ": above the diagonal is in a cycle").c_str(), d.cycle[r] >= 0 && d.cycle[r] == d.cycle[c]);
+}
+static std::string arrows(const std::set<std::pair<std::string, std::string>>& es) {
+    std::string out;
+    for (const auto& [a, b] : es) out += (out.empty() ? "" : " ") + a + ">" + b;
+    return out;
+}
+static std::string arrows(const ArchEdges& es) {
+    std::set<std::pair<std::string, std::string>> out;
+    for (const auto& [e, ds] : es) out.insert(e);
+    return arrows(out);
+}
+
+static void views() {
+    auto of = [](const std::string& rules, const std::vector<ArchFile>& files) { return arch_modules(rules.empty() ? ArchRules{} : rules_of(rules), paths(files), arch_deps(files)); };
+    // Two folders in one layer, a folder in two: by folder there is another cycle than by layer.
+    const std::vector<ArchFile> files = {file("ui/view.c", "#include \"lib/public.h\"\n"), file("ui/view.h", ""), file("net/wire.c", "#include \"ui/view.h\"\n#include \"lib/inner.h\"\n"), file("net/wire.h", ""),
+                                         file("lib/public.h", ""), file("lib/public.c", "#include \"net/wire.h\"\n"), file("lib/inner.h", "")};
+    agree("by folder", of("", files), "lib net ui; ");
+    const std::string split = "[[layer]]\nname = \"front end\"\nfiles = [\"ui/**\", \"net/**\"]\n[[layer]]\nname = \"api\"\nfiles = [\"lib/public.*\"]\n[[layer]]\nname = \"inner\"\nfiles = [\"lib/**\"]\nuses = []\n";
+    const ArchModules m = of(split, files);
+    agree("by layer", m, "api front end; ");
+    const ArchSketch s = arch_rules_sketch(m.rules);
+    check("the sketch's parts", joined(s.boxes), "front end api inner");
+    check("and its arrows", arrows(s.edges), "api>inner front end>api front end>inner");
+    const ArchReflexion r = arch_rules_reflexion(m, s);
+    check("as allowed, not allowed, never used", arrows(r.convergent) + " | " + arrows(r.divergent) + " | " + arrows(r.absent), "front end>api front end>inner | api>front end | ");
+    check("drawn, each name its box's label", arch_reflexion_mermaid(s, r),
+          "flowchart TD\n    layer1[\"front end\"]\n    layer2[\"api\"]\n    layer3[\"inner\"]\n    layer1 --> layer2\n    layer1 --> layer3\n"
+          "    layer2 -->|1 dependency not allowed| layer1\n    linkStyle 2 stroke:#e5534b,stroke-width:2px,color:#e5534b\n");
+    // What an [[allow]] lets be closes no cycle in any of them.
+    const ArchModules let = of(split + "[[allow]]\nfrom = \"api\"\nto = \"front end\"\n", files);
+    agree("with an exception", let, "");
+    const ArchDsm d = arch_dsm(let);
+    check("its dependency is in the matrix all the same, marked", arch_matrix_page(let, d).find(") \xE2\x9C\x93 |") != std::string::npos);
+    const ArchReflexion lr = arch_rules_reflexion(let, s);
+    check("and in the sketch", arrows(lr.excepted) + " | " + arrows(lr.divergent), "api>front end | ");
+    // `uses` said: one never used is missed, but not what may use any.
+    const ArchModules u = of("[[layer]]\nname = \"ui\"\nfiles = [\"ui/**\"]\nuses = [\"lib\", \"net\"]\n[[layer]]\nname = \"net\"\nfiles = [\"net/**\"]\nuses = [\"*\"]\n[[layer]]\nname = \"lib\"\nfiles = [\"lib/**\"]\nuses = []\n"
+                             "[[forbid]]\nfrom = \"net\"\nto = \"lib/inner.h\"\n", files);
+    const ArchReflexion ur = arch_rules_reflexion(u, arch_rules_sketch(u.rules));
+    check("never used; a file forbidden", arrows(ur.convergent) + " | " + arrows(ur.divergent) + " | " + arrows(ur.absent), "net>ui ui>lib | lib>net net>lib | ui>net");
+    agree("with uses", u, "lib net ui; ");
+}
+
 static void first_rules() {
     std::vector<ArchFile> files = firmware();
     const std::string text = arch_rules_start(paths(files), arch_deps(files));
@@ -365,6 +448,15 @@ static void own(const std::string& root) {
     check("every source is in one", joined(v.unlisted), "");
     check("every [[allow]] is needed", v.idle.empty());
     check("they were read", l.files().size() > 1000 && l.deps().size() > 5000);
+    const ArchModules now = arch_modules(r, l.files(), l.deps());
+    agree("blit", now, "");
+    check("nor any between files in the cut report", cuts_of(arch_file_cycles(now.held, &now.verdict)), "");
+    const ArchReflexion sketch = arch_rules_reflexion(now, arch_rules_sketch(r));
+    check("blit's sketch: nothing not allowed, the Lua API its exception", arrows(sketch.divergent) + " | " + arrows(sketch.excepted), " | editor>app");
+    // Without its exception the Lua API ties the editor to the app: the same cycle in each view.
+    ArchRules strict = r;
+    strict.allow.clear();
+    agree("blit, with no exception", arch_modules(strict, l.files(), l.deps()), "app editor; ");
 }
 
 // The files a search in a project finds: those of its own sources that have
@@ -461,6 +553,7 @@ int main(int argc, char** argv) {
     baseline();
     cycles();
     shown();
+    views();
     first_rules();
     live();
     searched();

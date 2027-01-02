@@ -213,12 +213,17 @@ build's time, warnings and errors, and the size of the program a build
 that went well made (that size outside git too); each task's time when it goes well; each memory
 region's bytes used when the size view reads a firmware ("Show where the
 bytes are"); an FPGA build's resources, its worst slacks, each clock's
-fastest frequency and its power (as its Results tab reads them); and
-each benchmark's result as benchmark results are kept. "What changed since
+fastest frequency and its power (as its Results tab reads them);
+each benchmark's result as benchmark results are kept; the joules a run of
+a program took ([measured with RAPL](debug-and-profile.md#energy)) and
+those of each pass of a board's code ([measured with a
+PPK2](embedded.md#energy-per-region)); and the share of the project's
+lines that ran, each time all the tests are run with coverage. "What changed since
 the last commit" (`\` r D) sets the commit
 checked out against the commit kept before it. It opens a page with each
-number at both commits and its change in percent, those that are new or
-gone, how many stayed the same, and the tasks whose outcome changed (one
+number that changed at both commits, its change in percent and whether that is better
+or worse; those that are new or gone; those that moved by no more than the
+noise, in one line; how many stayed the same; and the tasks whose outcome changed (one
 that went well and now fails, or the other way round, and those run for
 the first time). "What changed since a commit…" (`\` r G) lists the other
 commits kept, with their branch, their runs and when, to set the commit
@@ -226,6 +231,39 @@ checked out against the one you choose. In the Runs tab, **d** and **D**
 do the same.
 The commit is read from git's own files, so nothing is run for it, on
 another machine either. The size of a program made there is not kept.
+
+#### When a number has changed
+
+Two runs of the same program never take exactly as long, so a number that
+differs has not always changed. One rule decides it for every comparison by
+commit: "What changed", [benchmark
+results](files.md#benchmark-results), [commands
+benchmarked](debug-and-profile.md#benchmarking-commands), the files that got [slower to
+compile](#what-makes-the-build-slow) and an [FPGA's
+trend](fpga.md#utilization-and-timing-by-commit).
+
+- **Each run's number is known** (at least five at both commits): a
+  Mann-Whitney U test has to say that they differ (p under 0.05), and their
+  medians have to be at least 2% apart, and twice what either's runs
+  usually vary by.
+- **Their spread is known** (fewer runs, or a tool that gives only the
+  spread): the change has to be more than twice the two means' error, and
+  more than 1%.
+- **Neither is known**: the change has to reach a limit for its kind.
+
+| Number | Limit |
+| --- | --- |
+| A benchmark | more than 2% |
+| Any other time, as a build's | 1.3 times as long, and 0.2 seconds |
+| An FPGA's slack | 0.05 ns |
+| An FPGA's resource | 2%, and at least one |
+| A clock's frequency, power | 2% |
+| Joules | 5% |
+| The share of lines that ran | 0.1 points |
+| Bytes, warnings, errors | any difference |
+
+A slack that met timing and no longer does (or the other way round) is
+always a change, however small it is and however much its runs vary.
 
 ### What makes the build slow
 

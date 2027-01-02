@@ -305,6 +305,17 @@ def test_local_history(t):
     t.check("local history: the text before the first save, and each save", out[-1] if out else "", "sss")
     out = not_told(t.once("frame;command:Show the file's local history;frame;key:Down;frame;lsptext;key:Down;frame;key:Return;frame;lsptext;dump:tabs", h, size="1000x600", env=hist))
     t.check("tried out: the diff against now; chosen: put back, the tab of diffs gone", "".join(l + "#" for l in out[-3:]), "@@ -1 +1 @@ / -Xone / +XYone /  two#one / two / #tabs: >[hist.txt*]#")
+    # The list: the clock to the second, and at the right the lines in and out since.
+    b = t.blit(h, size="1000x600", env=hist)
+    b("frame;text:new;key:Return;frame;command:Show the file's local history;frame")
+    b("settle;frame")
+    rows = b.last("finddump").split(" : ", 1)[1]
+    t.check("its undo states among its versions, by time", re.sub(r" {2,}", "  ", re.sub(r"\w+ \d+ \w+ \d\d:\d\d:\d\d", "WHEN", rows)),
+            ">WHEN  undo step 2, now  just now WHEN  undo step 1  just now WHEN  saved  just now WHEN  saved  just now WHEN  saved  just now")
+    t.check("each its lines since", b.last("findnotes"), "as now | +2 \u22121 | +1 \u22120 | +2 \u22121 | +2 \u22121")
+    b("key:Down;key:Return;frame;key:cmd+z;frame")
+    t.check("an undo state gone to, and one undo takes that back", b.last("lsptext"), "new / XYone / two / ")
+    b.close()
     # Changes a line or two apart: one hunk, each line in it once.
     n = t.write("near.txt", "".join("%d\n" % i for i in range(1, 21)))
     t.once("frame;text:X;save;frame;key:Down;key:Down;key:Down;key:Home;text:Y;save;frame;key:cmd+Down;text:Z;save;frame" if t.mac else

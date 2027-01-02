@@ -1189,3 +1189,17 @@ def test_energy(t):
     t.check("five runs of half a second", "5 runs, each 500 ms" in got, True)
     got = "\n".join(t.once("prof:program=/usr/bin/true;%s;settle;frame;docdump:20" % cmd, size="1600x900", env=env))
     t.check("again: the change since the last time", "| +0.0% |" in got, True)
+    # Its joules kept at the commit: twice as many at the next, in "What changed".
+    P = t.path("joules")
+    git = ["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C", P]
+    t.write("joules/a.txt", "1\n")
+    subprocess.run(git + ["init", "-q", "-b", "main"], check=True)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-q", "-m", "one"], check=True)
+    measured = "workdir:%s;prof:program=/usr/bin/true;%s;settle;frame" % (P, cmd)
+    t.once(measured, P + "/a.txt", env=env)
+    subprocess.run(git + ["commit", "-q", "--allow-empty", "-m", "two"], check=True)
+    t.write("fakebin/perf", FAKE_PERF_ENERGY.replace('"6.000000"', '"12.000000"'), mode=0o755)
+    md = t.once(measured + ";command:What changed since the last commit;runswait;lsptext", P + "/a.txt", env=env)[-1]
+    t.check("kept by commit: the package's joules", "| energy: true (pkg) | 6 J | 12 J | +100.0% | worse |" in md or md, True)
+    t.check("the memory's, the same at both", "energy: true (ram)" in md, False)

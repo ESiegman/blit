@@ -143,7 +143,7 @@ private:
     void cdc_problems();
     std::string cdc_root();
     struct AcceptedStore cdc_accepted();
-    void cdc_report_open(const struct CdcReport& r, const Netlist* nl, const std::string& root);
+    void cdc_report_open(const struct CdcReport& r, const std::string& root);
     std::vector<std::pair<std::string, std::shared_ptr<const struct HdlFileIndex>>> hdl_design_files();  // the index's sources, each as it was read (null: another machine's)
     struct HdlWaves;
     struct SchUi;

@@ -13,6 +13,9 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testing  # noqa: E402
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
 
 PLOT = """total = sum(int(l) for l in open("data.csv"))
@@ -468,7 +471,36 @@ def test_benchmark_commands(t):
     t.check("the slowdown, and since which commit", re.findall(r"\*\*Slower than before:\*\* `([^`]*)` went from [\d.]+ ms at (\w+) to [\d.]+ m?s \([\d.]+ times as long\)", md), [("sh work.sh", first)])
     t.check("the order turned round", "**`sh other.sh` is the fastest.**" in md, True)
     out = t.once("workdir:%s;frame;command:What changed since the last commit;runswait;lsptext" % P, P + "/work.sh")
-    t.check("its numbers among the commit's", "bench: sh work.sh" in (out[-1] if out else ""), True)
+    md = out[-1] if out else ""
+    t.check("its numbers among the commit's, as the benchmark's page has them: slower", re.findall(r"\| bench: sh work\.sh \| [\d.]+ s \| [\d.]+ s \| \+[\d.]+% \| ([^|]*) \|", md), ["worse"])
+    t.check("the other's, no slower: not a row", "| bench: sh other.sh |" in md, False)
+
+
+def test_coverage_by_commit(t):
+    # The lines a whole run of the tests covered, kept at the commit: three
+    # of four at the first, three of five at the next. The tests run one by
+    # one with coverage each say nothing of the project, and are not kept.
+    V = testing.venv_project(t)
+    t.tool("git")
+    f = V + "/tests/test_v.py"
+    git_in(t, "venv", "init", "-q", "-b", "main")
+    git_in(t, "venv", "add", "-A")
+    git_in(t, "venv", "commit", "-q", "-m", "one")
+    whole = "workdir:%s;frame;builddump;command:Run the tests with coverage;testdump;coveragedump;settle" % V
+    changed = "workdir:%s;frame;command:What changed since the last commit;runswait;lsptext" % V
+    t.once(whole, f)
+    python = t.path("venv/.venv/bin/python")
+    with open(python) as r:
+        text = r.read()
+    with open(python, "w") as w:
+        w.write(text.replace('"missing_lines": [6]', '"missing_lines": [6, 7]'))
+    git_in(t, "venv", "commit", "-q", "-a", "-m", "two")
+    t.once("workdir:%s;frame;testdump;command:Locate the fault (each test alone, with coverage);testdump;coveragedump;settle" % V, f)
+    md = t.once(changed, f)[-1]
+    t.check("each test's alone: not kept", re.findall(r"\| line coverage \|[^/]*?\| (new|gone|[-+][\d.]+ points) \|", md), ["gone"])
+    t.once(whole, f)
+    md = t.once(changed, f)[-1]
+    t.check("a whole run's: what changed, in points", "| line coverage | 75 % | 60 % | -15.0 points | worse |" in md or md, True)
 
 
 def test_benchmark_noisy_or_failing(t):

@@ -91,6 +91,47 @@ std::string arch_rules_page(const std::string& root, const ArchLooked& k) {
     return md;
 }
 
+std::string arch_cycles_section(const ArchModules& m) {
+    std::string md = "## Cycles\n\n";
+    if (m.cycles.empty()) return md + "No cycles between " + m.word() + ".\n";
+    for (size_t k = 0; k < m.cycles.size(); ++k) {
+        const ArchCycle& c = m.cycles[k];
+        size_t lines = 0;
+        for (const ArchCut& x : c.cuts) lines += x.deps.size();
+        md += "- **" + list_of(c.members, 40) + "**: " + md_escape(arch_ring_text(c)) + ", [what to cut](blit-arch:cuts:" + std::to_string(k) + ") (" + count(lines, "line", "lines") + ")\n";
+    }
+    return md;
+}
+
+std::string arch_matrix_page(const ArchModules& m, const ArchDsm& d) {
+    const size_t n = d.names.size();
+    std::string md = "# Dependency structure matrix\n\nEach row's dependencies on each column (#includes, imports, calls, instances), by " +
+                     (m.layers() ? "the layers of " + md_file_link(m.rules_path.substr(m.rules_path.rfind('/') + 1), m.rules_path, 0) : std::string("folder")) +
+                     ". In this order what is depended on comes before what depends on it, "
+                     "so dependencies fall below the diagonal; one above it is part of a cycle (marked \xE2\x86\xBB). Each number links to the dependencies behind it, a module's \xE2\x86\xBB to what to cut.\n\n|   | module |";
+    for (size_t c = 0; c < n; ++c) md += " " + std::to_string(c + 1) + " |";
+    md += "\n|---|---|";
+    for (size_t c = 0; c < n; ++c) md += "---|";
+    md += "\n";
+    u32 above = 0, let = 0;
+    for (size_t r = 0; r < n; ++r) {
+        md += "| " + std::to_string(r + 1) + " | " + (d.cycle[r] >= 0 ? "**" + md_escape(d.names[r]) + "** [\xE2\x86\xBB](blit-arch:cuts:" + std::to_string(d.cycle[r]) + ")" : md_escape(d.names[r])) + " |";
+        for (size_t c = 0; c < n; ++c) {
+            if (r == c) md += " \xE2\x96\xA0 |";
+            else if (d.cells[r][c]) {
+                const bool excepted = d.excepted[r * n + c], up = c > r && !excepted;
+                md += " [" + std::to_string(d.cells[r][c]) + "](blit-arch:dsm:" + std::to_string(r * n + c) + ")" + (up ? " \xE2\x86\xBB" : excepted ? " \xE2\x9C\x93" : "") + " |";
+                above += up, let += excepted;
+            } else md += "   |";
+        }
+        md += "\n";
+    }
+    md += "\n" + std::to_string(n) + " modules, " + std::to_string(m.deps.size()) + " dependencies between files" + (above ? ", " + std::to_string(above) + " above the diagonal (in a cycle)" : ", no cycles") + ".\n";
+    if (let) md += "\n\xE2\x9C\x93: an `[[allow]]` of the rules lets all of them be, so they close no cycle.\n";
+    if (m.layers() && !m.verdict.unlisted.empty()) md += "\n" + count(m.verdict.unlisted.size(), "file is", "files are") + " in no layer, and so not here.\n";
+    return md + "\n" + arch_cycles_section(m);
+}
+
 std::string arch_cuts_page(const std::string& root, const std::string& what, const std::vector<ArchCycle>& modules, const std::vector<ArchCycle>& files, const ArchCutNames& names) {
     std::string md = "# What to cut to break the cycles\n\nFor each ring of " + what + " and of files that depend on each other, the fewest dependencies without which no cycle is left in it, and what each is there for.\n\n";
     auto section = [&](const std::string& of, const std::vector<ArchCycle>& cs) {
@@ -128,6 +169,16 @@ std::string arch_cuts_page(const std::string& root, const std::string& what, con
     section(what, modules);
     section("files", files);
     return md;
+}
+
+u32 arch_cuts_line(const std::string& page, size_t k) {
+    u32 line = 0;
+    for (size_t at = 0; at < page.size(); ++line) {
+        const size_t e = std::min(page.find('\n', at), page.size());
+        if (page.compare(at, 4, "### ") == 0 && k-- == 0) return line;
+        at = e + 1;
+    }
+    return 0;
 }
 
 std::string arch_shown_page(const std::string& root, const std::vector<ArchShown>& shown, const ArchRules* rules) {
