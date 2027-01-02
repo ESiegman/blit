@@ -39,6 +39,7 @@
 #include "linecontend.hpp"
 #include "look.hpp"
 #include "memplace.hpp"
+#include "missing.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
