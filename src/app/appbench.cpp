@@ -2011,6 +2011,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             const size_t at = arg.find('@');
             installs().offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "installwait") {  // what install asked of the machine, or ran there, has come back (60 s at most)
+            installs().sync();  // (found missing just now: its offer)
             if (!settle_until([&] { return installs().idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
         } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
             if (!settle_until([&] { return tables().compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");

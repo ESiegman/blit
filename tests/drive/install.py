@@ -256,7 +256,7 @@ def test_python_packages_offered_where_missed(t):
     # environment by that one's pip.
     for package, does, file in MISSED:
         python_project(t)
-        got = run(t, "workdir:%s;frame;%s;messagewait:%s;frame;toastdump;toastclick;installwait;finddump;key:Return;installwait;installdump" % (t.path("p"), does, "cocotb is not installed on" if package == "cocotb" else "installed on"), t.path("p/" + file), cwd=t.path("p"))
+        got = run(t, "workdir:%s;frame;%s;messagewait:%s;installwait;frame;toastdump;toastclick;installwait;finddump;key:Return;installwait;installdump" % (t.path("p"), does, "cocotb is not installed on" if package == "cocotb" else "installed on"), t.path("p/" + file), cwd=t.path("p"))
         shown = [m for l in got.split(" ;; ") for m in l.split(" | ") if m.endswith(" [Install]") and not m.startswith("verilator is")]  # (the linter's, for the .v file)
         t.check(package + ": one message says so, with Install on it", [package in m.lower() and "installed on " + t.machine in m for m in shown] or got, [True])
         t.check(package + ": where from, and where to, asked first", "PyPI's " + package + ", into the project's environment, " in got and ">Install Not now" in got, True)
