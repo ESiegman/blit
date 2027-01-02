@@ -1476,7 +1476,7 @@ RunPlace App::run_place() {
     std::string host = host_of(root);
     if (const std::string asked = panel_root() ? std::string() : remote().unreached(); !asked.empty()) host = asked;
     while (root.size() > 1 && root.ends_with('/')) root.pop_back();
-    if (const BuildTask* const t = builds().build_current(); t && host == host_of(root)) {
+    if (const BuildTask* const t = builds().build_current(true); t && host == host_of(root)) {
         const RunWords w = run_words(*t, root.substr(root.rfind('/') + 1));
         p.verb = w.verb, p.what = w.what;
     }

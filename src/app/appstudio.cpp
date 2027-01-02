@@ -599,8 +599,8 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
             const int sw_icon = frame_.pt(8) + frame_.pt(14) + frame_.pt(8), sw_whole = sw_icon + std::min(ui.text_w(to, title_pt), frame_.pt(170)) + frame_.pt(4);
             const int room = r - left_end - frame_.pt(10);
             // (The longest of each that fits. The switch's words go first, then
-            // the board's, what the task is of, the chevrons, and last the end
-            // of the machine's name: where a run takes place is shown in any
+            // the board's, what the task is of, the chevrons, what Run
+            // does but its icon, and last the end of the machine's name: where a run takes place is shown in any
             // window that has room for a few letters of it.)
             struct Form {
                 std::string does, where;
@@ -612,6 +612,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
             const std::string verb = p.verb.empty() ? action : p.verb;
             forms.push_back({verb, p.on.name, chevron, sw_icon});
             forms.push_back({verb, p.on.name, frame_.pt(10), sw_icon});
+            forms.push_back({{}, p.on.name, frame_.pt(10), sw_icon});
             std::string does, where;
             int tw1 = 0, tw2 = 0, end = 0, half1 = 0, half2 = 0, half3 = 0;
             for (const Form& f : forms) {

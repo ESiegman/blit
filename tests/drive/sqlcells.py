@@ -332,7 +332,8 @@ def on_each(t, address, env, ask, name, missing):
 
     typed = "key:End;text: p.;frame;compdump"
     p = t.write("Notes/Typed.md", "Text\n\n" + db_cell(address, "SELECT 1 FROM people p WHERE"))
-    out = run(t, at(5) + ";settle;sqldump;" + typed, p, env=env)
+    # (Not by Down: a long address wraps, and a row is not a line.)
+    out = run(t, "vim:/WHERE<CR>;settle;sqldump;" + typed, p, env=env)
     t.check("a note's cell: its columns completed", [x.split()[0] for x in out[-1].split(" | ")], ["id", "name", "score", "city_id"])
     q = notebook(t, "typed.ipynb", "x = 1", "%%sql\n-- blit: query " + address + "\nSELECT 1 FROM people p WHERE")
     out = t.once("frame;vim:/WHERE<CR>;settle;sqldump;" + typed, q, env=env)

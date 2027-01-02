@@ -1093,9 +1093,9 @@ std::string Builds::run_refused(const std::string& what, bool waits, bool starts
     return !why.empty() ? why : "Still reading the tasks of " + root.substr(root.rfind('/') + 1) + (what.empty() ? std::string() : ": " + what + " did not start");
 }
 
-const BuildTask* Builds::build_current() const {
+const BuildTask* Builds::build_current(bool known) const {
     const State& u = *s_;
-    if (!u.looked || u.root != host_.root()) return nullptr;
+    if ((!u.looked && !known) || u.root != host_.root()) return nullptr;
     const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& t) { return task_key(t) == u.current; });
     return it == u.tasks.end() ? nullptr : &*it;
 }

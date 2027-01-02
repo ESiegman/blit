@@ -322,7 +322,9 @@ public:
     // starts: what is started without the folder's tasks is not to take the
     // last folder's for them.
     std::string run_refused(const std::string& what, bool waits = false, bool starts = false);
-    const BuildTask* build_current() const;  // the task the Run button runs, of the folder worked in (null: none, or not read yet)
+    // The task the Run button runs, of the folder worked in (null: none, or
+    // not read yet; known: what was last read of it, while it is read again).
+    const BuildTask* build_current(bool known = false) const;
     std::string build_ran_in() const;  // the folder the last run ran in ("" none has)
     u64 build_overs() const;  // (how often a run ended and left none going: one that began and ended between two looks at build_live is counted)
 
