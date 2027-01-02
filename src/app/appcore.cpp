@@ -1844,6 +1844,9 @@ struct App::Lent final : AppCore {
     void probe_use(const ProbeRow& row) override { app.probe_picker().use(row); }
     void usb_descriptors_show(const UsbDevice& d) override { app.usb_desc().show(d); }
     void instrument_connect(const std::string& address) override { app.scpi().connect_to(address); }
+    void scope_capture(const std::string& address) override { app.oscilloscope().capture(address); }
+    void rails_show(const std::string& address) override { app.rails().show_for(address); }
+    void device_images(const SerialPortId& id) override { app.device_updates().open_on(id); }
     BuildTask firmware_board(const BuildTask& task) override { return app.firmware().board(task); }
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) override { return app.builds().build_run_on(row, dir, task); }
     void build_note(const std::string& row, const std::string& words) override { app.builds().build_note(row, words); }
@@ -2613,7 +2616,7 @@ struct App::Features {
     DocsetsFeature docset_pages{core, core, core, core};
     VhdlBenchFeature vhdl_benches{core, core, core, core, core};
     IssuesFeature issues{core, core, core, core, core, core};
-    ProbesFeature probe_picker{core, core, core, core};
+    ProbesFeature probe_picker{core, core, core, core, core};
     ArchiveFeature archives{core, core, core, core};
     FwLibsFeature fw_libs{core, core, core, core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};

@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -82,6 +83,10 @@ void each_line(std::string_view text, F&& f) {
         text.remove_prefix(nl + 1);
     }
 }
+
+const std::string kPermissions = "\"Check the probe and serial port permissions\" says how";
+// Whether its group is one a user joins to open it.
+bool to_join(const DeviceShut& s) { return !s.port.empty() && !s.group.empty() && s.group != "root" && s.group != "wheel"; }
 
 // The value of `"NAME" = "VALUE"` in a line of ioreg's.
 std::string_view ioreg_text(std::string_view line, std::string_view name) {
@@ -167,6 +172,61 @@ std::string DeviceRow::users() const {
     return out;
 }
 
+std::string DeviceRow::shut_text() const {
+    std::string ports;
+    for (const DeviceShut& s : shut) {
+        if (s.port.empty()) return "not yours to open";
+        ports += (ports.empty() ? "" : ", ") + leaf(s.port);
+    }
+    if (ports.empty()) return {};
+    return (kind == kSerial && shut.size() == id.ports.size() ? "" : ports + " ") + "not yours to open";
+}
+
+std::string device_shut_why(const DeviceRow& r) {
+    if (r.shut.empty()) return {};
+    const DeviceShut& s = r.shut.front();
+    const std::string is = (s.port.empty() ? s.node : s.port) + (s.group.empty() ? "" : ", group " + s.group);
+    if (r.id.host.empty()) return "Not yours to open (" + is + "): " + kPermissions;
+    // (That command is about this machine. There: the group of a port, where
+    // it is one to join; else udev's rule for the device.)
+    std::string out = "Not yours to open on " + machine_name(r.id.host) + " (" + is + "). There, ";
+    if (to_join(s)) return out + "run sudo usermod -aG " + s.group + " $USER, then log in again";
+    return out + "a udev rule gives it to you: SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"" + r.id.usb.substr(0, r.id.usb.find(':')) + "\", TAG+=\"uaccess\", MODE=\"0660\"";
+}
+
+DeviceSays device_says(const DeviceRow& r) {
+    constexpr size_t kMost = 48;  // (a list leaves out a note it has no room for)
+    DeviceSays s;
+    s.note = r.shut_text();
+    if (!r.shut.empty()) {
+        const DeviceShut& x = r.shut.front();
+        s.why = r.id.host.empty() ? kPermissions
+                : to_join(x)      ? "There: sudo usermod -aG " + x.group + " $USER, then log in again"
+                                  : "Enter on its row in \"Show the devices\" says how";
+    }
+    const std::string users = r.users();
+    if (users.empty()) return s;
+    s.note += (s.note.empty() ? "in use: " : " \xC2\xB7 in use: ") + users;
+    if (columns(s.note) > kMost) {
+        size_t end = 0;
+        for (size_t n = 0; end < s.note.size(); ++end)
+            if ((static_cast<unsigned char>(s.note[end]) & 0xc0) != 0x80 && ++n == kMost) break;
+        s.note = s.note.substr(0, end) + "\xE2\x80\xA6";
+    }
+    if (!s.why.empty()) return s;  // (what is to be done first)
+    const auto busy = std::ranges::find_if(r.used, [](const DeviceClaim& c) { return !c.busy.empty(); });
+    if (busy != r.used.end()) s.why = "Not lent now: " + busy->busy;
+    else if (!r.outside.empty()) s.why = "Another program has it open: close it there first";
+    else s.why = "Lent to a flash or a debug session that needs it";
+    return s;
+}
+
+DeviceSays device_says(const std::vector<DeviceRow>& rows, const ProbeRow& p) {
+    for (const DeviceRow& r : rows)
+        if (r.there && r.id.host == p.host && r.id.usb == p.usb && (p.serial.empty() || p.serial == r.id.serial) && (p.port.empty() || std::ranges::find(r.id.ports, p.port) != r.id.ports.end())) return device_says(r);
+    return {};
+}
+
 std::vector<DeviceRow> device_rows(const std::vector<DeviceHost>& hosts, const std::vector<DeviceBoard>& boards, const std::vector<DeviceClaim>& claims) {
     std::vector<DeviceRow> out;
     std::vector<bool> claimed(claims.size()), placed(boards.size());
@@ -200,6 +260,12 @@ std::vector<DeviceRow> device_rows(const std::vector<DeviceHost>& hosts, const s
             for (const DeviceOutside& o : h.outside)
                 if (o.port.empty() ? o.location == d.location : std::ranges::find(r.id.ports, o.port) != r.id.ports.end())
                     r.outside.push_back(o);
+            // (A serial bridge and a CAN adapter are the system's own
+            // drivers' to open, and a meter with ports is used by those:
+            // whether their USB node is shut is nothing to anyone.)
+            const bool by_usb = r.kind != kSerial && r.kind != kCan && !(r.kind == kMeter && !r.id.ports.empty());
+            for (const DeviceShut& s : h.shut)
+                if (s.port.empty() ? by_usb && s.location == d.location : std::ranges::find(r.id.ports, s.port) != r.id.ports.end()) r.shut.push_back(s);
             rows.push_back(std::move(r));
         }
         // (A cable openFPGALoader knows and the table does not.)
@@ -308,6 +374,7 @@ DevicePage device_page(const std::vector<DeviceRow>& rows, const std::vector<Dev
             for (const ProbeRow& f : r.fpga) b += (b.empty() ? "" : " or ") + f.name;
         of.push_back(std::move(b));
         std::string u = r.users();
+        if (const std::string shut = r.shut_text(); !shut.empty()) u += (u.empty() ? "" : " \xC2\xB7 ") + shut;
         who.push_back(!u.empty() ? std::move(u) : r.there ? "free" : "not plugged in");
         kw = std::max(kw, columns(kinds.back()));
         if (const size_t w = columns(names.back()); w <= kNameMost) nw = std::max(nw, w);
@@ -336,7 +403,7 @@ DevicePage device_page(const std::vector<DeviceRow>& rows, const std::vector<Dev
             line(static_cast<int>(i), {{"  " + padded(kinds[i], kw) + "  ", 4},
                                        {padded(names[i], nw) + "  ", static_cast<u8>(r.there ? 0 : 4)},
                                        {pw ? padded(ports[i], pw) + "  " : std::string(), 0},
-                                       {of[i].empty() ? who[i] : padded(who[i], uw) + "  ", static_cast<u8>(r.users().empty() ? 4 : 3)},
+                                       {of[i].empty() ? who[i] : padded(who[i], uw) + "  ", static_cast<u8>(!r.shut.empty() ? 5 : r.users().empty() ? 4 : 3)},
                                        {of[i], 0}});
         }
         if (!any && !asking && h != hosts.end() && h->why.empty()) line(-1, {{"  Nothing plugged in that blit knows", 4}});
@@ -349,7 +416,9 @@ DevicePage device_page(const std::vector<DeviceRow>& rows, const std::vector<Dev
 
 std::string device_outside_script(const std::vector<UsbDevice>& devices) {
     // "blit-node PATH REAL" for each port (a by-id link, a stand-in's), and
-    // "blit-usb LOCATION NODE" for each device Linux has a node of; then all
+    // "blit-usb LOCATION NODE" for each device Linux has a node of, each
+    // with a "blit-shut port GROUP PATH" or "blit-shut usb GROUP LOCATION
+    // NODE" where this user may not open it; then all
     // of them asked of lsof, else /proc/PID/fd listed whole.
     std::string ports, places;
     bool mac = false;  // (a location as macOS writes it, "0x02144000")
@@ -360,9 +429,11 @@ std::string device_outside_script(const std::vector<UsbDevice>& devices) {
         mac |= d.location.starts_with("0x");
     }
     if (ports.empty() && places.empty() && !mac) return {};  // (a Mac's ST-LINK/V2 has no port, and ioreg says who has it)
-    return "set --; for p in" + ports + "; do r=$(readlink -f \"$p\" 2>/dev/null || echo \"$p\"); echo \"blit-node $p $r\"; set -- \"$@\" \"$r\"; done; "
-           "for l in" + places + "; do b=$(cat \"/sys/bus/usb/devices/$l/busnum\" 2>/dev/null) && d=$(cat \"/sys/bus/usb/devices/$l/devnum\" 2>/dev/null) && "
-           "n=$(printf '/dev/bus/usb/%03d/%03d' \"$b\" \"$d\") && echo \"blit-usb $l $n\" && set -- \"$@\" \"$n\"; done; "
+    return "shut() { [ ! -e \"$1\" ] || { [ -r \"$1\" ] && [ -w \"$1\" ]; } || echo \"blit-shut $2 $(ls -ld \"$1\" 2>/dev/null | awk '{print $4}') $3\"; }; "
+           "set --; for p in" + ports + "; do r=$(readlink -f \"$p\" 2>/dev/null || echo \"$p\"); echo \"blit-node $p $r\"; shut \"$r\" port \"$p\"; set -- \"$@\" \"$r\"; done; "
+           "s=${BLIT_USB_ROOT:-/sys/bus/usb/devices}; "
+           "for l in" + places + "; do b=$(cat \"$s/$l/busnum\" 2>/dev/null) && d=$(cat \"$s/$l/devnum\" 2>/dev/null) && "
+           "n=$(printf '%s/bus/usb/%03d/%03d' \"${BLIT_USB_DEV:-/dev}\" \"$b\" \"$d\") && echo \"blit-usb $l $n\" && { shut \"$n\" usb \"$l $n\"; set -- \"$@\" \"$n\"; }; done; "
            "if command -v ioreg >/dev/null 2>&1; then echo blit-ioreg; ioreg -p IOUSB -l -w 0 2>/dev/null | grep -E '[+]-o |locationID|UsbExclusiveOwner'; fi; "
            "[ $# -gt 0 ] || exit 0; "
            "if command -v lsof >/dev/null 2>&1; then echo blit-lsof; lsof -nP +c 0 -F pcLftn -- \"$@\" 2>/dev/null; else echo blit-proc; echo blit-fd; "
@@ -446,6 +517,30 @@ std::vector<DeviceOutside> device_outside_read(std::string_view out, const std::
             q.path = it->first;
             for (const Holder& h : holders_from_proc(text, q)) take(it->first, h);
         }
+    return got;
+}
+
+std::vector<DeviceShut> device_shut_read(std::string_view out) {
+    std::vector<DeviceShut> got;
+    bool over = false;  // (past the nodes: what other programs are called is next)
+    each_line(out, [&](std::string_view l) {
+        over |= l == "blit-ioreg" || l == "blit-lsof" || l == "blit-proc";
+        constexpr std::string_view kShut = "blit-shut ";
+        if (over || !l.starts_with(kShut)) return;
+        l.remove_prefix(kShut.size());
+        const auto word = [&] {
+            const size_t sp = std::min(l.find(' '), l.size());
+            std::string w(l.substr(0, sp));
+            l.remove_prefix(std::min(sp + 1, l.size()));
+            return w;
+        };
+        const std::string what = word();
+        DeviceShut s;
+        s.group = word();
+        if (what == "port") s.port = l;
+        else if (what == "usb") s.location = word(), s.node = l;
+        if (!s.port.empty() || !s.location.empty()) got.push_back(std::move(s));
+    });
     return got;
 }
 
