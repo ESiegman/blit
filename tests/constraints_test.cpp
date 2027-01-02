@@ -3,6 +3,7 @@
 // clock, those nothing covers, and names the design has not got.
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <utility>
@@ -125,6 +126,51 @@ static void lost() {
     check("a testbench is no top", read({kVhdl[0], {"/p/tb.sv", "module tb; logic clk; top dut(.clk(clk)); endmodule\n"}}, {{"/p/t.sdc", "create_clock -period 10 [get_ports clk]\n"}}).l.top, "top");
 }
 
+// The line that gives a clock its speed: in which of the files, and as that kind has it.
+static void constrained() {
+    const auto line = [](const Files& hdl, const Files& constraints, const std::string& clock, double period) {
+        const Read r = read(hdl, constraints);
+        std::vector<std::string> files;
+        for (const auto& [path, text] : constraints) files.push_back(path);
+        for (size_t i = 0; i < r.l.clocks.size(); ++i) {
+            if (r.l.clocks[i].name != clock) continue;
+            const std::string file = constraint_clock_file(r.l, r.c, i, files);
+            if (file.empty()) return std::string("no file");
+            std::string why;
+            const std::string said = constraint_clock_line(r.l, r.c, i, file, period, &why);
+            if (said.empty()) return why;
+            // (Read back, the clock has that speed.)
+            Files with = constraints;
+            for (auto& [path, text] : with)
+                if (path == file) text += said + "\n";
+            const Read after = read(hdl, with);
+            for (const ConClock& k : after.l.clocks)
+                if (k.name == clock && (k.state != ConClock::kSet || k.period < period * 0.999 || k.period > period * 1.001)) return "not read back: " + said;
+            return file.substr(3) + ": " + said;
+        }
+        return std::string("no such clock");
+    };
+    for (const char* e : {"xdc", "sdc", "pdc", "fdc", "ldc"}) check(e, line(kSv, {{std::string("/p/t.") + e, ""}}, "clk", 10), std::string("t.") + e + ": create_clock -name clk -period 10.000 [get_ports clk]");
+    check("LPF", line(kSv, {{"/p/t.lpf", ""}}, "clk_usb", 1000.0 / 48), "t.lpf: FREQUENCY PORT \"clk_usb\" 48 MHZ;");
+    check("LPF, a net", line(kSv, {{"/p/t.lpf", ""}}, "slow", 20), "t.lpf: FREQUENCY NET \"slow\" 50 MHZ;");
+    check("PCF", line(kSv, {{"/p/t.pcf", ""}}, "clk", 1000.0 / 12), "t.pcf: set_frequency clk 12");
+    check("one a register divides, in an XDC", line(kSv, {{"/p/t.xdc", ""}}, "slow", 20), "slow is divided from clk by a register: it wants a create_generated_clock that says by how much, not a create_clock");
+    check("pins alone", line(kSv, {{"/p/t.cst", ""}, {"/p/t.qsf", ""}}, "clk", 20), "no file");
+    check("Quartus's: its .sdc", line(kSv, {{"/p/t.qsf", "set_location_assignment PIN_R8 -to clk\n"}, {"/p/t.sdc", ""}}, "clk", 20), "t.sdc: create_clock -name clk -period 20.000 [get_ports clk]");
+    const std::string usb_pin = "set_property PACKAGE_PIN W5 [get_ports clk_usb]\n", sys = "create_clock -name clk_usb -period 10 [get_ports clk]\n";
+    check("where its pin is, a name that is taken", line(kSv, {{"/p/a.xdc", sys}, {"/p/b.xdc", usb_pin}}, "clk_usb", 5), "b.xdc: create_clock -name clk_usb_clk -period 5.000 [get_ports clk_usb]");
+    check("no pin: where the other clocks are", line(kSv, {{"/p/a.xdc", ""}, {"/p/b.xdc", sys}}, "clk_usb", 5), "b.xdc: create_clock -name clk_usb_clk -period 5.000 [get_ports clk_usb]");
+    check("VHDL: as the file that places it writes it", line({{"/p/top.vhd", kVhdl[0].second}}, {{"/p/t.xdc", "set_property PACKAGE_PIN W5 [get_ports CLK]\n"}}, "clk", 10), "t.xdc: create_clock -name CLK -period 10.000 [get_ports CLK]");
+    std::string typed;
+    for (const char* s : {"10", " 20.833 ns", "0.5us", "500 ps", "48 MHz", "1ghz", "32.768 kHz", "", "fast", "0", "-3", "10 parsecs", "inf", "nan"}) {
+        const std::optional<double> v = clock_period_typed(s);
+        char b[32] = "no";
+        if (v) std::snprintf(b, sizeof b, "%.5g", *v);
+        typed += std::string(b) + " ";
+    }
+    check("a period as it is typed", typed, "10 20.833 500 0.5 20.833 1 30518 no no no no no no no ");
+}
+
 static void page() {
     const std::string sdc = "create_clock -name sys -period 10 [get_ports clk]\nset_input_delay 1 -clock sys [get_ports d]\n";
     const Read r = read(kVhdl, {{"/p/t.sdc", sdc}});
@@ -217,6 +263,7 @@ int main() {
     each_format();
     covered();
     lost();
+    constrained();
     page();
     made();
     broken();

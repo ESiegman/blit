@@ -83,6 +83,7 @@ public:
     // grid, in cells, the cells it shows, and the line there (-1: none).
     u64 follows(const Doc& d) const;
     std::string chosen(const Doc& d) const;
+    std::string chosen_about();  // (the front tab's: what is said of it)
     void choose_id(Doc& d, const std::string& id, bool show = true);
     void choose_next(Doc& d, std::string id);
     bool painting(const Doc& d) const;

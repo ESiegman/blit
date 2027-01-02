@@ -184,6 +184,7 @@ Confirm the device's running image -- Keeps the image the device runs, so that i
 Connect the instance's ports to same-named signals -- Connects the ports the instance leaves out to signals of the same name.
 Connect to a server… -- Lists the machines you can open, SSH's hosts first, and opens a folder on the one you pick or type.
 Connect to an instrument (SCPI)… -- Opens a console to a bench instrument on the network, USB or a serial port.
+Constrain a clock… -- Writes the speed of a clock no constraint covers into its constraint file, from the board or as you type it.
 Continue backwards (rr) -- Runs backwards to the last breakpoint before this point.
 Continue every MPI rank -- Lets every MPI rank being debugged go on.
 Convert the struct to another layout… -- Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays.

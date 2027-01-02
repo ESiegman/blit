@@ -106,6 +106,43 @@ static void results(const std::string& dir) {
                 if (!places.contains(row[0])) got += "  nowhere: " + row[0] + "\n";
     }
     check("each table of the page, by what it opens, every row of it in a report", got, "Timing (WNS (ns) up)\nClocks (WNS (ns) up)\nResources (% down)\nPower (as given)\nPower by part (% down)\nClock domain crossings (Count down)\nMethodology (Count down)\n");
+    // The page's entries as links, where there is something to open; the table tab's rows as they were.
+    std::string asked;
+    std::vector<ReportTable> plain;
+    const std::string linked = fpga_results_markdown(r, nullptr, "Results", &plain, [&](std::string_view what) {
+        asked += std::string(what) + " ";
+        return what != "hold" && what != "use:DSP";
+    });
+    const auto line = [&](const std::string& start) {
+        const size_t at_ = linked.find("\n" + start);
+        std::string l = at_ == std::string::npos ? "none" : linked.substr(at_ + 1, linked.find('\n', at_ + 1) - at_ - 1);
+        for (size_t p; (p = l.find("  ")) != std::string::npos;) l.erase(p, 1);
+        return l;
+    };
+    check("the design's slacks", line("| Design"), "| Design | [+7.416](fpga:setup) | +0.000 | +0.280 | +0.000 | 0 |");
+    check("a clock's", line("| sys_clk"), "| sys_clk | [+7.416](fpga:setup:1) | +0.000 | [+0.280](fpga:hold:1) | 100.000 | |");
+    check("a resource, by its kind", line("| Slice LUTs").substr(0, 34), "| Slice LUTs | [7](fpga:use:LUT) |");
+    check("one with none of its modules' use", line("| DSPs").substr(0, 12), "| DSPs | 0 |");
+    check("a rule", line("| [CDC-3]"), "| [CDC-3](fpga:rule:CDC-3) | Info | 1-bit synchronized with ASYNC_REG property | 9 | |");
+    check("no errors: nothing to open", linked.contains("0 errors, 0 warnings; the Problems tab has them.") ? "" : "not said", "");
+    std::string rows_before, rows_after;
+    for (const std::vector<ReportTable>* v : {&tables, &plain})
+        for (const ReportTable& t : *v)
+            for (const std::vector<std::string>& row : t.rows)
+                for (const std::string& c : row) (v == &tables ? rows_before : rows_after) += c + "|";
+    check("the table tab's rows have no links", rows_after, rows_before);
+    check("a rule's first message, past the summary", at("rule:TIMING-18") + " " + at("rule:CDC-3") + " " + at("rule:CDC-9"), "methodology.rpt:65 cdc.rpt:27 cdc.rpt:26");
+    FpgaResults bad = r;
+    bad.errors = 1, bad.warnings = 3;
+    bad.power = true, bad.watts = 1, bad.power_instances = {{"u_top/u_mul", 0.5, false}};
+    const std::string some = fpga_results_markdown(bad, nullptr, "R", nullptr, [](std::string_view) { return true; });
+    check("the run's errors and warnings", some.contains("\n[1 error](fpga:errors), [3 warnings](fpga:warnings); the Problems tab has them.") ? "" : some, "");
+    check("an instance", some.contains("| [`u_top/u_mul`](fpga:module:1) |") ? "" : some, "");
+    std::vector<ReportTable> named;
+    (void)fpga_results_markdown(bad, nullptr, "R", &named);
+    std::string names;
+    for (const char* a : {"fpga:setup", "fpga:hold:1", "fpga:setup:2", "fpga:setup:0", "fpga:module:1", "fpga:module:x", "fpga:rule:CDC-3", "fpga:use:LUT"}) names += "[" + fpga_entry_named(a, named) + "]";
+    check("a link's entry by its name, none for a row that is not there", names, "[setup][hold:sys_clk][][][module:u_top/u_mul][][rule:CDC-3][use:LUT]");
     size_t in_page = 0;
     for (size_t p = page.find("\n\n|"); p != std::string::npos; p = page.find("\n\n|", p + 1)) ++in_page;
     check("as many as the page has", std::to_string(tables.size()), std::to_string(in_page));

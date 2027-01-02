@@ -867,8 +867,8 @@ def test_results(t):
     page = "\n".join(page)
     for what, line in (
         ("the tool, the part and the stage", "Vivado · xc7a35tcpg236-1 · Routed"),
-        ("the design's slacks", "| Design | +6.900 | +0.000 | +0.280 | +0.000 | 0 |"),
-        ("each clock's, and the frequency asked for", "| sys_clk | +6.900 | +0.000 | +0.280 | 100.000 | |"),
+        ("the design's slacks", "| Design | [+6.900](fpga:setup) | +0.000 | [+0.280](fpga:hold) | +0.000 | 0 |"),
+        ("each clock's, and the frequency asked for", "| sys_clk | [+6.900](fpga:setup:1) | +0.000 | [+0.280](fpga:hold:1) | 100.000 | |"),
         ("each resource: used, available, %, the run before's, the change", "| Slice LUTs | 9 | 20800 | 0.04% | 9 | |"),
         ("a main kind none of which is used, still listed", "| Block RAM Tile | 0 | 50 | 0% | 0 | |"),
         ("where it was read from", "- runs/impl_1/timing.rpt"),
@@ -909,8 +909,8 @@ def test_results(t):
     for what, line in (
         ("the power", "| Now | 0.098 | 0.026 | 0.072 | 25.5 |"),
         ("how far to trust it", "Vivado's confidence in it: Low"),
-        ("a crossing's rule", "| CDC-3 | Info | 1-bit synchronized with ASYNC_REG property | 9 | |"),
-        ("a methodology rule", "| TIMING-18 | Warning | Missing input or output delay | 32 | |"),
+        ("a crossing's rule", "| [CDC-3](fpga:rule:CDC-3) | Info | 1-bit synchronized with ASYNC_REG property | 9 | |"),
+        ("a methodology rule", "| [TIMING-18](fpga:rule:TIMING-18) | Warning | Missing input or output delay | 32 | |"),
     ):
         t.check("the Results page: " + what, line in page, True)
     t.check("a crossing that is not safe: on the row", "(CDC 9 critical" in row("Crossing"), True)
@@ -953,6 +953,65 @@ b1 "
 """
 
 
+def test_results_entries(t):
+    # Enter on an entry of the results page: a slack's path in the Timing
+    # tab, a resource's use by module, an instance's module in the sources,
+    # a rule's first message in its report, the run's errors in Problems.
+    import json
+    import os
+    import shutil
+
+    t.init(INIT)
+    rep = os.path.join(t.here, "reports")
+    P = t.path("cause")
+    t.write("cause/files.f", "top.v\n")
+    t.write("cause/top.v", "module mul (input clk, output reg p);\n  always @(posedge clk) p <= ~p;\nendmodule\nmodule top (input clk, output q);\n  mul u_mul (.clk(clk), .p(q));\nendmodule\n")
+    t.write("made/power.rpt", open(os.path.join(t.here, "power", "vivado.rpt")).read().replace("| blink |", "| top   |").replace("|   u0  |", "| u_mul |"))
+    t.write("made/hierarchy.rpt", "| Tool Version : Vivado v.2026.2\n| Command      : report_utilization -hierarchical\n| Design       : top\n| Design State : Routed\n\n1. Utilization by Hierarchy\n\n"
+            "+----------+--------+------------+------------+---------+------+-----+--------+--------+------------+\n"
+            "| Instance | Module | Total LUTs | Logic LUTs | LUTRAMs | SRLs | FFs | RAMB36 | RAMB18 | DSP Blocks |\n"
+            "+----------+--------+------------+------------+---------+------+-----+--------+--------+------------+\n"
+            "| top      | (top)  |          7 |          7 |       0 |    0 |  28 |      0 |      0 |          0 |\n"
+            "|   u_mul  | mul    |          5 |          5 |       0 |    0 |  20 |      0 |      0 |          0 |\n"
+            "+----------+--------+------------+------------+---------+------+-----+--------+--------+------------+\n")
+    tasks = [
+        {"label": "Vivado", "command": 'cp "%s/util.rpt" "%s/timing.rpt" "%s/methodology.rpt" "%s/cdc.rpt" "%s"/*.rpt .; echo "ERROR: [DRC UCIO-1] Unconstrained Logical Port"; echo "WARNING: [Synth 8-7080] Parallel synthesis criteria is not met"' % (rep, rep, rep, rep, t.path("made")), "kind": "synthesis"},
+        {"label": "Nextpnr", "command": 'cp "%s/nextpnr-report.json" report.json' % rep, "kind": "synthesis"},
+    ]
+    t.write("cause/.blit/tasks.json", json.dumps({"tasks": tasks}))
+    page = "workdir:%s;buildsettle;buildrun:%s;buildwait;resultswait;command:Show the run's results;frame;vim:gg;frame;"
+
+    def entry(task, at, dump):
+        for n in os.listdir(P):
+            if n.endswith((".rpt", ".json")):
+                os.remove(os.path.join(P, n))
+        return run(t, (page % (P, task)) + "vim:/fpga:%s;key:Return;key:Return;frame;usewait;frame;%s" % (at, dump), cwd=P).split(" ;; ")[-1]
+
+    timing = entry("Vivado", "setup:1", "timingdump")
+    t.check("a clock's slack: its worst path, opened", ("Timing: the last run of Vivado | " in timing, "| \u25be   +7.416 ns" in timing, "| \u25b8   +0.280 ns" in timing), (True, True, True))
+    timing = entry("Vivado", "hold)", "timingdump")
+    t.check("the hold slack: hold's", ("| \u25b8   +7.416 ns" in timing, "| \u25be   +0.280 ns" in timing), (True, True))
+    timing = entry("Nextpnr", "setup", "timingdump")
+    t.check("nextpnr's clock: its path", ("Timing: the last run of Nextpnr | " in timing, "| \u25be  +75.670 ns" in timing), (True, True))
+    t.check("a rule: its first message, past the summary", "Ln 65," in entry("Vivado", "rule:TIMING-18", "statusdump"), True)
+    t.check("a crossing's", "Ln 27," in entry("Vivado", "rule:CDC-3", "statusdump"), True)
+    used = entry("Vivado", "use:FF", "usedump")
+    t.check("the registers used: each module's, the registers first", (re.search(r"\|module +LUT +FF +BRAM", used) is not None, re.search(r"u_mul +mul +5 +20 +71\.4%", used) is not None), (True, True))
+    there = entry("Vivado", "module:1", "statusdump")
+    t.check("an instance's power: the instance in the sources", ("top.v" in there, re.search(r"Ln 5,", there) is not None), (True, True))
+    there = entry("Vivado", "module:2", "statusdump")
+    t.check("one the sources do not have: its row of the report", ("power.rpt" in there, "Ln 74," in there), (True, True))
+    shown = entry("Vivado", "errors", "problemsdump")
+    t.check("the run's errors: the first picked in Problems", re.search(r">E [^|]*Unconstrained Logical Port", shown) is not None, True)
+    for n in os.listdir(P):
+        if n.endswith((".rpt", ".json")):
+            os.remove(os.path.join(P, n))
+    # The reports a build left, with no run of blit's.
+    shutil.copy(os.path.join(rep, "timing.rpt"), P + "/timing.rpt")
+    got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;vim:/fpga:hold:;key:Return;key:Return;frame;timingdump" % P, cwd=P).split(" ;; ")[-1]
+    t.check("the reports in the project: their path", ("Timing: timing.rpt | " in got, "| \u25be   +0.280 ns" in got), (True, True))
+
+
 def test_timing(t):
     # The Timing tab: the worst paths of the report in front (Vivado 2026.2's
     # timing summary of the Basys 3 blink; nextpnr's --report JSON, its
@@ -975,11 +1034,11 @@ def test_timing(t):
     got = run(t, show + "timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
     for what, part in (
         ("its tab, named by the report", "Timing: timing.rpt | "),
-        ("a heading over the columns, the bar's legend", "|   Slack        Logic/Route Levels     From          To           Clock    (\u2588 logic \u2591 routing) | "),
+        ("a heading over the columns, the bar's legend", "|   Slack        Logic/Route  Logic  Route  Delay  Needs  Levels     From          To           Clock    (\u2588 logic \u2591 routing, in ns) | "),
         ("setup's paths, then hold's", "| Setup \u00b7 1 path | "),
         ("a path: its slack, logic against routing, levels, start and end, clock",
-         "\u25b8   +7.416 ns  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2591\u2591   7 levels  n_reg[1]/C  \u2192 n_reg[25]/D  sys_clk"),
-        ("hold's", "| Hold \u00b7 1 path | \u25b8   +0.280 ns  "),
+         "\u25b8   +7.416 ns  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2591\u2591   2.034  0.550  2.584 10.000   7 levels  n_reg[1]/C  \u2192 n_reg[25]/D  sys_clk"),
+        ("hold's, its requirement 0", "| Hold \u00b7 1 path | \u25b8   +0.280 ns  \u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2591\u2591\u2591   0.252  0.133  0.385  0.000  "),
     ):
         t.check("the Timing tab: " + what, part in got, True)
     got = run(t, show + "vim:3G;key:Return;frame;timingdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
@@ -992,9 +1051,9 @@ def test_timing(t):
     shutil.copy(os.path.join(rep, "timing-unconstrained.rpt"), p + "/board.rpt")
     got = run(t, show + "timingdump;vim:9G;key:Return;frame;timingdump", p + "/board.rpt", cwd=p).split(" ;; ")
     for what, part in (
-        ("each section's clock its own", "| Setup \u00b7 1 path | \u25b8   +5.483 ns  \u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591\u2591\u2591   3 levels  count_reg[31]/C \u2192 count_reg[1]/R  sys_clk_pin |  | Hold \u00b7 1 path | "),
+        ("each section's clock its own", "| Setup \u00b7 1 path | \u25b8   +5.483 ns  \u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591\u2591\u2591   0.828  3.191  4.019 10.000   3 levels  count_reg[31]/C \u2192 count_reg[1]/R  sys_clk_pin |  | Hold \u00b7 1 path | "),
         ("the last before the unconstrained ones too", "scan_reg[11]/C  \u2192 scan_reg[11]/D  sys_clk_pin |  | "),
-        ("those no constraint times, apart: no slack, their delay", "| Not constrained \u00b7 5 paths, with a delay but none to keep to | \u25b8        - ns  "),
+        ("those no constraint times, apart: no slack, their delay", "| Not constrained \u00b7 5 paths, with a delay but none to keep to | \u25b8        - ns  \u2588\u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591   4.959  4.306  9.265      -  "),
         ("the longest first, then the shortest delays", "led[8]          at most 9.265 ns | "),
         ("(a min delay's)", "an[1]           at least 1.931 ns | "),
     ):
@@ -1002,7 +1061,7 @@ def test_timing(t):
     t.check("a board's report: the hops of a path that starts at a pin, at no clock",
             "| \u25be        - ns" in got[-1] and "|       +0.000  0.000  sw[8] (IN) | " in got[-1] and "|       +4.306  5.761  led_OBUF[8]  net (fo=1, routed) | " in got[-1], True)
     got = run(t, show + "timingdump;vim:3G;key:g;key:d;frame;statusdump", p + "/report.json", cwd=p).split(" ;; ")
-    t.check("nextpnr's: the slack from the clock's constraint", "| Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591   1 level   n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
+    t.check("nextpnr's: the slack from the clock's constraint", "| Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591   2.983  4.680  7.663 83.333   1 level   n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
     t.check("gd on its path: where the net into its end is made (yosys's src)", "blink.v | Ln 3, Col 32" in got[-1], True)
     got = run(t, "key:cmd+\\;open:%s/sim.vcd;frame;wavewait;key:cmd+alt+Left;%svim:3G;key:g;key:w;frame;wavedump" % (p, show), p + "/timing.rpt", cwd=p)
     t.check("g w on a path: its registers in the waves", ">blink.n[25:0]" in got.split(" ;; sim.vcd")[-1], True)

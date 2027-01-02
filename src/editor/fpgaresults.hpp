@@ -28,6 +28,7 @@
 //   - Lattice's map report (.mrp, Radiant's and Diamond's): "Number of
 //     LUT4s: 41 out of 32256 (0%)" and the like; and Diamond's timing report
 //     (.twr): each FREQUENCY preference's maximum, its errors and score.
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -129,11 +130,22 @@ std::string fpga_results_words(const FpgaResults& now, const FpgaResults* before
 // `tables`: the rows of each table in it, in its order, each named by its
 // heading, for the table tab: figures without their marks (a share's "%", a
 // power's unit, which its column has).
-std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title, std::vector<ReportTable>* tables = nullptr);
+// `opens`: whether there is something to open for an entry of it (none
+// given: for none): "setup" and "hold" (the design's worst path; with
+// ":CLOCK", that clock's), "use:LUT" (each module's use of a kind),
+// "module:u_top/u_mul" (an instance), "rule:CDC-1" (its first message),
+// "errors", "warnings" (the run's). One that has is a link to
+// kFpgaEntry + that, percent-encoded, a clock or an instance by its row in
+// its table (from 1): fpga_entry_named() has its name again.
+inline constexpr std::string_view kFpgaEntry = "fpga:";
+using FpgaOpens = std::function<bool(std::string_view what)>;
+std::string fpga_results_markdown(const FpgaResults& now, const FpgaResults* before, std::string_view title, std::vector<ReportTable>* tables = nullptr, const FpgaOpens& opens = {});
+std::string fpga_entry_named(std::string_view link, const std::vector<ReportTable>& tables);
 
 // Where the file `name` says each thing `r` took from it (its text given to
 // fpga_results_take just before): by the first cell of its row on the page
-// ("Slice LUTs", a clock's name, a rule's ID; "Design": its slacks).
+// ("Slice LUTs", a clock's name, a rule's ID; "Design": its slacks), and
+// "rule:ID" the first message of a rule, past the summary that counts them.
 struct FpgaPlace {
     std::string file;
     u32 line = 0;  // (from 1)

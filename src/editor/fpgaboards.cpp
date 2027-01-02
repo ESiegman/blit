@@ -170,6 +170,20 @@ const FpgaBoard* fpga_board_named(std::string_view name) {
     return b == fpga_boards().end() ? nullptr : &*b;
 }
 
+const FpgaBoard* fpga_board_of(const std::string& run, std::string_view part, const std::vector<std::pair<std::string, std::string>>& files) {
+    const std::vector<FpgaBoard>& all = fpga_boards();
+    const auto named = [&](const FpgaBoard& b) { return std::ranges::any_of(files, [&](const auto& f) { return f.first == b.file; }); };
+    for (const FpgaBoard& b : all)  // (made for it by New project)
+        if (run.find("\"" + b.part + "\"") != std::string::npos && named(b)) return &b;
+    for (const FpgaBoard& b : all)
+        if (!b.ofl.empty() && run.find("\"" + b.ofl + "\"") != std::string::npos) return &b;
+    for (const FpgaBoard& b : all)
+        if (b.part == part && named(b)) return &b;
+    for (const auto& [stem, text] : files)
+        if (const FpgaBoard* b = fpga_board_in(stem, text); b && b->mhz && (part.empty() || b->part == part)) return b;
+    return nullptr;
+}
+
 const FpgaBoard* fpga_board_in(std::string_view stem, std::string_view text) {
     // (Each word of what is said, with what follows it, letters and digits
     // alone: "Nexys A7-100T" is "nexysa7100t". The longest name that starts

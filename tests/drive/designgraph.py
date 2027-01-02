@@ -136,6 +136,61 @@ def test_ports_and_the_line_chosen(t):
     t.check("the clock given its speed and saved: covered", [boxes(out)[:3], problems(out, "Constraints: top")], [["clk: 10 ns, 100 MHz", "slow: 20 ns, 50 MHz", "clk_usb: 20 ns, 50 MHz"], []])
 
 
+CLOCK = "command:Constrain a clock\u2026;diagramwait;frame;"
+
+
+def test_clock_constrained_from_its_board(t):
+    """A Vivado, a nextpnr-ice40 and a nextpnr-ecp5 project: the clock at the cursor given the speed of its board's, unsaved; saved, it is covered."""
+    for name, text, line, said in (
+        ("basys3.xdc", "set_property PACKAGE_PIN W5 [get_ports clk]\nset_property PACKAGE_PIN A14 [get_ports clk_usb]", "create_clock -name clk -period 10.000 [get_ports clk]", "Basys 3's 100 MHz"),
+        ("icebreaker.pcf", "set_io clk 35\nset_io clk_usb 20\n", "set_frequency clk 12", "iCEBreaker's 12 MHz"),
+        ("ulx3s_v20.lpf", 'LOCATE COMP "clk" SITE "G2";\nLOCATE COMP "clk_usb" SITE "A3";\n', 'FREQUENCY PORT "clk" 25 MHZ;', "ULX3S-85F's 25 MHz"),
+    ):
+        p = project(t, {name: text})
+        out = go(t, p, "vim:3Gfk;" + CLOCK + "toastdump;statusdump;docdump:9", "rtl/top.sv")
+        all_said = "\n".join(out)
+        t.check(name + ": its line, in the file that places it", ["> |" + line in all_said, name in all_said, said in all_said, "not saved yet" in all_said], [True] * 4)
+        t.check(name + ": not saved", open(t.path("soc/" + name)).read(), text)
+        out = go(t, p, "vim:3Gfk;" + CLOCK + "key:cmd+s;settle;frame;" + COVER + "diagramtab;problemsdump", "rtl/top.sv")
+        t.check(name + ": saved", open(t.path("soc/" + name)).read(), text.rstrip("\n") + "\n" + line + "\n")
+        t.check(name + ": covered", [b for b in boxes(out) if b.startswith(("clk:", "!clk:"))][:1], ["clk: " + {"12": "83.33 ns, 12 MHz", "00": "10 ns, 100 MHz", "25": "40 ns, 25 MHz"}[{"b": "00", "i": "12", "u": "25"}[name[0]]]])
+        os.remove(t.path("soc/" + name))
+
+
+def test_clock_constrained_by_what_is_typed(t):
+    """The problem picked, or the diagram's clock: its period asked for where no board says it; what is no period stays asked."""
+    xdc = "create_clock -name sys -period 10 [get_ports clk]\nset_property PACKAGE_PIN A14 [get_ports clk_usb]\n"
+    p = project(t, {"top.xdc": xdc})
+    line = "create_clock -name clk_usb -period 20.833 [get_ports clk_usb]"
+    out = "\n".join(go(t, p, "vim:4Gfk;" + CLOCK + "findprompt;finddump;text:fast;key:Return;frame;finddump;key:cmd+a;text:48 MHz;key:Return;frame;statusdump;docdump:9", "rtl/top.sv"))
+    t.check("asked", "clk_usb in ns or MHz" in out, True)
+    t.check("what is none: refused, and why", "A period in ns (20.833), or a frequency (48 MHz)" in out, True)
+    t.check("a frequency", "> |" + line in out, True)
+    t.check("not saved", open(t.path("soc/top.xdc")).read(), xdc)
+    # (The diagram opens with the word at the cursor chosen in it: clk_usb.)
+    out = "\n".join(go(t, p, "vim:4Gfk;" + COVER + CLOCK + "findprompt;finddump;text:20.833;key:Return;frame;docdump:9", "rtl/top.sv"))
+    t.check("the clock chosen in the diagram", ["clk_usb in ns or MHz" in out, "> |" + line in out], [True, True])
+    out = "\n".join(go(t, p, COVER + "command:Show Problems;frame;key:Down;frame;problemsdump;" + CLOCK + "findprompt;finddump", "top.xdc"))
+    t.check("the problem picked", re.search(r">W \d+:\d+ No constraint says how fast clock clk_usb", out) is not None and "clk_usb in ns or MHz" in out, True)
+    out = "\n".join(go(t, p, "vim:G;" + CLOCK + "findprompt;finddump", "files.f"))
+    t.check("none named: which", ["The clock to constrain" in out, "slow  (divided from clk by a register" in out, "clk_usb  (an input" in out], [True] * 3)
+
+
+def test_clock_that_cannot_be(t):
+    """A divided clock in an XDC, a project whose files place pins alone, one with every clock covered: said, nothing written."""
+    p = project(t, {"top.xdc": "create_clock -name sys -period 10 [get_ports clk]\n"})
+    out = "\n".join(go(t, p, "vim:9Gfw;" + CLOCK + "toastdump;statusdump", "rtl/top.sv"))
+    t.check("a divided one", "slow is divided from clk by a register: it wants a create_generated_clock" in out, True)
+    os.remove(t.path("soc/top.xdc"))
+    t.write("soc/top.cst", 'IO_LOC "clk" 52;\n')
+    out = "\n".join(go(t, p, "vim:3Gfk;" + CLOCK + "toastdump", "rtl/top.sv"))
+    t.check("pins alone", "top.cst places pins and cannot say a clock's speed: add an .sdc to the project" in out, True)
+    os.remove(t.path("soc/top.cst"))
+    t.write("soc/top.sdc", SDC + "create_clock -period 20 [get_ports clk_usb]\n")
+    out = "\n".join(go(t, p, CLOCK + "toastdump", "rtl/top.sv"))
+    t.check("all covered", "Every clock of top has its speed from a constraint" in out, True)
+
+
 def test_from_a_lattice_file_to_the_rtl(t):
     """gd on a port's name in an LPF goes to its declaration, as in an XDC."""
     p = project(t, {"top.lpf": 'LOCATE COMP "clk_usb" SITE "P3";\n'})

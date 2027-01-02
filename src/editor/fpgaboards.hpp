@@ -80,6 +80,12 @@ const FpgaBoard* fpga_board_named(std::string_view name);
 // else the comments at its top ("a general .xdc for the Arty A7-35"); null:
 // neither names one of these.
 const FpgaBoard* fpga_board_in(std::string_view stem, std::string_view text);
+// The board a project is for, as it says itself: its run configuration
+// (.blit/run.json's text) by the board's part and constraint file, or by
+// what loads it; else the name of one of its constraint files with that part;
+// else what their names and first comments say. `files`: each one's name
+// without its ending, and its text. Null: nothing says it.
+const FpgaBoard* fpga_board_of(const std::string& run, std::string_view part, const std::vector<std::pair<std::string, std::string>>& files);
 // What each package pin of a board is wired to: "W5" is "CLK100MHZ · 100 MHz oscillator".
 const std::map<std::string, std::string>& fpga_pin_names(const FpgaBoard& b);
 

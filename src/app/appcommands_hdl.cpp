@@ -140,6 +140,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the interrupt latency", {}, [this] { custom_insns().latency(); });
     cmds.own("Show what the build reads", {}, [this] { design_graphs().sources(); }).needs |= kNeedHdl;
     cmds.own("Show what the constraints cover", {}, [this] { design_graphs().constraints(); }).needs |= kNeedFpga;
+    cmds.own("Constrain a clock\xE2\x80\xA6", {}, [this] { design_graphs().constrain_clock(); }).needs |= kNeedFpga;
     cmds.own("Show the VIO probes", {}, [this] { ila().show(true); }).needs |= kNeedFpga;
     cmds.own_main("Run the HLS C simulation", {}, [this] { hls().step(0); }, kNeedHls);
     cmds.own("Run HLS synthesis", {}, [this] { hls().step(1); }).needs |= kNeedHls;

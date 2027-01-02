@@ -175,8 +175,8 @@ void FpgaResultsFeature::timing_fill(i64 line) {
         return w < cols ? out + std::string(cols - w, ' ') : out;
     };
     if (!u.paths.empty()) {
-        add(fit("  Slack", 15) + fit("Logic/Route", 12) + fit("Levels", 11) + fit("From", from_w + 3) + fit("To", to_w + 2) + "Clock", 4);
-        add("    (\xE2\x96\x88 logic \xE2\x96\x91 routing)\n", 4);
+        add(fit("  Slack", 15) + fit("Logic/Route", 12) + " Logic  Route  Delay  Needs  " + fit("Levels", 11) + fit("From", from_w + 3) + fit("To", to_w + 2) + "Clock", 4);
+        add("    (\xE2\x96\x88 logic \xE2\x96\x91 routing, in ns)\n", 4);
         u.rows.push_back({});
     }
     enum { kSetup, kHold, kUntimed };
@@ -205,6 +205,10 @@ void FpgaResultsFeature::timing_fill(i64 line) {
             std::string bar;
             for (int k = 0; k < 10; ++k) bar += k < solid ? "\xE2\x96\x88" : "\xE2\x96\x91";
             add(bar, 3);
+            // (the same in ns, then the whole delay, and the time the path may take)
+            const auto cell = [&](bool known, double v) { const std::string s = known ? ns(v, false) : "-"; return std::string(s.size() < 7 ? 7 - s.size() : 1, ' ') + s; };
+            const bool split = all > 0 || p.delay > 0;
+            add(" " + cell(split, p.logic) + cell(split, p.route) + cell(split, p.delay > 0 ? p.delay : all) + cell(p.has_requirement, p.requirement), 0);
             add("  " + fit((p.levels < 10 ? " " : "") + std::to_string(p.levels) + (p.levels == 1 ? " level" : " levels"), 9) + "  ", 4);
             std::string to = fit(shown(p.to, p.to_signal), to_w);
             if (last.empty())
@@ -235,12 +239,11 @@ void FpgaResultsFeature::timing_fill(i64 line) {
     panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, 2);
 }
 
-void FpgaResultsFeature::timing_worst(bool setup) {
+void FpgaResultsFeature::timing_worst(bool setup, const std::string& clock) {
     if (!timingui_) return;
     TimingUi& u = *timingui_;
-    const auto it = std::ranges::find(u.paths, setup, &TimingPath::setup);  // (they come worst first)
-    if (it == u.paths.end()) return;
-    const i32 which = static_cast<i32>(it - u.paths.begin());
+    const i32 which = timing_worst_of(u.paths, setup, clock);
+    if (which < 0) return;
     u.open[static_cast<size_t>(which)] = true;
     timing_fill(-1);
     for (size_t l = 0; l < u.rows.size(); ++l)

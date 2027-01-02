@@ -11,6 +11,7 @@
 // pins.hpp's to read. What a file says in a way blit cannot follow (a
 // filter, a variable set elsewhere) is kept and marked, and nothing is said
 // to be uncovered for it that it may cover.
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -108,6 +109,20 @@ struct ConLinks {
     std::vector<std::string> on_nothing;  // each constraint's: what it names that is not in the design ("": all is)
 };
 ConLinks constraint_links(const HdlIndex& ix, const std::string& top, std::vector<CdcClock> clocks, const Constraints& c);
+
+// ------------------------------------------- a clock given its constraint
+// Whether a file of that kind can say how fast a clock is (not a .cst or a .qsf, which place pins alone).
+bool constraint_times(std::string_view path);
+// Of `files`, where clock `which` (of l.clocks) is to be constrained: the one
+// that sets its pin, else the one that constrains another clock, else an
+// .sdc, else the first that can say it ("": none can).
+std::string constraint_clock_file(const ConLinks& l, const Constraints& c, size_t which, const std::vector<std::string>& files);
+// The line that says it there, as that kind of file has it: create_clock (XDC,
+// SDC and those written in it), FREQUENCY (LPF), set_frequency (PCF). Empty,
+// and why, for a clock a register divides where create_clock is not how that is said.
+std::string constraint_clock_line(const ConLinks& l, const Constraints& c, size_t which, std::string_view path, double period, std::string* why);
+// A period as it is typed, in ns: "10", "10 ns", "0.5 us", or a frequency ("48 MHz"); none: it is not one.
+std::optional<double> clock_period_typed(std::string_view text);
 
 // As a diagram tab's page: paths from `root`; what the line `line` of `file`
 // constrains, or the port or clock `name`, chosen.

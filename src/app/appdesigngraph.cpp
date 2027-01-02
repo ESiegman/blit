@@ -5,7 +5,9 @@
 #include "appdesigngraph.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -14,13 +16,16 @@
 #include "constraints.hpp"
 #include "doc.hpp"
 #include "filelist.hpp"
+#include "fpgaboards.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "pins.hpp"
+#include "project.hpp"
 #include "remote.hpp"
 #include "rtlmodel.hpp"
 #include "simrun.hpp"
 #include "srcgraph.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -188,69 +193,189 @@ void DesignGraphFeature::constraints() {
     make_constraints(false);
 }
 
-void DesignGraphFeature::make_constraints(bool again) {
+// What is asked of the design and its constraint files, on this thread; false
+// (and why) where there is none to ask.
+struct DesignGraphFeature::Cover {
+    std::string root, top, front;
+    std::shared_ptr<const HdlIndex> ix;
+    std::set<std::string> files;  // the sources
+    std::shared_ptr<TextMap> texts;
+    u32 line = 0;      // the cursor's in the file in front
+    std::string name;  // (a source in front) the word at it
+};
+// And what a worker read of them.
+struct DesignGraphFeature::Covered {
+    std::string why;
+    std::vector<std::string> from;  // the constraint files
+    Constraints c;
+    ConLinks l;
+};
+
+bool DesignGraphFeature::cover(Cover* k, std::string* why) {
     const std::string* open = workspace_.open_folder();
-    const std::shared_ptr<const HdlIndex> ix = open ? hdl_tools_.hdl_index_now() : nullptr;
-    if (!ix || ix->modules.empty()) {
-        if (!again) status_.notify(open ? "No HDL sources found: no file list (files.f) in the working folder" : "Open a folder first", 1);
-        return;
-    }
+    k->ix = open ? hdl_tools_.hdl_index_now() : nullptr;
+    if (!k->ix || k->ix->modules.empty()) return *why = open ? "No HDL sources found: no file list (files.f) in the working folder" : "Open a folder first", false;
+    k->root = *open;
     const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list();
+    if (fl) k->top = fl->top;
     // The cursor's line of a constraint file, or the name at it in a source: chosen.
-    const std::string front = front_path();
-    u32 line = 0;
-    std::string name;
-    if (const Doc* d = docs_.front_doc(); d && !front.empty()) {
+    k->front = front_path();
+    if (const Doc* d = docs_.front_doc(); d && !k->front.empty()) {
         const Buffer& b = d->ed.buf;
         const u64 at = std::min<u64>(d->ed.cursor(), b.size()), row = b.line_of(at), start = b.line_start(row);
-        line = static_cast<u32>(row) + 1;
+        k->line = static_cast<u32>(row) + 1;
         const std::string text = b.text(start, std::min<u64>(d->ed.line_end(row) - start, 4000));
-        auto word = [&](size_t k) { return k < text.size() && (std::isalnum(static_cast<unsigned char>(text[k])) || text[k] == '_'); };
+        auto word = [&](size_t i) { return i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_'); };
         size_t from = static_cast<size_t>(at - start), to = from;
         while (from > 0 && word(from - 1)) --from;
         while (word(to)) ++to;
-        if (hdl_source_name(front)) name = text.substr(std::min(from, text.size()), to - from);
+        if (hdl_source_name(k->front)) k->name = text.substr(std::min(from, text.size()), to - from);
     }
     // (Another machine's sources: as its design was last read, on this thread.)
-    auto texts = std::make_shared<TextMap>(*open_texts());
-    std::set<std::string> files;
-    for (const auto& [n, m] : ix->modules)
-        if (!m.at.file.empty()) files.insert(m.at.file);
-    if (fl) files.insert(fl->files.begin(), fl->files.end());  // (an architecture alone, a package)
+    k->texts = std::make_shared<TextMap>(*open_texts());
+    for (const auto& [n, m] : k->ix->modules)
+        if (!m.at.file.empty()) k->files.insert(m.at.file);
+    if (fl) k->files.insert(fl->files.begin(), fl->files.end());  // (an architecture alone, a package)
     if (is_remote(*open))
-        for (const std::string& f : files)
-            if (std::string t; !texts->contains(f) && hdl_tools_.hdl_text(f, &t)) (*texts)[f] = std::move(t);
-    work(&constraints_, again, [root = *open, ix, top = fl ? fl->top : std::string(), front, line, name, files = std::move(files), texts] {
-        Made m;
-        const SrcIo io = files_io(texts);
-        // The files the build script reads, where there is one that reads any; else all under the folder.
-        std::vector<std::string> from;
-        for (const SrcRead& r : plan_found(root, io).reads)
-            if (r.kind == SrcRead::kConstraint && r.there && constraint_file(r.path)) from.push_back(r.path);
-        if (from.empty() || (constraint_file(front) && std::ranges::find(from, front) == from.end()))
-            from = pins_project_files(found_under(root, constraint_file, {"*.xdc", "*.sdc", "*.pdc", "*.fdc", "*.ldc", "*.lpf", "*.pcf", "*.cst", "*.qsf"}), found_under(root, pins_core_file, {"*.xci"}));
-        Constraints c;
-        for (const std::string& f : from)
-            if (std::string text; io.read(f, &text)) constraints_read(f, text, &c);
-        if (from.empty()) {
-            m.why = "No constraint file found under the working folder (.xdc, .sdc, .lpf, .pdc, .pcf...)";
-            return m;
-        }
-        std::vector<CdcSourceFile> sources;
-        for (const std::string& f : files) {
-            std::string text;
-            if (hdl_source_name(f) && io.read(f, &text)) sources.push_back({f, std::make_shared<const RtlFile>(vhdl_source_name(f) ? rtl_read_vhdl(text, ix.get()) : rtl_read_verilog(text))});
-        }
-        const std::string of = constraint_top(*ix, c, top);
-        if (of.empty()) {
-            m.why = "No module with ports is the design's top";
-            return m;
-        }
-        const ConLinks l = constraint_links(*ix, of, cdc_clocks(*ix, sources, of), c);
-        m.page = constraint_page(l, c, root, constraint_file(front) ? front : std::string(), line, name);
-        m.title = "Constraints: " + of;
-        for (const ConProblem& p : l.problems) m.problems.push_back(problem_of(p.file, p.line, p.col, true, p.message, "constraints"));
+        for (const std::string& f : k->files)
+            if (std::string t; !k->texts->contains(f) && hdl_tools_.hdl_text(f, &t)) (*k->texts)[f] = std::move(t);
+    return true;
+}
+
+// A worker's: the constraint files and the sources read, and linked.
+DesignGraphFeature::Covered DesignGraphFeature::covered(const Cover& k) {
+    Covered m;
+    const SrcIo io = files_io(k.texts);
+    // The files the build script reads, where there is one that reads any; else all under the folder.
+    for (const SrcRead& r : plan_found(k.root, io).reads)
+        if (r.kind == SrcRead::kConstraint && r.there && constraint_file(r.path)) m.from.push_back(r.path);
+    if (m.from.empty() || (constraint_file(k.front) && std::ranges::find(m.from, k.front) == m.from.end()))
+        m.from = pins_project_files(found_under(k.root, constraint_file, {"*.xdc", "*.sdc", "*.pdc", "*.fdc", "*.ldc", "*.lpf", "*.pcf", "*.cst", "*.qsf"}), found_under(k.root, pins_core_file, {"*.xci"}));
+    for (const std::string& f : m.from)
+        if (std::string text; io.read(f, &text)) constraints_read(f, text, &m.c);
+    if (m.from.empty()) {
+        m.why = "No constraint file found under the working folder (.xdc, .sdc, .lpf, .pdc, .pcf...)";
         return m;
+    }
+    std::vector<CdcSourceFile> sources;
+    for (const std::string& f : k.files) {
+        std::string text;
+        if (hdl_source_name(f) && io.read(f, &text)) sources.push_back({f, std::make_shared<const RtlFile>(vhdl_source_name(f) ? rtl_read_vhdl(text, k.ix.get()) : rtl_read_verilog(text))});
+    }
+    const std::string of = constraint_top(*k.ix, m.c, k.top);
+    if (of.empty()) {
+        m.why = "No module with ports is the design's top";
+        return m;
+    }
+    m.l = constraint_links(*k.ix, of, cdc_clocks(*k.ix, sources, of), m.c);
+    return m;
+}
+
+void DesignGraphFeature::make_constraints(bool again) {
+    Cover k;
+    if (std::string why; !cover(&k, &why)) {
+        if (!again) status_.notify(why, 1);
+        return;
+    }
+    work(&constraints_, again, [k = std::move(k)] {
+        Made m;
+        const Covered r = covered(k);
+        if (!r.why.empty()) {
+            m.why = r.why;
+            return m;
+        }
+        m.page = constraint_page(r.l, r.c, k.root, constraint_file(k.front) ? k.front : std::string(), k.line, k.name);
+        m.title = "Constraints: " + r.l.top;
+        for (const ConProblem& p : r.l.problems) m.problems.push_back(problem_of(p.file, p.line, p.col, true, p.message, "constraints"));
+        return m;
+    });
+}
+
+// "Constrain a clock…": one that nothing says the speed of. Which: that of
+// the problem picked, of the diagram's node chosen, the name at the cursor,
+// or the problem on its line; else the only one, or one of a list.
+void DesignGraphFeature::constrain_clock() {
+    if (hdl_tools_.hdl_wait_far([this] { constrain_clock(); })) return;
+    Cover k;
+    if (std::string why; !cover(&k, &why)) return status_.notify(why, 1);
+    std::vector<std::string> said;  // (names, the first that is one of them taken)
+    const auto problem = [&](i64 i) {
+        if (i < 0) return;
+        const std::string& m = build_.build_problems()[static_cast<size_t>(i)].message;
+        static constexpr std::string_view kSays = "how fast clock ";
+        if (const size_t at = m.find(kSays), end = m.find(" is (", at); at != std::string::npos && end != std::string::npos) said.push_back(m.substr(at + kSays.size(), end - at - kSays.size()));
+        else if (const size_t pin = m.find(" looks like a clock"); pin != std::string::npos) said.push_back(m.substr(0, pin));
+    };
+    problem(build_.problem_picked());
+    const std::string about = panels_.diagram_chosen();  // ("clk_usb: an input...", "input clk_usb: a clock with no constraint")
+    for (const std::string_view w : str_words(std::string_view(about).substr(0, about.find(": ")))) said.emplace_back(w);
+    if (!k.name.empty()) said.push_back(k.name);
+    problem(build_.build_problem_here());
+    ++busy_;
+    auto run = [this, k = std::move(k), said = std::move(said)](std::stop_token) -> std::function<void()> {
+        auto r = std::make_shared<Covered>(covered(k));
+        // The board's own clock, where the project says which board it is for.
+        const SrcIo io = files_io(k.texts);
+        std::string run_text;
+        (void)io.read(k.root + "/.blit/run.json", &run_text);  // (none: no run configuration)
+        std::vector<std::pair<std::string, std::string>> texts;
+        for (const std::string& f : r->from) {
+            std::string text;
+            (void)io.read(f, &text);
+            const std::string name = f.substr(f.rfind('/') + 1);
+            texts.emplace_back(name.substr(0, name.rfind('.')), std::move(text));
+        }
+        const FpgaBoard* const board = fpga_board_of(run_text, fpga_project_part(k.root), texts);
+        return [this, r, said, board] {
+            --busy_;
+            if (!r->why.empty()) return status_.notify(r->why, 1);
+            std::vector<size_t> bare;
+            for (size_t i = 0; i < r->l.clocks.size(); ++i)
+                if (r->l.clocks[i].state == ConClock::kNone) bare.push_back(i);
+            if (bare.empty()) return status_.notify(r->l.clocks.empty() ? "No register of " + r->l.top + " runs on a clock" : "Every clock of " + r->l.top + " has its speed from a constraint");
+            for (const std::string& name : said)
+                for (const size_t i : bare)
+                    if (r->l.clocks[i].name == name) return constrain(r, i, board);
+            if (bare.size() == 1) return constrain(r, bare[0], board);
+            std::vector<std::string> items;
+            for (const size_t i : bare) items.push_back(r->l.clocks[i].name + "  (" + r->l.clocks[i].why + ")");
+            status_.choose("The clock to constrain", std::move(items), [this, r, bare, board](int i) {
+                if (i >= 0 && static_cast<size_t>(i) < bare.size()) constrain(r, bare[static_cast<size_t>(i)], board);
+            });
+        };
+    };
+    const std::string* root = workspace_.open_folder();
+    if (!tasks_.job_at(root && is_remote(*root), std::move(run))) --busy_, status_.notify("This blit is built without other machines", 1);
+}
+
+// The clock's line written into its file, unsaved: with the period of the
+// board's clock where it is on that pin, else one asked for.
+void DesignGraphFeature::constrain(const std::shared_ptr<const Covered>& r, size_t clock, const FpgaBoard* board) {
+    const std::string name = r->l.clocks[clock].name, file = constraint_clock_file(r->l, r->c, clock, r->from);
+    if (file.empty()) return status_.notify(r->from.front().substr(r->from.front().rfind('/') + 1) + " places pins and cannot say a clock's speed: add an .sdc to the project", 1);
+    std::string why;
+    if (constraint_clock_line(r->l, r->c, clock, file, 1, &why).empty()) return status_.notify(why, 1);
+    const auto write = [this, r, clock, file, name](double period, const std::string& from) -> std::string {
+        std::string none;
+        const std::string line = constraint_clock_line(r->l, r->c, clock, file, period, &none);
+        if (!docs_.open_file(file.c_str(), true)) return "Could not open " + file;
+        Editor& ed = docs_.front_doc()->ed;
+        const u64 end = ed.buf.size();
+        const bool nl = end > 0 && ed.buf.text(end - 1, 1) != "\n";
+        ed.replace(end, end, (nl ? "\n" : "") + line + "\n");
+        ed.move_to(ed.buf.line_start(ed.buf.line_of(ed.buf.size() - 1)), false);
+        docs_.cursor_shown();
+        status_.notify(name + " constrained in " + file.substr(file.rfind('/') + 1) + from + ": not saved yet");
+        return {};
+    };
+    for (const ConPort& p : r->l.ports)
+        if (board && board->mhz && p.name == name && !p.pin.empty() && p.pin == board->clk.ball) {
+            if (const std::string failed = write(1000.0 / board->mhz, ", at the " + board->name + "'s " + std::to_string(board->mhz) + " MHz"); !failed.empty()) status_.notify(failed, 1);
+            return;
+        }
+    status_.ask(name + " in ns or MHz", "", [write](const std::string& typed) -> std::string {
+        const std::optional<double> period = clock_period_typed(typed);
+        return period ? write(*period, "") : "A period in ns (20.833), or a frequency (48 MHz)";
     });
 }
 
