@@ -14,6 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,9 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include <ft2build.h>
+#include FT_FREETYPE_H
 
 #include "font.hpp"
 
@@ -182,6 +186,38 @@ int main() {
         std::printf("(no font could be renamed: finding one by such a name not tried)\n");
     }
 #endif
+    {
+        // The families code can be set in: each is found by its name, and its
+        // letters are all as wide (asked of FreeType here, at a size, apart
+        // from how the list is made). Families known not to be are not in it.
+        const std::vector<std::string> mono = mono_families();
+        check("some family is monospace", !mono.empty());
+        FT_Library lib = nullptr;
+        check("FreeType", FT_Init_FreeType(&lib) == 0);
+        for (const std::string& family : mono) {
+            Font f;
+            FontSpec s;
+            s.px = 26, s.family = family, s.max_slots = 1024, s.colour = false;
+            std::string err, warnings;
+            const bool found = f.init(s, &err, &warnings) && warnings.empty() && same_family(f.family(), family);
+            check((family + ": found by its name " + warnings + err + " (" + f.family() + ")").c_str(), found);
+            FT_Face face = nullptr;
+            if (!found || FT_New_Face(lib, f.path().c_str(), f.index(), &face)) continue;
+            FT_Set_Pixel_Sizes(face, 0, 1000);
+            std::set<long> widths;
+            for (char c = '!'; c <= '~'; ++c)
+                if (!FT_Load_Char(face, static_cast<FT_ULong>(c), FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP)) widths.insert(face->glyph->metrics.horiAdvance >> 6);
+            check((family + ": every letter as wide").c_str(), !widths.empty() && *widths.rbegin() - *widths.begin() <= 1);
+            FT_Done_Face(face);
+        }
+        FT_Done_FreeType(lib);
+        for (const char* not_mono : {"Helvetica", "Arial", "Times New Roman", "Georgia", "DejaVu Sans", "Noto Sans", "Liberation Sans"})
+            check((std::string(not_mono) + " is not in the list").c_str(), std::ranges::none_of(mono, [&](const std::string& m) { return same_family(m, not_mono); }));
+#if defined(__APPLE__)
+        check("Menlo is", std::ranges::any_of(mono, [](const std::string& m) { return m == "Menlo"; }));
+#endif
+        check("names told apart and together", same_family("Victor Mono", "VictorMono") && !same_family("Victor Mono", "Victor"));
+    }
     {
         // The oldest rows go; the glyphs of this frame keep their slots.
         Font f;

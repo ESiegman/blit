@@ -28,7 +28,17 @@ struct EditorConfig {
     bool any() const { return !from.empty(); }
 };
 
-// The properties of the file at `path` (a whole path here), read now.
+// A setting of blit's that a file's .editorconfig wins over, for that file:
+// the value it has there, in words, and where that is said (the file's
+// place from the edited file's folder, ".editorconfig:3" or
+// "../.editorconfig:3").
+struct EditorConfigWin {
+    std::string key, value, where;
+};
+std::vector<EditorConfigWin> editorconfig_wins(const EditorConfig& ec, std::string_view path);
+
+// The properties of the file at `path` (here; from the working directory where it
+// is not a whole one), read now.
 EditorConfig editorconfig_for(const std::string& path);
 
 // (Parts, for the tests.) Whether `name` (relative to the .editorconfig's

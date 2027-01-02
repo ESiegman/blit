@@ -280,6 +280,62 @@ bool days_parse(const std::vector<std::string>& words, u8* days, std::string* wh
     return true;
 }
 
+bool profile_same(const SettingsProfile& a, const SettingsProfile& b) {
+    return a.name == b.name && a.monitor == b.monitor && a.from == b.from && a.to == b.to && a.days == b.days;
+}
+
+namespace {
+
+// theme is theme.dark and theme.light in one.
+bool made_by_theme(std::string_view key) { return key == "theme.dark" || key == "theme.light"; }
+
+const char* const kDayWords[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+
+}  // namespace
+
+bool profile_sets(const SettingsProfile& p, std::string_view key) {
+    return std::ranges::any_of(p.set, [&](const ConfigSetting& s) { return s.key == key || (s.key == "theme" && made_by_theme(key)); });
+}
+
+std::string profile_when(const SettingsProfile& p) {
+    std::string when;
+    const auto add = [&](const std::string& what) { when += (when.empty() ? "" : ", ") + what; };
+    if (!p.monitor.empty()) add("on a display matching \"" + p.monitor + "\"");
+    if (p.from >= 0 || p.to >= 0) add("from " + (p.from >= 0 ? clock_format(p.from) : "00:00") + " to " + (p.to >= 0 ? clock_format(p.to) : "24:00"));
+    if (p.days) {
+        std::string days;
+        for (int i = 0; i < 7; ++i)
+            if (p.days >> i & 1u) days += (days.empty() ? "" : ", ") + std::string(kDayWords[i]);
+        add("on " + days);
+    }
+    return when.empty() ? "always" : when;
+}
+
+std::string profile_name_check(std::string_view name) {
+    if (trim(name).empty()) return "a profile needs a name";
+    for (const char ch : name)
+        if (std::string_view("[]#\"'\\").find(ch) != std::string_view::npos || static_cast<unsigned char>(ch) < 0x20) return "a profile's name has none of [ ] # \" ' \\ in it";
+    return {};
+}
+
+bool times_parse(std::string_view s, int* from, int* to) {
+    std::vector<int> got;
+    const auto part = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == ':'; };
+    for (size_t i = 0; i < s.size();) {
+        if (!part(s[i])) {
+            ++i;
+            continue;
+        }
+        size_t end = i;
+        while (end < s.size() && part(s[end])) ++end;
+        got.push_back(clock_parse(s.substr(i, end - i)));
+        i = end;
+    }
+    if (got.size() != 2 || got[0] < 0 || got[1] < 0) return false;
+    *from = got[0], *to = got[1];
+    return true;
+}
+
 OverridesFile overrides_parse(std::string_view text, std::string_view name) {
     OverridesFile f;
     const std::vector<std::string_view> lines = str_lines(text, true);
@@ -309,6 +365,7 @@ OverridesFile overrides_parse(std::string_view text, std::string_view name) {
                 SettingsProfile np;
                 np.name = std::string(trim(s.substr(8)));
                 np.where = where;
+                np.line = line;
                 f.profiles.push_back(std::move(np));
                 prof = &f.profiles.back();
                 break;
@@ -406,6 +463,87 @@ std::string overrides_set(std::string_view text, std::string_view key, const Con
     std::string out;
     for (const std::string& l : lines) out += l + "\n";
     return out;
+}
+
+namespace {
+
+// The heading's line (from 1) of the section a profile's `key` is in: of
+// several of its name and conditions, the last that sets it; 0 for none.
+u32 profile_section(std::string_view text, const SettingsProfile& p, std::string_view key) {
+    u32 head = 0;
+    bool sets = false;
+    for (const SettingsProfile& q : overrides_parse(text).profiles) {
+        if (!profile_same(p, q)) continue;
+        const bool has = profile_sets(q, key);
+        if (has || !sets) head = q.line;
+        sets = sets || has;
+    }
+    return head;
+}
+
+}  // namespace
+
+std::string overrides_set_profile(std::string_view text, const SettingsProfile& p, std::string_view key, const ConfigValue* v) {
+    std::string base(text);
+    const u32 head = profile_section(text, p, key);
+    const std::string line = v ? std::string(key) + " = " + lua_literal(*v) : std::string();
+    if (!head) {
+        if (!v) return base;
+        if (trim(base).empty()) base = kOverridesHeader;
+        if (!base.ends_with('\n')) base += '\n';
+        if (!base.ends_with("\n\n")) base += '\n';
+        base += "[profile " + p.name + "]\n";
+        if (!p.monitor.empty()) base += "monitor = " + quote_lua(p.monitor) + "\n";
+        if (p.from >= 0) base += "from = \"" + clock_format(p.from) + "\"\n";
+        if (p.to >= 0) base += "to = \"" + clock_format(p.to) + "\"\n";
+        if (p.days) {
+            ConfigValue days;
+            days.kind = ConfigValue::kList;
+            for (int i = 0; i < 7; ++i)
+                if (p.days >> i & 1u) days.list.push_back(str_lower(kDayWords[i]));
+            base += "days = " + lua_literal(days) + "\n";
+        }
+        return base + line + "\n";
+    }
+    std::vector<std::string> lines;
+    for (std::string_view l : str_lines(base, true)) lines.emplace_back(l);
+    size_t at = lines.size(), last = head - 1, both = 0;  // (the key's line that counts, the section's last setting, its last `theme` line)
+    size_t end = head;
+    for (; end < lines.size(); ++end) {
+        const Parsed l = parse_line(lines[end]);
+        if (l.kind == Parsed::kSection) break;
+        if (l.kind != Parsed::kSetting) continue;
+        last = end;
+        if (l.key == key) at = end;
+        if (l.key == "theme" && made_by_theme(key)) both = end;
+    }
+    if (!v && at == lines.size()) return base;
+    const bool in_place = v && at < lines.size() && at > both;
+    if (in_place) {
+        const size_t c = comment_start(lines[at]);
+        lines[at] = line + (c < lines[at].size() ? "  " + lines[at].substr(c) : std::string());
+    } else if (v) {
+        lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(last + 1), line);
+        at = last + 1, ++end;
+    }
+    for (size_t i = end; i-- > head;)  // (the other lines for it go: one counts)
+        if (!(v && i == at) && parse_line(lines[i]).kind == Parsed::kSetting && parse_line(lines[i]).key == key) lines.erase(lines.begin() + static_cast<std::ptrdiff_t>(i));
+    std::string out;
+    for (const std::string& l : lines) out += l + "\n";
+    return out;
+}
+
+u32 overrides_line_of_profile(std::string_view text, const SettingsProfile& p, std::string_view key) {
+    const u32 head = profile_section(text, p, key);
+    if (!head) return 0;
+    const std::vector<std::string_view> lines = str_lines(text, true);
+    u32 found = head;
+    for (size_t i = head; i < lines.size(); ++i) {
+        const Parsed l = parse_line(lines[i]);
+        if (l.kind == Parsed::kSection) break;
+        if (l.kind == Parsed::kSetting && (l.key == key || (l.key == "theme" && made_by_theme(key)))) found = static_cast<u32>(i + 1);
+    }
+    return found;
 }
 
 u32 overrides_line_of(std::string_view text, std::string_view key) {

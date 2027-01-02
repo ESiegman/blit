@@ -1099,6 +1099,7 @@ void App::menu_create() {
         {"End the temporary session", "Setup"},
         {"Show what each file set up", "Setup"},
         {"Choose a theme\xE2\x80\xA6", "Setup"},
+        {"Choose a font\xE2\x80\xA6", "Setup"},
         {"Install the grammar for this file's language", "Setup"},
         {"Install a missing program\xE2\x80\xA6", "Setup"},
         {"Put the blit command on the PATH", "Setup"},

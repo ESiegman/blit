@@ -556,6 +556,7 @@ are show.
 | Choose a theme… | `\ft` |  |  | Lists the colour themes and shows each as you move through them. |
 | Open the settings screen's overrides (overrides.conf) | `\fYo` |  |  | Opens the file where the settings screen keeps what you change. |
 | Show active profiles | `\fYp` |  |  | Lists the setting profiles and whether each applies now. |
+| Save this look as a profile… | `\fYs` |  |  | Saves the theme, font and text size as they are now under a name, for a display or a time of day. |
 | Open this machine's own settings (machines/NAME.lua) | `\fYm` |  |  | Opens your settings for the machine the working folder is on, made if there are none. |
 | Start a temporary session | `\fYt` |  |  | Makes what you map, set and make with : from now on temporary, over everything else. |
 | End the temporary session | `\fYe` |  |  | Takes out all that was mapped, set and made since the temporary session started. |
@@ -2119,6 +2120,7 @@ are show.
 |---|---|---|---|---|
 | Distraction-free mode (on or off) | `\uz` |  |  | Fills the screen with the text alone. |
 | Presentation mode (on or off) | `\up` |  |  | Hides all but the text and makes it larger, for showing to others. |
+| Choose a font… | `\uY` |  |  | Lists the monospace fonts installed and shows the text in each as you move through them. |
 | Preview beside the file (Markdown, a notebook, or an SVG's picture) | `\uv` | `Cmd+Shift+V` | `Ctrl+Alt+V` | Shows the finished page beside the text, and keeps it up to date. |
 | Preview in place of the file (on or off) | `\uV` | `Cmd+Option+V` | `Ctrl+Alt+Shift+V` | Shows the finished page in the file's own place, or the text again. |
 | Run the state machine | `\um` |  |  | Steps through a Mermaid state diagram, event by event. |

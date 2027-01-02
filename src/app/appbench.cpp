@@ -1855,6 +1855,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", running_ ? "running" : "quitting");
         } else if (verb == "settingsdump") {
             std::fprintf(stderr, "%s\n", settings_dump().c_str());
+        } else if (verb == "fontdump") {  // the family the text is set in now
+            std::fprintf(stderr, "font: %s\n", font_->family().c_str());
         } else if (verb == "settingsopen") {  // settingsopen:KEY, the cursor on that setting's line
             settings_open();
             const Doc& d = *pane_->doc;

@@ -4,7 +4,7 @@ Settings, keys, commands and plugins live in `~/.config/blit/init.lua`, in Lua 5
 
 On this page:
 
-- [Settings](#settings): [The settings screen's file (overrides.conf)](#the-settings-screens-file-overridesconf) · [The layers](#the-layers) · [Theme and font profiles](#theme-and-font-profiles) · [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
+- [Settings](#settings): [The settings screen's file (overrides.conf)](#the-settings-screens-file-overridesconf) · [Choosing a theme or a font](#choosing-a-theme-or-a-font) · [The layers](#the-layers) · [Theme and font profiles](#theme-and-font-profiles) · [The system's settings](#the-systems-settings) · [A project's own settings](#a-projects-own-settings) · [Trusting a folder](#trusting-a-folder) · [.editorconfig](#editorconfig)
 - [Scripts and plugins](#scripts-and-plugins): [Keys in one place (contexts)](#keys-in-one-place-contexts) · [Key conflicts](#key-conflicts) · [A command's own keys](#a-commands-own-keys) · [Reloading a plugin](#reloading-a-plugin) · [Debugging scripts](#debugging-scripts) · [The scripts' events](#the-scripts-events) · [Panels, buttons and the menu](#panels-buttons-and-the-menu) · [Menus, the gutter and the tree](#menus-the-gutter-and-the-tree) · [Documents, completion and hover](#documents-completion-and-hover) · [A wave tab's translators](#a-wave-tabs-translators)
 - [Example: a droplets panel](#example-a-droplets-panel)
 
@@ -28,15 +28,34 @@ window gets focus.
 Cmd+, (Ctrl+,) opens the settings screen: a tab of every setting, under
 the template's headings, each with its value (in green where it is not the
 default) and what it does, its keys on its first line. Enter changes the
-one under the cursor: a switch flips, a theme or a setting of a few words
+one under the cursor: a switch flips, a setting of a few words
 (`blit.opt.look.reduce_motion`'s "system", "on" and "off") is picked from a list,
+a theme or the font from a list that shows each as the choice comes to it
+([Choosing a theme or a font](#choosing-a-theme-or-a-font)),
 anything else is typed (a list's items with commas between). A change is
 written into `overrides.conf` and applied at once; init.lua is never
 rewritten. `d` (or Delete) takes the setting's line out of overrides.conf,
 once you say so, and says if init.lua (or another layer) still sets it.
 O opens overrides.conf at the setting's line, or init.lua at its line
 where only init.lua sets it. Space and Backspace only move, as they do in
-any text. "Choose a theme…" keeps the theme it picks the same way.
+any text. "Choose a theme…" and "Choose a font…" keep what they pick the
+same way.
+
+`c` shows only what is changed: the settings that a file of yours sets or
+that are not at their defaults, each with where it is set. `c` again shows
+every one.
+
+A row also says when the file last in front has the setting otherwise,
+before the rest and in the warnings' colour:
+`.editorconfig:4 makes it 2 for main.c` where the file's
+[`.editorconfig`](#editorconfig) wins (`../.editorconfig:4` for one in the
+folder above it), `the status bar makes it 8 for main.c` where its
+indentation was chosen there. Those rows are shown among what is changed
+too.
+
+[Theme and font profiles](#theme-and-font-profiles) are rows under the
+theme's settings. Enter or `o` on one opens the line that declares it, and
+`s` saves the look there is now as another.
 
 After a setting's value the screen says where it was set: `init.lua:12`,
 `overrides.conf:3`, `workspace NAME`, `profile NAME`, `.blit/init.lua:3`
@@ -60,6 +79,24 @@ again when blit starts, when you save it in blit, and when a blit window
 gets focus after another program changed it. "Open the settings screen's
 overrides (overrides.conf)" (`\ fYo`) opens it (made with its header the first
 time). `blit --clean` reads it no more than init.lua.
+
+### Choosing a theme or a font
+
+"Choose a theme…" (`\ ft`) lists every theme, each marked light or dark (by
+its background) and the one in use so; each is put on as the choice comes
+to it, Esc puts back the one there was, and Enter keeps it: `blit.opt.theme.dark`
+(or `light`, by the system's appearance) is written into overrides.conf, as
+the settings screen writes it, and wins over init.lua's line. Enter on
+`blit.opt.theme.dark` or `blit.opt.theme.light` in the settings screen opens the same list for
+that row: blit is shown as in that mode until the list closes.
+
+"Choose a font…" (`\ uY`, or Enter on `blit.opt.font.family` in the settings screen)
+does the same with the monospace families installed, the system's own
+first. The text is set in each as the choice comes to it, with a sample of
+letters and code beside the list. A family is listed when its letters all
+have the same width, measured in the font, whatever the font says of
+itself. A name or a font file's path that no row has can be typed: Enter
+takes it if a font comes of it, and says what is wrong if not.
 
 ### The layers
 
@@ -108,7 +145,24 @@ overrides.conf's), so a later one wins where two set the same thing. Which
 apply is asked again when the focused window moves to another display, a
 display is plugged in or taken away, another blit window is focused, and
 at the next minute one starts or ends (a timer to that minute, not a look
-at every frame). "Show active profiles" (`\ fYp`) lists every profile, whether it
+at every frame).
+
+While a profile that applies makes a setting, a change on the settings
+screen (or with "Choose a theme…" or "Choose a font…") goes into the
+profile, and `d` takes the profile's line out. Every other setting is
+changed outside it, as ever. A profile of init.lua's is changed in
+overrides.conf, as its settings are: in a `[profile NAME]` section of the
+same name and conditions, which wins over init.lua's. A project's own
+profiles are not changed; the screen says that they win.
+
+"Save this look as a profile…" (`\ fYs`, or `s` on the settings screen)
+asks for a name and when it is to apply: while the window is on this
+display, between two times of day, or always. It writes the two themes, the
+font and its size as it is zoomed now, and whatever else of the look is not
+at its default, into overrides.conf as `[profile NAME]`. Other conditions
+(`days`, a glob for the display) can be written there by hand.
+
+"Show active profiles" (`\ fYp`) lists every profile, whether it
 applies now, why not, the display's name and the time. `blit.profile.display()`
 gives the display's name as blit sees it, to write a profile's `monitor` from.
 
@@ -301,7 +355,8 @@ a theme's name, or what it is now.
 
 **Fonts** are found by family name in the system font folders, so the name
 you would type in any other editor works; close matches count ("Victor Mono"
-finds "VictorMono Nerd Font Mono"). The font has to be monospace. With
+finds "VictorMono Nerd Font Mono"). The font has to be monospace:
+"Choose a font…" (below) lists those installed. With
 none set, the Mac's is SF Mono; on Linux it is the desktop's own monospace
 font (GNOME's "Monospace text" setting, or KDE's fixed-width font), else
 fontconfig's `monospace`, unless that is one of the print faces a bare
@@ -322,12 +377,7 @@ for this).
 its ink). The window's frame takes its colours from the theme too: its
 accent marks what is lit, its selection what is chosen. `blit.opt.themes.NAME = { ... }` defines your own from
 five colours (background, foreground, selection, cursor, scrollbar), or
-changes single colours of a built-in one. "Choose a theme…" in the command
-search lists every theme, each marked light or dark (by its background)
-and the one in use so; each is put on as the choice comes to it, Esc
-puts back the one there was, and Enter keeps it: `blit.opt.theme.dark`
-(or `light`, by the system's appearance) is written into overrides.conf, as the
-settings screen writes it, and wins over init.lua's line.
+changes single colours of a built-in one.
 
 **Ligatures** are shaped with HarfBuzz, compiled in; a font is read for it
 only when the font asks for them. `blit.opt.font.features = { "ss01", "zero" }` turns on other OpenType features.

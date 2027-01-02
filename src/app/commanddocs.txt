@@ -117,6 +117,7 @@ Check the timing diagram -- Checks a WaveDrom timing diagram against the constra
 Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
 Check this file against MISRA C (cppcheck) -- Checks the file in front against the MISRA C rules with `cppcheck`.
 Check this file against the project's rules (semgrep, ast-grep) -- Checks the file in front with the rules the project keeps for `semgrep` or `ast-grep`.
+Choose a font… -- Lists the monospace fonts installed and shows the text in each as you move through them.
 Choose a log, trace or waves to check against the specification… -- Asks which log, trace or waveform dump is checked, among those open or any other file.
 Choose a theme… -- Lists the colour themes and shows each as you move through them.
 Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.
@@ -978,6 +979,7 @@ Save the rows shown as CSV… -- Saves a table's rows as they are sorted and fil
 Save the schematic as a picture… -- Saves the schematic or netlist on show as an SVG or a PNG.
 Save the script as a live script (.mlx)… -- Writes the MATLAB script as a live script, its sections as headings and comments as text.
 Save the waves as CSV or a picture… -- Saves the signals and the stretch of time on show as CSV, SVG or PNG.
+Save this look as a profile… -- Saves the theme, font and text size as they are now under a name, for a display or a time of day.
 Save with sudo -- Saves a file you may not write to, with an administrator's rights.
 Save workspace as… -- Gives the folders open now a name, to open them together again.
 Scan for BLE devices… -- Lists the Bluetooth Low Energy devices nearby and connects to one.

@@ -36,6 +36,7 @@ struct SettingsProfile {
     u8 days = 0;             // bit 0 Sunday .. bit 6 Saturday; 0: every day
     std::vector<ConfigSetting> set;  // what it makes (key, config_literal, where)
     std::string where;               // where it was declared ("init.lua:12", "overrides.conf:30")
+    u32 line = 0;                    // its heading's line in overrides.conf, from 1 (0: declared elsewhere)
 };
 
 // Whether a profile may set `key` (the theme, font.*, look.ui_scale,
@@ -48,6 +49,20 @@ std::string clock_format(int minutes);
 // Day names ("mon", "Tuesday"), "weekdays", "weekends" -> a SettingsProfile::days
 // mask; false, with why, on a word that is none of these.
 bool days_parse(const std::vector<std::string>& words, u8* days, std::string* why);
+
+// The same name and conditions.
+bool profile_same(const SettingsProfile& a, const SettingsProfile& b);
+// Whether it sets `key`: by a line of its own, or theme.dark and
+// theme.light by a `theme` line, which is both.
+bool profile_sets(const SettingsProfile& p, std::string_view key);
+// Its conditions in words: "on a display matching "DELL*", from 20:00 to
+// 07:00, on Mon, Fri"; "always" with none.
+std::string profile_when(const SettingsProfile& p);
+// Whether a [profile NAME] line can have that name: "" if so, else why not.
+std::string profile_name_check(std::string_view name);
+// Two times of day with anything between them that is not a digit ("20:00
+// to 07:00", "8:00-18:00"); false when it is not two.
+bool times_parse(std::string_view s, int* from, int* to);
 
 struct OverridesFile {
     struct Line {
@@ -68,6 +83,14 @@ OverridesFile overrides_parse(std::string_view text, std::string_view name = "ov
 std::string overrides_set(std::string_view text, std::string_view key, const ConfigValue* v);
 // The line (from 1) that sets `key` outside any profile; 0 for none.
 u32 overrides_line_of(std::string_view text, std::string_view key);
+
+// The same in a profile's own section: that of p's name and conditions (of
+// several, the last that sets the key). With none, one is added at the
+// file's end, its conditions p's. A new line goes after the section's last.
+std::string overrides_set_profile(std::string_view text, const SettingsProfile& p, std::string_view key, const ConfigValue* v);
+// The line that sets `key` in that section (theme.dark's may be a `theme`
+// line), else its heading's; 0 with no such section.
+u32 overrides_line_of_profile(std::string_view text, const SettingsProfile& p, std::string_view key);
 
 extern const char* const kOverridesHeader;
 

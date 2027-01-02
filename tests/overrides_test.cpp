@@ -159,6 +159,47 @@ static void writing() {
     check("the last key: after the others", overrides_set("a.a = 1\n", "z.z", &sixteen), "a.a = 1\nz.z = 16\n");
 }
 
+// A profile's own lines: changed, added and taken out in its section alone.
+static void profiles_written() {
+    const ConfigValue sixteen = number(16), rose = text("rose-pine");
+    SettingsProfile day, night, unsaid;
+    day.name = "p", day.monitor = "DELL*";
+    night.name = "p", night.from = 20 * 60, night.to = 7 * 60;
+    unsaid.name = "new", unsaid.monitor = "LG \"Ultra\"", unsaid.from = 8 * 60 + 30, unsaid.to = 24 * 60, unsaid.days = 0x3e;
+    const std::string file = "font.size = 13\n\n[profile p]\nmonitor = \"DELL*\"\nfont.size = 9  # small\n\n[profile p]\nfrom = \"20:00\"\nto = \"07:00\"\ntheme.dark = \"graphite\"\n";
+    check("the line in its section, its comment kept", overrides_set_profile(file, day, "font.size", &sixteen),
+          "font.size = 13\n\n[profile p]\nmonitor = \"DELL*\"\nfont.size = 16  # small\n\n[profile p]\nfrom = \"20:00\"\nto = \"07:00\"\ntheme.dark = \"graphite\"\n");
+    check("one of the same name told by its conditions; added after its last line", overrides_set_profile(file, night, "font.size", &sixteen), file + "font.size = 16\n");
+    check("added before the blank line that ends it", overrides_set_profile(file, day, "theme.dark", &rose),
+          "font.size = 13\n\n[profile p]\nmonitor = \"DELL*\"\nfont.size = 9  # small\ntheme.dark = \"rose-pine\"\n\n[profile p]\nfrom = \"20:00\"\nto = \"07:00\"\ntheme.dark = \"graphite\"\n");
+    check("taken out of it alone", overrides_set_profile(file, day, "font.size", nullptr),
+          "font.size = 13\n\n[profile p]\nmonitor = \"DELL*\"\n\n[profile p]\nfrom = \"20:00\"\nto = \"07:00\"\ntheme.dark = \"graphite\"\n");
+    check("taken out where it is not: nothing changed", overrides_set_profile(file, night, "font.size", nullptr), file);
+    check("taken out of one that is not there", overrides_set_profile(file, unsaid, "font.size", nullptr), file);
+    const std::string made = overrides_set_profile("font.size = 13\n", unsaid, "font.size", &sixteen);
+    check("one with no section: made, its conditions with it", made, "font.size = 13\n\n[profile new]\nmonitor = \"LG \\\"Ultra\\\"\"\nfrom = \"08:30\"\nto = \"24:00\"\ndays = { \"mon\", \"tue\", \"wed\", \"thu\", \"fri\" }\nfont.size = 16\n");
+    const OverridesFile back = overrides_parse(made);
+    check("read back as it was", back.errors.empty() && back.profiles.size() == 1 && profile_same(back.profiles[0], unsaid) ? "same" : "not", "same");
+    check("its heading's line", back.profiles.size() == 1 ? std::to_string(back.profiles[0].line) : "", "3");
+    check("in an empty file: the header first", overrides_set_profile("", day, "font.size", &sixteen), std::string(kOverridesHeader) + "\n[profile p]\nmonitor = \"DELL*\"\nfont.size = 16\n");
+    // theme sets both modes' themes: one mode's line has to come after it to count.
+    SettingsProfile both;
+    both.name = "both";
+    check("after a theme line, which would win", overrides_set_profile("[profile both]\ntheme.dark = \"paper\"\ntheme = \"graphite\"\n", both, "theme.dark", &rose), "[profile both]\ntheme = \"graphite\"\ntheme.dark = \"rose-pine\"\n");
+    check("line of a profile's setting", std::to_string(overrides_line_of_profile(file, day, "font.size")), "5");
+    check("of one a theme line makes", std::to_string(overrides_line_of_profile("[profile both]\n\ntheme = \"graphite\"\n", both, "theme.light")), "3");
+    check("of one it does not set: its heading", std::to_string(overrides_line_of_profile(file, night, "font.size")), "7");
+    check("of a profile that is not there", std::to_string(overrides_line_of_profile(file, unsaid, "font.size")), "0");
+    check("when, in words", profile_when(unsaid) + " / " + profile_when(both), "on a display matching \"LG \"Ultra\"\", from 08:30 to 24:00, on Mon, Tue, Wed, Thu, Fri / always");
+    check("a name", profile_name_check("big screen"), "");
+    check("no name", profile_name_check("  "), "a profile needs a name");
+    check("a name its heading could not hold", profile_name_check("a]b").empty() || profile_name_check("a#b").empty() || profile_name_check("it's").empty() ? "taken" : "refused", "refused");
+    int from = -1, to = -1;
+    check("two times", times_parse("20:00 to 7:30", &from, &to) ? std::to_string(from) + " " + std::to_string(to) : "no", "1200 450");
+    check("with a dash", times_parse("08:00-18:00", &from, &to) ? std::to_string(from) + " " + std::to_string(to) : "no", "480 1080");
+    check("one time is not two", times_parse("20:00", &from, &to) || times_parse("20:00 to 25:00", &from, &to) || times_parse("1:00 2:00 3:00", &from, &to) ? "yes" : "no", "no");
+}
+
 static void times() {
     check("a time", std::to_string(clock_parse("20:00")), "1200");
     check("an hour of one digit", std::to_string(clock_parse("7:30")), "450");
@@ -181,6 +222,7 @@ int main() {
     literals();
     reading();
     writing();
+    profiles_written();
     times();
     if (failed) std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
