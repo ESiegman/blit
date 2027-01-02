@@ -1404,7 +1404,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_pyasync_test PRIVATE blit_core)
   add_test(NAME pyasync COMMAND blit_pyasync_test)
   # The architecture's rules (layers.toml): read, checked, a baseline, cycles to cut, what modules show; blit's own hold (tests/archrules_test.cpp).
-  add_executable(blit_archrules_test tests/archrules_test.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp src/editor/archnames.cpp src/editor/archlive.cpp)
+  add_executable(blit_archrules_test tests/archrules_test.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp src/editor/archnames.cpp src/editor/archlive.cpp src/editor/archpages.cpp)
   target_link_libraries(blit_archrules_test PRIVATE blit_lsp blit_core)
   add_test(NAME archrules COMMAND blit_archrules_test ${CMAKE_SOURCE_DIR})
   # What a Python program's threads waited for and what it kept: blit's runner's JSON read, the reports (tests/pyrun_test.cpp).
@@ -1427,8 +1427,8 @@ if(BLIT_DEV)
   target_link_libraries(blit_refactorsteps_test PRIVATE blit_lsp blit_core)
   add_test(NAME refactorsteps COMMAND blit_refactorsteps_test)
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
-  add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
-  target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
+  add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp src/editor/archcycles.cpp)
+  target_link_libraries(blit_pyimportgraph_test PRIVATE blit_lsp blit_core)
   add_test(NAME pyimportgraph COMMAND blit_pyimportgraph_test)
   # A Python module renamed: the imports and uses of it elsewhere (tests/pyimports_test.cpp).
   add_executable(blit_pyimports_test tests/pyimports_test.cpp src/editor/pyimports.cpp)

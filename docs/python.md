@@ -163,12 +163,13 @@ These are in the `\` leader's **y** (python) group and the command palette:
 - **Show the Python import graph** (`\` y I) draws the project's modules
   and the imports between them (whole module names, else packages to as
   many levels as can be drawn), its import cycles with the line of each
-  import in them, and the contracts of an import-linter configuration
+  import in them and the fewest to cut, and the contracts of an import-linter configuration
   (`.importlinter`, `setup.cfg`, or `pyproject.toml`'s
   `[[tool.importlinter.contracts]]`: `layers`, in `containers` or not, and
   `forbidden`), each kept or broken. The imports that break one are errors
-  in Problems. The graph opens in a [diagram tab](files.md#diagram-tabs) (a module chosen: its
-  imports, and `Enter` goes to its first), the cycles' imports in red;
+  in Problems; those its `ignore_imports` names (`*` and `**` too) are listed
+  as accepted instead. The graph opens in a [diagram tab](files.md#diagram-tabs) (a module chosen: its
+  imports, and `Enter` goes to its first), the cycles' imports in red, those to cut thick;
   the cycles and contracts are its tables (`t`).
 - **Try a regular expression (Python's re)…** (`\` y R) asks for a
   pattern and runs it with the project's Python's own `re` over the
