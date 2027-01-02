@@ -110,6 +110,7 @@ if(NOT WIN32)
     package.cpp
     pyhelper.cpp
     history.cpp
+    namedconfigs.cpp
     openmp.cpp
     profile.cpp
     remote.cpp

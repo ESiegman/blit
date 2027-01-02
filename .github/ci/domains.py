@@ -84,7 +84,7 @@ DOMAINS = {
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc celloutput keptlist consoletab fencewords frame look paintnote paintsite render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake livelook trust hwgate loginpath engine childlink watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
-        viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
+        configpick viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
@@ -184,7 +184,7 @@ DOMAINS = {
     "requests": "nettext wsframe nettalk appnetpad",
     # New projects (their kinds and libraries) and what a feature needs
     # installed.
-    "setup": "project boardpinouts libraries install appinstall appproj appprojects appprojbox appprojlang appprojmatlab",
+    "setup": "project boardpinouts libraries install appinstall appproj appprojects appprojbox appprojlang appprojmatlab appprojfiles projectfiles",
     # The files a compiler is generated from (TableGen, GCC's .md): their
     # definitions, the code made of them, and what an entry expands to.
     # Code checked against rules: MISRA C, CERT C and C++, and rule files of
@@ -217,7 +217,7 @@ LOGIC_USES = {
     "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "build", "debug": "data git build devices gpu python traces", "specs": "data debug traces",
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git rules",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
-    "pages": "data docs notes notebook", "views": "data gpu", "setup": "build matlab devices embedded fpga", "runs": "build devices fpga terminal",
+    "pages": "data docs notes notebook", "views": "data gpu", "setup": "build matlab devices embedded fpga rules git traces", "runs": "build devices fpga terminal",
     "lsp": "data binary notes", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }
 FEATURE_USES = {

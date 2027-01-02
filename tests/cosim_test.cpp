@@ -368,10 +368,38 @@ static int write_run(int argc, char** argv) {
     return failed != 0;
 }
 
+// One thing changed in .blit/cosim.json by blit: the rest of its text as somebody wrote it.
+static void kept() {
+    const std::string had = R"({
+  // Timer first: it is the quick one.
+  "configs": [
+    { "name": "a", "owner": "us",
+      "design": { "simulator": "icarus", "top": "a_cosim", "files": ["a.sv"], "stop": "x == 1" },  // (ours)
+      "firmware": { "sources": ["a.c"] },
+      "registers": [{ "base": "0x40000000", "size": "0x1000" }], },
+  ],
+}
+)";
+    Cosims all;
+    std::string why, text = had;
+    check("comments and last commas", named_parse(kCosims, had, &all, &why) ? "read" : why, "read");
+    const std::string was = cosims_text(all);
+    all.configs.at(0).stop = "x == 2";
+    const auto again = [](const std::string& t, std::string* out, std::string* bad) {
+        Cosims back;
+        return named_parse(kCosims, t, &back, bad) && (*out = cosims_text(back), true);
+    };
+    check("changed", named_change(kCosims.file, &text, was, cosims_text(all), again, &why) ? "done" : why, "done");
+    std::string want = had;
+    want.replace(want.find("x == 1"), 6, "x == 2");
+    check("that alone", text, want);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "write") == 0) return write_run(argc, argv);
     const std::string timer = slurp(std::string(argc > 1 ? argv[1] : "tests/cosim") + "/timer.sv");
     configs();
+    kept();
     ports(timer);
     benches(timer);
     sources();

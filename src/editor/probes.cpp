@@ -4,6 +4,7 @@
 #include "mcuboards.hpp"
 
 #include "json.hpp"
+#include "jsonedit.hpp"
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
@@ -354,179 +355,28 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
 
 namespace {
 
-// JSON text edited in place: a value's span found by skimming (strings,
-// brackets), so that what is not changed stays as it was written. (blit's
-// JSON writer writes whole documents: a run.json is the user's.)
-size_t skip_space(std::string_view t, size_t i) {
-    while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '\n' || t[i] == '\r')) ++i;
-    return i;
-}
+using namespace json;  // (its places in a text: jsonedit.hpp)
 
-// The end of the value at i (after it), or npos.
-size_t skip_value(std::string_view t, size_t i) {
-    if (i >= t.size()) return std::string_view::npos;
-    if (t[i] == '"') {
-        for (++i; i < t.size(); ++i) {
-            if (t[i] == '\\') ++i;
-            else if (t[i] == '"') return i + 1;
-        }
-        return std::string_view::npos;
-    }
-    if (t[i] == '{' || t[i] == '[') {
-        int depth = 0;
-        for (; i < t.size(); ++i) {
-            const char c = t[i];
-            if (c == '"') {
-                const size_t e = skip_value(t, i);
-                if (e == std::string_view::npos) return e;
-                i = e - 1;
-            } else if (c == '{' || c == '[') {
-                ++depth;
-            } else if (c == '}' || c == ']') {
-                if (--depth == 0) return i + 1;
-            }
-        }
-        return std::string_view::npos;
-    }
-    while (i < t.size() && t[i] != ',' && t[i] != '}' && t[i] != ']' && t[i] != ' ' && t[i] != '\n' && t[i] != '\r' && t[i] != '\t') ++i;
-    return i;
-}
-
-// A member of the object or an element of the array whose value is at
-// [open, close]: where its key starts (its value, for an element), and its
-// value's span.
-struct Item {
-    size_t key = 0, value = 0, end = 0;
-    std::string name;  // (a member's key)
-};
-
-bool items_of(std::string_view t, size_t open, std::vector<Item>* out, size_t* close) {
-    out->clear();
-    const bool object = t[open] == '{';
-    size_t i = skip_space(t, open + 1);
-    if (i < t.size() && t[i] == (object ? '}' : ']')) return *close = i, true;
-    for (;;) {
-        Item it;
-        it.key = i;
-        if (object) {
-            const size_t ke = skip_value(t, i);
-            if (ke == std::string_view::npos || t[i] != '"') return false;
-            json::Doc k;
-            if (!k.parse(std::string(t.substr(i, ke - i)))) return false;
-            it.name = std::string(k.root().str());
-            i = skip_space(t, ke);
-            if (i >= t.size() || t[i] != ':') return false;
-            i = skip_space(t, i + 1);
-        }
-        it.value = i;
-        it.end = skip_value(t, i);
-        if (it.end == std::string_view::npos) return false;
-        out->push_back(std::move(it));
-        i = skip_space(t, out->back().end);
-        if (i < t.size() && t[i] == ',') {
-            i = skip_space(t, i + 1);
-            continue;
-        }
-        if (i < t.size() && t[i] == (object ? '}' : ']')) return *close = i, true;
-        return false;
-    }
-}
-
-// The spaces before position i on its line (and whether only spaces are
-// before it there).
-std::string indent_at(std::string_view t, size_t i, bool* alone = nullptr) {
-    size_t s = i;
-    while (s > 0 && (t[s - 1] == ' ' || t[s - 1] == '\t')) --s;
-    if (alone) *alone = s == 0 || t[s - 1] == '\n';
-    return std::string(t.substr(s, i - s));
-}
-
-// Text in which each line after the first is moved in by `by`.
-std::string moved_in(std::string_view v, const std::string& by) {
-    std::string out;
-    for (const char c : v) {
-        out += c;
-        if (c == '\n') out += by;
-    }
-    return out;
-}
-
-// The member `key` of the object at `open` set to `value` (JSON text: its
-// lines after the first written at the member's depth), put in last if it
-// is not there.
-bool set_member(std::string& t, size_t open, std::string_view key, std::string_view value) {
-    std::vector<Item> items;
+// Where the configuration of that name is in a run.json (npos, and why).
+size_t config_object(std::string_view t, std::string_view config, std::string* why) {
+    const size_t root = root_at(t);
+    if (root == std::string::npos || t[root] != '{') return *why = "it is not a JSON object", std::string::npos;
+    const size_t list = member_at(t, root, "configurations");
+    if (list == std::string::npos || t[list] != '[') return *why = "it has no \"configurations\" list", std::string::npos;
+    std::vector<Item> configs;
     size_t close = 0;
-    if (!items_of(t, open, &items, &close)) return false;
-    for (const Item& it : items)
-        if (it.name == key) {
-            t.replace(it.value, it.end - it.value, moved_in(value, indent_at(t, it.key)));
-            return true;
-        }
-    std::string k;
-    json::quote(k, key);
-    if (!items.empty()) {
-        bool alone = false;
-        const std::string ind = indent_at(t, items.front().key, &alone);
-        const std::string member = alone ? ",\n" + ind + k + ": " + moved_in(value, ind) : ", " + k + ": " + std::string(value);
-        t.insert(items.back().end, member);
-        return true;
-    }
-    // (An empty object: its members a step further in than its own line.)
-    std::string outer;
-    size_t s = open;
-    while (s > 0 && t[s - 1] != '\n') --s;
-    while (s < t.size() && (t[s] == ' ' || t[s] == '\t')) outer += t[s++];
-    const std::string ind = outer + "  ";
-    t.replace(open + 1, close - open - 1, "\n" + ind + k + ": " + moved_in(value, ind) + "\n" + outer);
-    return true;
-}
-
-// The member `key` of the object at `open` taken out, with its comma.
-bool remove_member(std::string& t, size_t open, std::string_view key) {
-    std::vector<Item> items;
-    size_t close = 0;
-    if (!items_of(t, open, &items, &close)) return false;
-    for (size_t n = 0; n < items.size(); ++n) {
-        if (items[n].name != key) continue;
-        if (n > 0) t.erase(items[n - 1].end, items[n].end - items[n - 1].end);
-        else if (n + 1 < items.size()) t.erase(items[n].key, items[n + 1].key - items[n].key);
-        else t.erase(open + 1, close - open - 1);
-        return true;
-    }
-    return true;
-}
-
-// Where the value of member `key` of the object at `open` starts (npos: none).
-size_t member_at(std::string_view t, size_t open, std::string_view key) {
-    std::vector<Item> items;
-    size_t close = 0;
-    if (!items_of(t, open, &items, &close)) return std::string_view::npos;
-    for (const Item& it : items)
-        if (it.name == key) return it.value;
-    return std::string_view::npos;
+    if (!items_of(t, list, &configs, &close)) return *why = "it is not JSON", std::string::npos;
+    const size_t at = element_at(t, list, "name", config);
+    if (at == std::string::npos) *why = "it has no configuration called " + std::string(config);
+    return at;
 }
 
 }  // namespace
 
 bool board_set_probe(std::string& text, std::string_view config, const ProbeRow& row, std::string* why) {
     std::string t = text;
-    const size_t root = skip_space(t, 0);
-    if (root >= t.size() || t[root] != '{') return *why = "it is not a JSON object", false;
-    const size_t list = member_at(t, root, "configurations");
-    if (list == std::string::npos || t[list] != '[') return *why = "it has no \"configurations\" list", false;
-    std::vector<Item> configs;
-    size_t close = 0;
-    if (!items_of(t, list, &configs, &close)) return *why = "it is not JSON", false;
-    size_t at = std::string::npos;
-    for (const Item& c : configs) {
-        if (t[c.value] != '{') continue;
-        const size_t name = member_at(t, c.value, "name");
-        if (name == std::string::npos) continue;
-        json::Doc d;
-        if (d.parse(t.substr(name, skip_value(t, name) - name)) && d.root().str() == config) at = c.value;
-    }
-    if (at == std::string::npos) return *why = "it has no configuration called " + std::string(config), false;
+    const size_t at = config_object(t, config, why);
+    if (at == std::string::npos) return false;
     // The probe (a port alone has none, but for the Pico SDK's, which is
     // the board itself: picotool finds it by that serial number), and the
     // port; nothing else of the board changes.
@@ -608,22 +458,8 @@ bool board_set_probe(std::string& text, std::string_view config, const ProbeRow&
 
 bool board_set_text(std::string& text, std::string_view config, std::string_view key, const std::string& value, std::string* why) {
     std::string t = text;
-    const size_t root = skip_space(t, 0);
-    if (root >= t.size() || t[root] != '{') return *why = "it is not a JSON object", false;
-    const size_t list = member_at(t, root, "configurations");
-    if (list == std::string::npos || t[list] != '[') return *why = "it has no \"configurations\" list", false;
-    std::vector<Item> configs;
-    size_t close = 0;
-    if (!items_of(t, list, &configs, &close)) return *why = "it is not JSON", false;
-    size_t at = std::string::npos;
-    for (const Item& c : configs) {
-        if (t[c.value] != '{') continue;
-        const size_t name = member_at(t, c.value, "name");
-        if (name == std::string::npos) continue;
-        json::Doc d;
-        if (d.parse(t.substr(name, skip_value(t, name) - name)) && d.root().str() == config) at = c.value;
-    }
-    if (at == std::string::npos) return *why = "it has no configuration called " + std::string(config), false;
+    const size_t at = config_object(t, config, why);
+    if (at == std::string::npos) return false;
     const size_t board = member_at(t, at, "board");
     const std::string member = std::string(key);
     const bool ok = board == std::string::npos || t[board] != '{' ? set_member(t, at, "board", "{" + json::quoted(member) + ": " + json::quoted(value) + "}")

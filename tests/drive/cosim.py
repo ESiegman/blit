@@ -81,11 +81,16 @@ def test_set_up(t):
     run(t, set_up(t, p, "timer_axi"), p + "/rtl/timer.sv")
     with open(p + "/.blit/cosim.json") as f:
         got = json.load(f)
-    t.check("two of them", (got["active"], [c["name"] for c in got["configs"]], "registers" in got["configs"][1]), ("timer_axi", ["timer_wb", "timer_axi"], False))
+    t.check("two of them", (got["active"], [c["name"] for c in got["configs"]], "registers" in got["configs"][1]), ("timer_wb", ["timer_wb", "timer_axi"], False))
+    with open(p + "/.blit/cosim.json", "rb") as f:
+        committed = f.read()
     out = run(t, "workdir:%s;command:Choose the co-simulation…;findwait;finddump;text:timer_wb;findwait;key:Return;settle" % p)
-    t.check("the chosen one marked", [bool(re.search(r"timer_axi_cosim, \w+ +\(chosen\)", " ".join(out)))], [True])
-    with open(p + "/.blit/cosim.json") as f:
-        t.check("another chosen", json.load(f)["active"], "timer_wb")
+    t.check("the chosen one marked", [bool(re.search(r"● timer_axi +· timer_axi_cosim, \w+", " ".join(out)))], [True])
+    t.check("another chosen", said(out)[-1:], ["Co-simulation: timer_wb"])
+    with open(p + "/.blit/cosim.json", "rb") as f:
+        t.check("the file as it was", f.read() == committed, True)
+    out = run(t, "workdir:%s;command:Choose the co-simulation…;findwait;finddump" % p)
+    t.check("still chosen at the next start", [bool(re.search(r"● timer_wb +· ", " ".join(out)))], [True])
 
 
 def config(simulator, bus="axi", **design):

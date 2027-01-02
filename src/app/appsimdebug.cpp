@@ -30,12 +30,9 @@ void SimDebugFeature::ask() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("No project folder open", 1);
     if (is_remote(*root)) return status_.notify("Debugging a simulation: a project on this machine, for now", 1);
-    std::string text, why;
-    SimConfigs all;
-    const SimConfig* c = nullptr;
-    if (!fs_read(*root + "/.blit/sim.json", &text)) why = "no .blit/sim.json";
-    else if (sim_configs_read(text, &all, &why) && !(c = sim_config_find(all))) why = "No configurations";
-    if (!c) return status_.notify(why + ": \"Edit the simulation configurations\" makes one", 1);
+    const NamedConfigs<SimConfigs> all = named_load(kSimConfigs, *root);
+    const SimConfig* const c = sim_config_find(all.all);
+    if (!c) return status_.notify((all.why.empty() ? "No configurations" : all.why) + ": \"Edit the simulation configurations\" makes one", 1);
     status_.ask("Debug " + c->name + ": the test and the seed (both may be left out)", typed_, [this, root = *root](const std::string& typed) {
         typed_ = typed;
         const std::string words(str_trim(typed));
@@ -53,13 +50,12 @@ bool SimDebugFeature::start_here() {
 
 void SimDebugFeature::start(const std::string& root, const std::string& test, const std::string& seed) {
     // (One that cannot be read is not run: the adapter says why.)
-    std::string text, why;
-    SimConfigs all;
-    if (fs_read(root + "/.blit/sim.json", &text) && sim_configs_read(text, &all, &why))
-        if (const SimConfig* c = sim_config_find(all); c && !build_.trusted_to_run(root, c->name, sim_config_runs(*c))) return;
+    const NamedConfigs<SimConfigs> all = named_load(kSimConfigs, root);
+    const SimConfig* const c = sim_config_find(all.all);
+    if (c && !build_.trusted_to_run(root, c->name, sim_config_runs(*c))) return;
     follow_->fresh({});
     making_ = false;
-    debug_.debug_sim(root, "{\"root\":" + json::quoted(root) + ",\"test\":" + json::quoted(test) + ",\"seed\":" + json::quoted(seed) + "}",
+    debug_.debug_sim(root, "{\"root\":" + json::quoted(root) + ",\"config\":" + json::quoted(c ? c->name : std::string()) + ",\"test\":" + json::quoted(test) + ",\"seed\":" + json::quoted(seed) + "}",
                      [this](u64 ps, const std::string& waves, bool making) { stopped(ps, waves, making); });
 }
 

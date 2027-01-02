@@ -57,7 +57,7 @@ private:
     struct SetUp;
     std::string local_root();
     bool read(HostLogics* all, std::string* root);
-    bool write(const std::string& root, const HostLogics& all);
+    struct ConfigWords config_words();
     bool board_of(const HostLogic& c, BuildTask* out);
     void begin(const HostLogic& c, const std::string& root, const std::string& replayed);
     void build();

@@ -9,6 +9,7 @@
 #include <cctype>
 
 #include "apphdlpkg.hpp"
+#include "configpick.hpp"
 #include "fsio.hpp"
 #include "hdlpkg.hpp"
 #include "svconfig.hpp"
@@ -95,17 +96,10 @@ void HdlPkgFeature::core_sim() {
         (void)fs_mkdirs(root + "/.blit/cores", &why);  // (what is made in it says if this failed)
         const std::string list = ".blit/cores/" + name + ".f";
         if (!fs_write(root + "/" + list, hdl_flist(f), &why)) return status_.notify("Cannot write " + list + ": " + why, 1);
-        SimConfigs cs;
-        std::string text;
-        if (fs_read(root + "/.blit/sim.json", &text) && !sim_configs_read(text, &cs, &why)) return status_.notify(".blit/sim.json: " + why + " (left as it is)", 1);
         SimConfig sc;
         sc.name = name, sc.tool = tool, sc.top = p.toplevel;
         sc.filelists = {list};
-        std::erase_if(cs.configs, [&](const SimConfig& o) { return o.name == name; });
-        cs.configs.push_back(sc);
-        cs.active = name;
-        (void)fs_mkdirs(root + "/.blit", &why);  // (what is made in it says if this failed)
-        if (!fs_write(root + "/.blit/sim.json", sim_configs_text(cs), &why)) return status_.notify("Cannot write .blit/sim.json: " + why, 1);
+        if (!config_change(status_, kSimConfigs, root, [&](SimConfigs& all) { all.active = named_put(all, sc); })) return;
         std::string missing;
         for (const std::string& m : f.missing) missing += (missing.empty() ? "" : ", ") + m;
         status_.notify("Simulation configuration " + name + ": " + std::to_string(f.files.size()) + " files from " + std::to_string(f.cores.size()) + (f.cores.size() == 1 ? " core" : " cores") +

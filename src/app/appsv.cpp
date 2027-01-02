@@ -45,6 +45,7 @@
 #include "appsvtab.hpp"
 #include "appsim.hpp"
 #include "builds.hpp"
+#include "configpick.hpp"
 #include "doc.hpp"
 #include "regspace.hpp"
 #include "remote.hpp"
@@ -55,6 +56,7 @@
 #include "finishedruns.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "lsp.hpp"
 #include "grid.hpp"
 #include "hdlindex.hpp"
 #include "hexdiff.hpp"
@@ -174,12 +176,11 @@ const SimConfigs* SvFeature::configs(const std::string& root, std::string* why) 
         if (why) *why = kSimHere;
         return nullptr;
     }
-    if (u.cfg_path != path || u.cfg_stamp != st) {
-        u.cfg_path = path, u.cfg_stamp = st, u.cfg_why.clear();
-        u.cfgs = {};
-        std::string text;
-        if (st == 0 || !fs_read(path, &text)) u.cfg_why = "no .blit/sim.json";
-        else if (!sim_configs_read(text, &u.cfgs, &u.cfg_why)) u.cfg_why = ".blit/sim.json: " + u.cfg_why, u.cfgs = {};
+    const u64 choice = chosen_changes();
+    if (u.cfg_path != path || u.cfg_stamp != st || u.cfg_choice != choice) {
+        NamedConfigs<SimConfigs> c = named_load(kSimConfigs, root);
+        u.cfg_path = path, u.cfg_stamp = st, u.cfg_choice = choice;
+        u.cfg_why = std::move(c.why), u.cfgs = std::move(c.all);
     }
     if (why) *why = u.cfg_why;
     return u.cfg_why.empty() ? &u.cfgs : nullptr;
@@ -224,56 +225,96 @@ std::shared_ptr<const FileList> SvFeature::project_list(const std::string& root,
     return u.fl;
 }
 
-void SvFeature::config_pick() {
+// The open folder, where its simulations run (said why not: "").
+std::string SvFeature::sim_root() {
     const std::string* root = workspace_.open_folder();
-    if (!root) return status_.notify("No project folder open", 1);
-    if (is_remote(*root)) return status_.notify(kSimHere, 1);
-    std::string why;
-    const SimConfigs* cs = configs(*root, &why);
-    if (!cs || cs->configs.empty()) {
-        status_.notify((cs ? std::string("No configurations in .blit/sim.json") : why) + ": one is made to start from", 1);
-        return config_edit();
-    }
-    std::vector<std::string> items;
-    const SimConfig* active = sim_config_find(*cs);
-    for (const SimConfig& c : cs->configs)
-        items.push_back((&c == active ? "\xE2\x97\x8F " : "  ") + c.name + "  \xC2\xB7 " + std::string(sim_tool_name(c.tool)) + (c.filelists.empty() ? std::string() : "  " + [&] {
-                            std::string l;
-                            for (const std::string& f : c.filelists) l += (l.empty() ? "" : ", ") + f;
-                            return l;
-                        }()));
-    items.push_back("  Edit the configurations");
-    const std::string r = *root;
-    status_.choose("The simulation configuration", items, [this, r](int i) {
-        std::string why2;
-        const SimConfigs* now = configs(r, &why2);
-        if (!now) return;
-        if (i < 0) return;
-        if (static_cast<size_t>(i) >= now->configs.size()) return config_edit();
-        SimConfigs c = *now;
-        c.active = c.configs[static_cast<size_t>(i)].name;
-        std::string err;
-        if (!fs_write(r + "/.blit/sim.json", sim_configs_text(c), &err)) return status_.notify("Could not write .blit/sim.json: " + err, 1);
-        status_.notify("Simulating with " + c.active + " (" + std::string(sim_tool_name(c.configs[static_cast<size_t>(i)].tool)) + "): its file lists are the project's now");
-        code_.restart_servers();  // (the servers given its list)
-    });
+    if (!root) return status_.notify("No project folder open", 1), std::string();
+    if (is_remote(*root)) return status_.notify(kSimHere, 1), std::string();
+    return *root;
+}
+
+ConfigWords SvFeature::config_words() {
+    return {"The simulation configuration", "No .blit/sim.json yet: \"New simulation configuration\xE2\x80\xA6\" makes one", "New", [this] { config_new(); }, [this] { config_edit(); }};
+}
+
+// (The servers are given the list of the one in use.)
+void SvFeature::config_used(const std::string& root, const std::string& name) {
+    const SimConfigs* cs = configs(root, nullptr);
+    const SimConfig* c = cs ? sim_config_find(*cs, name) : nullptr;
+    if (c) status_.notify("Simulating with " + name + (c->tool.empty() ? std::string() : " (" + std::string(sim_tool_name(c->tool)) + ")") + ": its file lists are the project's now");
+    code_.restart_servers();
+}
+
+void SvFeature::config_pick() {
+    const std::string root = sim_root();
+    if (root.empty()) return;
+    const auto what = [](const SimConfig& c) {
+        std::string s = c.tool.empty() ? "a command of its own" : std::string(sim_tool_name(c.tool)), lists;
+        for (const std::string& f : c.filelists) lists += (lists.empty() ? "  " : ", ") + f;
+        return s + lists;
+    };
+    config_choose(status_, config_words(), kSimConfigs, root, what, [this, root](const std::string& name) { config_used(root, name); });
+}
+
+// The file lists a folder has, for a configuration to start from.
+std::vector<std::string> SvFeature::config_lists(const std::string& root) {
+    std::vector<std::string> names;
+    for (const FsEntry& e : fs_list(root))
+        if (!e.dir) names.push_back(e.name);
+    std::vector<std::string> lists = filelist_candidates(names, workspace_.config().hdl_filelist);
+    if (lists.size() > 1) lists.resize(1);
+    return lists;
 }
 
 void SvFeature::config_edit() {
-    const std::string* root = workspace_.open_folder();
-    if (!root) return status_.notify("No project folder open", 1);
-    if (is_remote(*root)) return status_.notify(kSimHere, 1);
-    const std::string path = *root + "/.blit/sim.json";
-    if (fs_kind(path) != 1) {
-        std::vector<std::string> names;
-        for (const FsEntry& e : fs_list(*root))
-            if (!e.dir) names.push_back(e.name);
-        std::vector<std::string> lists = filelist_candidates(names, workspace_.config().hdl_filelist);
-        if (lists.size() > 1) lists.resize(1);
-        std::string err;
-        if (!fs_mkdirs(*root + "/.blit", &err) || !fs_write(path, config_template(lists, "tb"), &err)) return status_.notify("Cannot write " + path + ": " + err, 1);
+    const std::string root = sim_root();
+    if (!root.empty()) config_open(status_, docs_, config_words(), kSimConfigs.file, root, [this, root] { return config_template(config_lists(root), "tb"); });
+}
+
+// A new one: its simulator, its name, its top module. The sources are those
+// of the one in use (the folder's own file list, where there is none).
+void SvFeature::config_new() {
+    const std::string root = sim_root();
+    if (root.empty()) return;
+    const NamedConfigs<SimConfigs> had = named_load(kSimConfigs, root);
+    if (had.state == FileIs::kBroken) return config_missing(status_, config_words(), kSimConfigs.file, had.state, had.why);
+    std::vector<std::string> tools = {"verilator", "icarus", "questa", "xcelium", "vcs", "xsim", "ghdl", "nvc"}, rows, notes;
+    for (const std::string& t : tools) {
+        rows.emplace_back(sim_tool_name(t));
+        notes.emplace_back(Lsp::find_program(std::string(sim_tool_program(t))).empty() ? "not on the PATH" : "");
     }
-    docs_.open_file(path.c_str());
+    status_.choose("The simulator of the new configuration", std::move(rows), [this, root, tools, all = had.all](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= tools.size()) return;
+        const std::string tool = tools[static_cast<size_t>(i)];
+        status_.ask("The new configuration's name (its build goes in .blit/sim/NAME)", named_free(all, tool), [this, root, tool, all](const std::string& typed) -> std::string {
+            const std::string name(str_trim(typed));
+            if (name.empty() || name.find('/') != std::string::npos || name == "." || name == "..") return "It names a folder: no / in it, and not . or ..";
+            if (sim_config_find(all, name)) return "There is one called " + name + " already";
+            const SimConfig* const now = sim_config_find(all);
+            status_.ask("Its top module (the testbench)", now && !now->top.empty() ? now->top : "tb", [this, root, tool, name](const std::string& top) -> std::string {
+                config_add(root, tool, name, std::string(str_trim(top)));
+                return {};
+            });
+            return {};
+        });
+    });
+    status_.find_notes(std::move(notes));
+}
+
+void SvFeature::config_add(const std::string& root, const std::string& tool, const std::string& name, const std::string& top) {
+    const std::vector<std::string> lists = config_lists(root);
+    const bool done = config_change(status_, kSimConfigs, root, [&](SimConfigs& all) {
+        const SimConfig* const from = sim_config_find(all);
+        SimConfig c;
+        c.name = name, c.tool = tool, c.top = top;
+        if (from) c.filelists = from->filelists, c.files = from->files, c.defines = from->defines, c.incdirs = from->incdirs;
+        else c.filelists = lists;
+        if (tool == "verilator") c.options = {"--timing", "-Wno-fatal"};
+        all.active = named_put(all, std::move(c));
+    });
+    if (!done) return;
+    docs_.open_file(root + "/" + std::string(kSimConfigs.file.path));
+    config_used(root, name);
 }
 
 // ---------------------------------------------------------------- a run
@@ -1972,9 +2013,15 @@ void SvFeature::pipeline() {
         spec_path = *root + "/.blit/pipeline.txt";
         fs_read(spec_path, &text);
     }
-    if (text.empty()) {
+    // (None, or one with nothing in it yet but comments, as its template has: the guess goes after them.)
+    bool none = true;
+    for (size_t at = 0; at < text.size() && none; at = text.find('\n', at) == std::string::npos ? text.size() : text.find('\n', at) + 1) {
+        const size_t word = text.find_first_not_of(" \t\r", at);
+        none = word == std::string::npos || text[word] == '\n' || text[word] == '#';
+    }
+    if (none) {
         // (none: one written from the dump's *valid signals that have a pc, id or tag beside them, to edit)
-        std::string guess = "# The pipeline's stages for \"Show the pipeline diagram from the waves\", in order:\n# stage NAME VALID ID   (ID: the PC, or a tag, the stage holds)\n# clock PATH\n";
+        std::string guess = !text.empty() ? text + (text.ends_with('\n') ? "" : "\n") : "# The pipeline's stages for \"Show the pipeline diagram from the waves\", in order:\n# stage NAME VALID ID   (ID: the PC, or a tag, the stage holds)\n# clock PATH\n";
         {
             std::shared_lock lock(w->mu);
             for (u32 x = 0; x < w->vars.size(); ++x) {

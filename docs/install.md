@@ -332,6 +332,22 @@ another machine keeps it in its `.blit/` there. `.blit/run.json`,
 settings, written by you, and stay where they are. `blit --doctor` prints
 the folders and, for the folder it is started in, its state folder.
 
+### The project's settings files
+
+"Open a project settings file…" (`\f*`) lists every file blit reads from
+the project's `.blit` folder, with what it is for, and says whether each is
+present, absent or broken:
+
+- Enter on one that is present opens it.
+- One that is broken is at the top. What is wrong is said under it, and
+  Enter opens it at that line, where the line is known.
+- One that is absent is made first, from a template to fill in, and then
+  opened. A file that is there already is never written over.
+
+Files in the folders `.blit/translators`, `rules`, `instruments`, `triggers`
+and `refactors` are listed too, where there are any. Nothing in a file is
+run to list it: a Lua script is only parsed.
+
 ### Environment variables
 
 These change where blit looks or what it uses, for one run or in a

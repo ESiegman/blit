@@ -20,6 +20,7 @@
 
 #include "build.hpp"
 #include "config.hpp"
+#include "configpick.hpp"
 #include "cosim.hpp"
 #include "doc.hpp"
 #include "filelist.hpp"
@@ -44,8 +45,6 @@ constexpr size_t kMostSources = 4000;     // of C looked through for a main
 constexpr u64 kMostText = 4u << 20;       // of one of them
 constexpr double kBeforeNs = 400;         // of the waves shown before the first stop: forty of the bench's clocks
 const char* const kNone = "No co-simulation in this project yet: \"Set up a co-simulation for a module\xE2\x80\xA6\" makes one";
-
-std::string config_path(const std::string& root) { return root + "/.blit/cosim.json"; }
 
 FileListIo here_io() {
     FileListIo io;
@@ -106,45 +105,28 @@ std::string CosimFeature::local_root() {
     return *root;
 }
 
+ConfigWords CosimFeature::config_words() {
+    return {"Co-simulation", kNone, "Set up", [this] { set_up(); }, [this] { edit(); }};
+}
+
 bool CosimFeature::read(Cosims* all, std::string* root) {
     *root = local_root();
-    if (root->empty()) return false;
-    std::string text, why;
-    if (!fs_read(config_path(*root), &text, 1u << 20)) {
-        status_.notify_act(kNone, 1, "Set up", [this] { set_up(); });
-        return false;
-    }
-    if (!cosims_read(text, all, &why)) return status_.notify(".blit/cosim.json: " + why, 1), false;
-    if (all->configs.empty()) return status_.notify(".blit/cosim.json has no co-simulation in it", 1), false;
+    NamedConfigs<Cosims> c;
+    if (root->empty() || !config_load(status_, config_words(), kCosims, *root, &c)) return false;
+    *all = std::move(c.all);
     return true;
 }
 
-bool CosimFeature::write(const std::string& root, const Cosims& all) {
-    std::string why;
-    if (fs_mkdirs(root + "/.blit", &why) && fs_write(config_path(root), cosims_text(all), &why)) return true;
-    status_.notify("Could not write .blit/cosim.json: " + why, 1);
-    return false;
-}
-
 void CosimFeature::choose() {
-    Cosims all;
-    std::string root;
-    if (!read(&all, &root)) return;
-    std::vector<std::string> names;
-    const Cosim* now = cosim_find(all);
-    for (const Cosim& c : all.configs) names.push_back(c.name + "  " + c.design.top + ", " + std::string(sim_tool_name(c.design.tool)) + (&c == now ? "  (chosen)" : ""));
-    status_.choose("Co-simulation", std::move(names), [this, all, root](int i) mutable {
-        if (i < 0 || static_cast<size_t>(i) >= all.configs.size()) return;
-        all.active = all.configs[static_cast<size_t>(i)].name;
-        if (write(root, all)) status_.notify("Co-simulation: " + all.active);
-    });
+    const std::string root = local_root();
+    if (root.empty()) return;
+    config_choose(status_, config_words(), kCosims, root, [](const Cosim& c) { return c.design.top + ", " + std::string(sim_tool_name(c.design.tool)); },
+                  [this](const std::string& name) { status_.notify("Co-simulation: " + name); });
 }
 
 void CosimFeature::edit() {
     const std::string root = local_root();
-    if (root.empty()) return;
-    if (fs_kind(config_path(root)) != 1) return status_.notify_act(kNone, 1, "Set up", [this] { set_up(); });
-    docs_.open_file(config_path(root));
+    if (!root.empty()) config_open(status_, docs_, config_words(), kCosims.file, root, {});
 }
 
 void CosimFeature::stop_when() {
@@ -152,11 +134,13 @@ void CosimFeature::stop_when() {
     std::string root;
     if (!read(&all, &root)) return;
     const Cosim& c = *cosim_find(all);
-    status_.ask("Stop the firmware when (SystemVerilog, in " + c.design.top + ": dut.count == 3; nothing: never)", c.stop, [this, all, root, name = c.name](const std::string& typed) mutable {
+    status_.ask("Stop the firmware when (SystemVerilog, in " + c.design.top + ": dut.count == 3; nothing: never)", c.stop, [this, root, name = c.name](const std::string& typed) {
         const std::string stop(str_trim(typed));
-        for (Cosim& x : all.configs)
-            if (x.name == name) x.stop = stop;
-        if (write(root, all)) status_.notify(stop.empty() ? name + ": the design no longer stops the firmware" : name + ": the debugger stops the firmware when " + stop);
+        const bool done = config_change(status_, kCosims, root, [&](Cosims& now) {
+            for (Cosim& x : now.configs)
+                if (x.name == name) x.stop = stop;
+        });
+        if (done) status_.notify(stop.empty() ? name + ": the design no longer stops the firmware" : name + ": the debugger stops the firmware when " + stop);
     });
 }
 
@@ -400,12 +384,11 @@ void CosimFeature::set_up_registers(std::shared_ptr<SetUp> s) {
 }
 
 void CosimFeature::set_up_done(const SetUp& s) {
-    Cosims all;
-    std::string text, why, said;
-    if (fs_read(config_path(s.root), &text, 1u << 20) && !cosims_read(text, &all, &why)) return status_.notify(".blit/cosim.json: " + why, 1);
+    const NamedConfigs<Cosims> had = named_load(kCosims, s.root);
+    if (had.state == FileIs::kBroken) return status_.notify(had.why, 1);
+    std::string why, said;
     Cosim c;
-    c.name = s.module.name;
-    for (int n = 2; cosim_find(all, c.name); ++n) c.name = s.module.name + "-" + std::to_string(n);
+    c.name = named_free(had.all, s.module.name);
     c.design.tool = s.tool;
     c.design.top = s.module.name + "_cosim";
     c.registers = s.registers;
@@ -454,15 +437,13 @@ void CosimFeature::set_up_done(const SetUp& s) {
     }
     if (fs_kind(s.root + "/" + bench) == 0 && (!fs_mkdirs(s.root + "/cosim", &why) || !fs_write(s.root + "/" + bench, cosim_bench(s.module, s.ports, c.design.top), &why)))
         return status_.notify("Could not write " + bench + ": " + why, 1);
-    all.active = c.name;
-    all.configs.push_back(c);
-    if (!write(s.root, all)) return;
+    if (!config_change(status_, kCosims, s.root, [&](Cosims& all) { all.active = named_put(all, c); })) return;
     // (What it is run with is there from now on: the bench's lint needs blit's part of it.)
     auto r = std::make_shared<Ready>();
     r->root = s.root, r->config = c;
     make(std::move(r), [](const Ready&) {});
     docs_.open_file(s.root + "/" + bench);
-    docs_.open_file(config_path(s.root));
+    docs_.open_file(s.root + "/" + std::string(kCosims.file.path));
     status_.notify(c.name + " is set up, in " + std::string(sim_tool_name(c.design.tool)) + ", its bench " + bench + (said.empty() ? "" : "; no handler found for " + said + ": say it in \"interrupts\""), said.empty() ? 0 : 1);
 }
 

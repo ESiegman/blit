@@ -67,7 +67,7 @@ static void test_store(const std::string& dir) {
     std::unique_ptr<StateDb> db = StateDb::open(path, project_state_schema(""), &why);
     check("opens", db != nullptr);
     if (!db) return;
-    check("version", db->version(), 5);
+    check("version", db->version(), 7);
     check("runs kept", db->one("SELECT count(*) FROM runs")->integer(), 1);
 
     FeedRun a = run("build", "app", "aaaa", 100, 0, 12.5, 3);

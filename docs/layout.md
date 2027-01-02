@@ -21,6 +21,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `framename.hpp`: The brackets in a function's name as profilers and tracers write it
 - `heapshare.h`: The live heap map's file, as a program run with blit's allocator writes it
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
+- `jsonedit.cpp, jsonedit.hpp`: JSON that somebody wrote by hand, changed in one place
 - `luma.hpp`: How light a colour is to the eye, whether a ground is a dark one, and how far apart two colours are
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
 - `match.cpp, match.hpp`: Lua's patterns, for a tree-sitter highlight query's #lua-match? and for init.lua's patterns for a build's output (blit.build.matcher).
@@ -159,6 +160,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `mca.cpp, mca.hpp`: llvm-mca on an assembly tab's instructions ("Analyze the throughput of the selected instructions")
 - `memview.cpp, memview.hpp`: Memory seen as something (milestone 23)
 - `missing.cpp, missing.hpp`: A program a feature runs that is not on the machine it runs on, said the same way wherever that feature shows what went wrong
+- `namedconfigs.cpp, namedconfigs.hpp`: A project's named configurations
 - `netlog.cpp, netlog.hpp`: Every request blit itself makes of the network, kept
 - `npy.cpp, npy.hpp`: NumPy's array files (.npy)
 - `nsysfind.hpp`: The sh lines that find Nsight Systems' nsys on a machine, on the PATH or where NVIDIA's packages put it
@@ -943,6 +945,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `profwrite.cpp, profwrite.hpp`: A profile (profile.hpp) written for other viewers ("Export the profile…")
 - `programlook.cpp, programlook.hpp`: A program, a core file or a project's folder looked at before a debugger is started on it
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
+- `projectfiles.cpp, projectfiles.hpp`: The files blit reads from a project's .blit folder, all of them in one table
 - `projenv.cpp, projenv.hpp`: A project's environment
 - `propcase.cpp, propcase.hpp`: A property-based test's failing case
 - `protofile.cpp, protofile.hpp`: A .proto file read (Protocol Buffers' own language: proto2, proto3 and the editions), and those it imports
@@ -1525,6 +1528,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appproj.cpp`: Projection boxes (Lerner, CHI 2020; Babylonian programming's examples, Rauch et al. 2019)
 - `appprojbox.hpp`: "Show the values beside the function (projection boxes)", and beside a MATLAB script's lines (appproj.cpp)
 - `appprojects.cpp, appprojects.hpp`: "Add a folder beside the project…", "Remove a folder added beside the project…" and "Open a folder in a new window…" (appprojects.cpp)
+- `appprojfiles.cpp, appprojfiles.hpp`: "Open a project settings file…" (appprojfiles.cpp)
 - `appprojlang.hpp`: A language whose lines' values are shown beside them as it is written (appproj.cpp)
 - `appprojmatlab.cpp`: Live values in MATLAB and Octave (appprojlang.hpp)
 - `appprov.cpp`: Where a file came from (after noWorkflow: Murta et al., IPAW 2014)
@@ -1655,6 +1659,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `boardaccess.hpp`: BoardAccess: the board as the embedded tools see it
 - `bufferaccess.hpp`: BufferAccess: the documents open in tabs (doc.hpp) and the file in front.
 - `buildaccess.hpp`: BuildAccess: the build as a feature sees it.
+- `configpick.cpp, configpick.hpp`: The one way to choose, edit and change a project's named configurations (namedconfigs.hpp), for each file of them
 - `consoletab.cpp, consoletab.hpp`: The tab of a console whose program blit talks to itself, a line at a time (MATLAB's command window, appmatlabui.cpp; the Tcl console, apptcl.cpp)
 - `debugaccess.hpp`: DebugAccess: the debugger as a feature sees it
 - `deviceaccess.hpp`: DeviceAccess: the hardware shared between the features that use it

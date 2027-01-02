@@ -24,6 +24,7 @@
 
 #include "common.hpp"
 #include "filelist.hpp"
+#include "namedconfigs.hpp"
 
 namespace blit {
 
@@ -88,6 +89,8 @@ std::string_view sim_tool_program(std::string_view tool);  // the first program 
 // .blit/sim.json read (false, and why, when it is not one); written back.
 bool sim_configs_read(std::string_view json, SimConfigs* out, std::string* why);
 std::string sim_configs_text(const SimConfigs& c);
+// The file itself: loaded, chosen from and changed through namedconfigs.hpp.
+inline constexpr NamedKind<SimConfigs> kSimConfigs{{".blit/sim.json"}, sim_configs_read, sim_configs_text};
 // The configuration of that name; "" the active one, else the first. Null: none.
 const SimConfig* sim_config_find(const SimConfigs& c, std::string_view name = {});
 

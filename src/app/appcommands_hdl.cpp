@@ -59,6 +59,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     // SystemVerilog verification (appsv.cpp).
     cmds.own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_pick(); }).needs |= kNeedHdl;
     cmds.own("Edit the simulation configurations", {}, [this] { sv().config_edit(); }).needs |= kNeedHdl;
+    cmds.own("New simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_new(); }).needs |= kNeedHdl;
     cmds.own_main("Run the simulation\xE2\x80\xA6", {}, [this] { sv().run_ask(); }, kNeedHdl);
     cmds.own("Debug the simulation line by line\xE2\x80\xA6", {}, [this] { sim_debug().ask(); }).needs |= kNeedHdl;
     cmds.own("Step to the next clock edge", {}, [this] { sim_debug().step_clock(); }).needs |= kNeedHdl;

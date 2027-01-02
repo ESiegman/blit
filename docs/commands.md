@@ -570,6 +570,7 @@ are show.
 | Duplicate the file | `\f:d` |  |  | Copies the file in front, or what is chosen in Files, beside itself under a free name. |
 | Rename the file… | `\f:n` |  |  | Renames the file in front, or moves it when you type a path. |
 | Open the project's private settings (.blit/local.lua) | `\fL` |  |  | Opens the project's own settings that git ignores. |
+| Open a project settings file… | `\f*` |  |  | Lists every file blit reads from the .blit folder, present, absent or broken, and opens one or makes it from a template. |
 | Trust this folder | `\fT` |  |  | Lets this folder's own settings, scripts and tasks run. |
 | Stop trusting this folder | `\fy` |  |  | No longer lets this folder's own settings, scripts and tasks run. |
 | Extract the archive chosen in Files to… | `\fa` |  |  | Unpacks the archive chosen in the Files tab, or a part of it. |
@@ -1694,6 +1695,7 @@ are show.
 | Show the serial port as a sequence diagram | `\hiq` |  |  | Draws the lines sent to and from the serial port as a sequence diagram. |
 | Choose the simulation configuration… | `\huc` |  |  | Chooses which simulation the run commands use. |
 | Edit the simulation configurations | `\huC` |  |  | Opens the file that describes the project's simulations. |
+| New simulation configuration… | `\huN` |  |  | Asks for the simulator, a name and the top module, and adds a configuration that is then the one in use. |
 | Run the simulation… | `\hur` |  |  | Runs the simulation chosen, with a test and a seed. |
 | Debug the simulation line by line… | `\huL` |  |  | Runs the Verilog or VHDL simulation in a debugger, with breakpoints and stepping. |
 | Profile the simulation (Verilator) | `\huo` |  |  | Shows which lines of the design take the most time to simulate. |

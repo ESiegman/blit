@@ -56,6 +56,7 @@
 #include "appdired.hpp"
 #include "appforward.hpp"
 #include "appkeptkernels.hpp"
+#include "appprojfiles.hpp"
 #include "appprojects.hpp"
 #include "appvim.hpp"
 #include "appterm.hpp"
@@ -1908,6 +1909,7 @@ BLIT_COMMANDS(Session, 1800) {
     cmds.own("Trust this folder", {}, [this] { trust_here(); });
     cmds.own("Stop trusting this folder", {}, [this] { untrust_here(); });
     cmds.own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
+    cmds.own("Open a project settings file\xE2\x80\xA6", {}, [this] { project_files().pick(); });
 }
 
 }  // namespace blit

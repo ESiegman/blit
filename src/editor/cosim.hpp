@@ -32,6 +32,7 @@
 
 #include "common.hpp"
 #include "hdlindex.hpp"
+#include "namedconfigs.hpp"
 #include "regspace.hpp"
 #include "svconfig.hpp"
 
@@ -67,6 +68,7 @@ struct Cosims {
 };
 bool cosims_read(std::string_view json, Cosims* out, std::string* why);
 std::string cosims_text(const Cosims& c);
+inline constexpr NamedKind<Cosims> kCosims{{".blit/cosim.json"}, cosims_read, cosims_text};  // (the file itself: namedconfigs.hpp)
 const Cosim* cosim_find(const Cosims& c, std::string_view name = {});  // ("": the active one, else the first; null: none)
 
 // What of the project's own a run of it runs (as sim_config_runs has it).

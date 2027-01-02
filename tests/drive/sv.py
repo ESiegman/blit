@@ -91,10 +91,54 @@ def test_configuration_is_the_list(t):
     got = run(t, "command:Show the design hierarchy;frame;finddump", t.path("p/rtl/dut.sv"))
     t.check("both lists: tb over dut", got[-1], "pick [] 2 : >▾ tb     u_dut : dut")
     t.check("written flat for the tools", open(t.path("p/.blit/sim/v/files.f")).read(), "%s\n%s\n" % (t.path("p/rtl/dut.sv"), t.path("p/tb/tb.sv")))
-    # Another chosen: its list alone (rtl.f), and the choice written back.
-    got = run(t, "command:Choose the simulation configuration…;frame;key:down;key:return;frame;command:Show the design hierarchy;frame;finddump", t.path("p/rtl/dut.sv"))
+    # Another chosen: its list alone (rtl.f); the file is the project's, and
+    # stays byte for byte as it was. The choice is there at the next start.
+    committed = open(t.path("p/.blit/sim.json"), "rb").read()
+    stamp = os.stat(t.path("p/.blit/sim.json")).st_mtime_ns
+    got = run(t, "command:Choose the simulation configuration…;frame;finddump;key:down;key:return;frame;command:Show the design hierarchy;frame;finddump", t.path("p/rtl/dut.sv"))
+    t.check("the chooser", [l for l in got if l.startswith("pick")][0],
+            "pick [] 4 : >● v    · Verilator  rtl.f, tb/tb.f   rtl  · Icarus     rtl.f   New…   Edit .blit/sim.json")
     t.check("the other: its list alone", got[-1], "pick [] 1 : >  dut")
-    t.check("chosen, kept", '"active": "rtl"' in open(t.path("p/.blit/sim.json")).read(), True)
+    t.check("the file as it was", (open(t.path("p/.blit/sim.json"), "rb").read() == committed, os.stat(t.path("p/.blit/sim.json")).st_mtime_ns == stamp), (True, True))
+    got = run(t, "command:Show the design hierarchy;frame;finddump", t.path("p/rtl/dut.sv"))
+    t.check("still chosen at the next start", got[-1], "pick [] 1 : >  dut")
+    # Back to what the file says for everyone.
+    got = run(t, "command:Choose the simulation configuration…;frame;finddump;text:default;key:return;frame;command:Show the design hierarchy;frame;finddump", t.path("p/rtl/dut.sv"))
+    t.check("its default is a row of its own", "  Use the file's default, v" in [l for l in got if l.startswith("pick")][0], True)
+    t.check("the file's default again", got[-1], "pick [] 2 : >▾ tb     u_dut : dut")
+    t.check("the file never written", open(t.path("p/.blit/sim.json"), "rb").read() == committed, True)
+
+
+def test_new_configuration(t):
+    # "New simulation configuration…": its simulator, name and top asked; put
+    # in the file after the others, with what is there kept, and in use.
+    setup(t)
+    design(t)
+    t.write("p/.blit/sim.json", """{
+  // Ours: run on every push.
+  "active": "v",
+  "configs": [
+    { "name": "v", "simulator": "verilator", "filelists": ["rtl.f"], "top": "tb", "owner": "us" },
+  ]
+}
+""")
+    got = run(t, "command:New simulation configuration…;frame;text:icarus;key:return;frame;text:/x;key:return;frame;asked;key:ctrl+U;text:mine;key:return;frame;key:return;settle;command:Choose the simulation configuration…;frame;finddump", t.path("p/rtl/dut.sv"))
+    t.check("added, the rest as it was", open(t.path("p/.blit/sim.json")).read(), """{
+  // Ours: run on every push.
+  "active": "v",
+  "configs": [
+    { "name": "v", "simulator": "verilator", "filelists": ["rtl.f"], "top": "tb", "owner": "us" },
+    { "name": "mine", "simulator": "icarus", "top": "tb",
+      "filelists": ["rtl.f"] }
+  ]
+}
+""")
+    t.check("and in use", [l for l in got if l.startswith("pick")][-1],
+            "pick [] 5 : >  v     · Verilator  rtl.f ● mine  · Icarus     rtl.f   Use the file's default, v   New…   Edit .blit/sim.json")
+    # None yet: said, with a button that makes one.
+    os.remove(t.path("p/.blit/sim.json"))
+    got = run(t, "command:Choose the simulation configuration…;settle;toastdump", t.path("p/rtl/dut.sv"))
+    t.check("none yet", any("No .blit/sim.json yet" in l for l in got), True)
 
 
 def test_run_with_a_test_and_a_seed(t):

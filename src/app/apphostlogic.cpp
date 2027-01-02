@@ -30,6 +30,7 @@
 #include "build.hpp"
 #include "buildread.hpp"
 #include "config.hpp"
+#include "configpick.hpp"
 #include "cosim.hpp"
 #include "fsio.hpp"
 #include "hostlogic.hpp"
@@ -56,7 +57,6 @@ constexpr u64 kMostText = 4u << 20;
 constexpr u64 kMostRecording = 1u << 30;
 const char* const kDots = "\xE2\x80\xA6";
 
-std::string config_path(const std::string& root) { return root + "/.blit/hostlogic.json"; }
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 std::string from_root(const std::string& root, const std::string& path) { return path.starts_with(root + "/") ? path.substr(root.size() + 1) : path; }
 bool is_source(const std::string& path) {
@@ -133,45 +133,27 @@ std::string HostLogicFeature::local_root() {
     return *root;
 }
 
+ConfigWords HostLogicFeature::config_words() {
+    return {"The logic to run here", kNone, "Set up", [this] { set_up(); }, [this] { edit(); }};
+}
+
 bool HostLogicFeature::read(HostLogics* all, std::string* root) {
     *root = local_root();
-    if (root->empty()) return false;
-    std::string text, why;
-    if (!fs_read(config_path(*root), &text, 1u << 20)) {
-        status_.notify_act(kNone, 1, "Set up", [this] { set_up(); });
-        return false;
-    }
-    if (!hostlogics_read(text, all, &why)) return status_.notify(".blit/hostlogic.json: " + why, 1), false;
-    if (all->configs.empty()) return status_.notify(".blit/hostlogic.json has no configuration in it", 1), false;
+    NamedConfigs<HostLogics> c;
+    if (root->empty() || !config_load(status_, config_words(), kHostLogics, *root, &c)) return false;
+    *all = std::move(c.all);
     return true;
 }
 
-bool HostLogicFeature::write(const std::string& root, const HostLogics& all) {
-    std::string why;
-    if (fs_mkdirs(root + "/.blit", &why) && fs_write(config_path(root), hostlogics_text(all), &why)) return true;
-    status_.notify("Could not write .blit/hostlogic.json: " + why, 1);
-    return false;
-}
-
 void HostLogicFeature::choose() {
-    HostLogics all;
-    std::string root;
-    if (!read(&all, &root)) return;
-    std::vector<std::string> rows;
-    const HostLogic* const now = hostlogic_find(all);
-    for (const HostLogic& c : all.configs) rows.push_back(c.name + "  " + c.link + (&c == now ? "  (chosen)" : ""));
-    status_.choose("The logic to run here", std::move(rows), [this, all, root](int i) mutable {
-        if (i < 0 || static_cast<size_t>(i) >= all.configs.size()) return;
-        all.active = all.configs[static_cast<size_t>(i)].name;
-        if (write(root, all)) status_.notify("The logic that runs here: " + all.active);
-    });
+    const std::string root = local_root();
+    if (root.empty()) return;
+    config_choose(status_, config_words(), kHostLogics, root, [](const HostLogic& c) { return c.link; }, [this](const std::string& name) { status_.notify("The logic that runs here: " + name); });
 }
 
 void HostLogicFeature::edit() {
     const std::string root = local_root();
-    if (root.empty()) return;
-    if (fs_kind(config_path(root)) != 1) return status_.notify_act(kNone, 1, "Set up", [this] { set_up(); });
-    docs_.open_file(config_path(root));
+    if (!root.empty()) config_open(status_, docs_, config_words(), kHostLogics.file, root, {});
 }
 
 // The run configuration whose board it is (false: none).
@@ -199,10 +181,13 @@ void HostLogicFeature::run() {
         // (The board's own port where its run configuration has none: asked for, and written down.)
         if (l.kind == HostLink::kSerial && l.port.empty())
             if (BuildTask b; !board_of(c, &b) || b.board.port.empty())
-                return need_link([this, all, root, name = c.name](const std::string& link) mutable {
-                    for (HostLogic& x : all.configs)
-                        if (x.name == name) x.link = link;
-                    if (write(root, all)) begin(*hostlogic_find(all), root, {});
+                return need_link([this, root, c = HostLogic(c)](const std::string& link) mutable {
+                    c.link = link;
+                    const bool done = config_change(status_, kHostLogics, root, [&](HostLogics& now) {
+                        for (HostLogic& x : now.configs)
+                            if (x.name == c.name) x.link = link;
+                    });
+                    if (done) begin(c, root, {});
                 });
         begin(c, root, {});
     });
@@ -426,12 +411,11 @@ void HostLogicFeature::start() {
 void HostLogicFeature::saved(const std::string& path) {
     if (!ui_) return;
     Ui& u = *ui_;
-    if (path == config_path(u.root)) {
-        HostLogics all;
-        std::string text, why;
-        if (!fs_read(path, &text, 1u << 20)) return;
-        if (!hostlogics_read(text, &all, &why)) return status_.notify(".blit/hostlogic.json: " + why, 1);
-        const HostLogic* const c = hostlogic_find(all, u.config.name);
+    if (path == u.root + "/" + std::string(kHostLogics.file.path)) {
+        const NamedConfigs<HostLogics> now = named_load(kHostLogics, u.root);
+        if (now.state == FileIs::kAbsent) return;
+        if (now.state == FileIs::kBroken) return status_.notify(now.why, 1);
+        const HostLogic* const c = hostlogic_find(now.all, u.config.name);
         if (!c) return;
         // (The link, or what the broker was given: begun again.)
         const bool other = c->link != u.config.link || c->board != u.config.board || c->elf != u.config.elf || c->answer_ms != u.config.answer_ms || c->limits.all_us != u.config.limits.all_us || c->limits.own_us != u.config.limits.own_us;
@@ -695,14 +679,12 @@ void HostLogicFeature::set_up_logic(std::shared_ptr<SetUp> s) {
 }
 
 void HostLogicFeature::set_up_done(const SetUp& s) {
-    HostLogics all;
-    std::string text, why;
-    if (fs_read(config_path(s.root), &text, 1u << 20) && !hostlogics_read(text, &all, &why)) return status_.notify(".blit/hostlogic.json: " + why, 1);
     HostLogic c = s.config;
-    for (int n = 2; hostlogic_find(all, c.name); ++n) c.name = s.config.name + "-" + std::to_string(n);
-    all.active = c.name;
-    all.configs.push_back(c);
-    if (!write(s.root, all)) return;
+    if (!config_change(status_, kHostLogics, s.root, [&](HostLogics& all) {
+            c.name = named_free(all, s.config.name);
+            all.active = named_put(all, c);
+        }))
+        return;
     // The board's side written at once, for its own build.
     ++working_;
     tasks_.job([this, c, root = s.root](std::stop_token stop) -> std::function<void()> {

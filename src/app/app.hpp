@@ -167,6 +167,7 @@ class DesignGraphFeature;
 class CheckpointFeature;
 class CosimFeature;
 class SimDebugFeature;
+class ProjectFilesFeature;
 class ScriptDebugFeature;
 class CellDebugFeature;
 class CiFeature;
@@ -2484,6 +2485,7 @@ private:
     CheckpointFeature& checkpoints();
     CosimFeature& cosim();
     SimDebugFeature& sim_debug();
+    ProjectFilesFeature& project_files();
     CellDebugFeature& cell_debug();  // a notebook's cell debugged in its kernel (appcelldebug.hpp)
     ScriptDebugFeature& script_debug();  // blit's own scripts debugged, their events traced (appscriptdebug.hpp)
     CiFeature& ci();

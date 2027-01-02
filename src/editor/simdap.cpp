@@ -203,12 +203,11 @@ FileListIo here() {
 
 bool Adapter::launch(const json::Value& args, std::string* why) {
     const std::string root(args["root"].str());
-    std::string text;
-    SimConfigs configs;
-    if (!fs_read(root + "/.blit/sim.json", &text)) return *why = "no .blit/sim.json in " + root + ": it says how the design is simulated", false;
-    if (!sim_configs_read(text, &configs, why)) return *why = ".blit/sim.json: " + *why, false;
+    const NamedConfigs<SimConfigs> configs = named_load(kSimConfigs, root);
+    if (configs.state == FileIs::kAbsent) return *why = "no .blit/sim.json in " + root + ": it says how the design is simulated", false;
+    if (configs.state == FileIs::kBroken) return *why = configs.why, false;
     const std::string name(args["config"].str());
-    const SimConfig* c = sim_config_find(configs, name);
+    const SimConfig* c = sim_config_find(configs.all, name);
     if (!c) return *why = name.empty() ? "no configuration in .blit/sim.json" : "no configuration " + name + " in .blit/sim.json", false;
     ask_.config = *c, ask_.root = root;
     ask_.dir = root + "/.blit/sim/" + c->name + "/debug";

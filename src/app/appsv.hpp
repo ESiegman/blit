@@ -39,6 +39,7 @@ public:
     std::shared_ptr<const struct FileList> project_list(const std::string& root, std::string* list);  // (the active configuration's lists, put together; null: no .blit/sim.json)
     void config_pick();
     void config_edit();
+    void config_new();
     void run_ask();
     void run_once(const std::string& test, const std::string& seed);  // (the active configuration)
     void run_ended(u64 doc, int status);  // (build_ended: a run's terminal has ended)
@@ -77,6 +78,11 @@ public:
 private:
     struct SvUi;
     SvUi& ui();
+    std::string sim_root();
+    struct ConfigWords config_words();
+    void config_used(const std::string& root, const std::string& name);
+    std::vector<std::string> config_lists(const std::string& root);
+    void config_add(const std::string& root, const std::string& tool, const std::string& name, const std::string& top);
     void regress_start(const std::string& file);
     void regress_launch(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
     void regress_prepare();
