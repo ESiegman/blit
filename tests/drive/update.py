@@ -626,6 +626,16 @@ def test_go_back_app(t):
     setup(t)
     t.write("apps/blit.app/Contents/MacOS/blit", "old\n", 0o755)
     there_and_back(t, "blit.app", "apps/blit.app", "apps/blit.app/Contents/MacOS/blit")
+    # One kept by blit 1.0.0, whose copy the Mac may still list as an app:
+    # blit.app is listed again, once, and the note says so.
+    about = "version=98.0.0\nof=%s\nnow=99.0.0\n" % t.path("apps/blit.app")
+    t.write("data/blit/previous/about", about)
+    t.write("lsregister", '#!/bin/sh\necho "$@" >>"%s"\n' % t.path("listed"), 0o755)
+    t.init(INIT + "blit.opt.updates.check = false\n")
+    for _ in range(2):
+        run(t, "wait:500;frame", env={"BLIT_UPDATE_TARGET": t.path("apps/blit.app"), "APPIMAGE": None, "BLIT_LSREGISTER": t.path("lsregister")})
+    t.check("kept by 1.0.0: listed again, once", cat(t, "listed"), "-f " + t.path("apps/blit.app"))
+    t.check("kept by 1.0.0: noted", cat(t, "data/blit/previous/about"), about + "apart=1")
 
 
 def test_kept_while_open(t):

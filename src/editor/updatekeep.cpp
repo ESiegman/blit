@@ -112,6 +112,7 @@ std::string skips_with(std::string_view text, std::string_view version) { return
 
 bool kept_read(std::string_view about, KeptBlit* out) {
     KeptBlit k;
+    k.apart = false;
     each_line(about, [&](std::string_view l) {
         const size_t eq = l.find('=');
         if (eq == std::string_view::npos) return;
@@ -119,13 +120,14 @@ bool kept_read(std::string_view about, KeptBlit* out) {
         if (key == "version") k.version = v;
         else if (key == "of") k.of = v;
         else if (key == "now") k.now = v;
+        else if (key == "apart") k.apart = v == "1";
     });
     if (k.version.empty() || k.of.empty()) return false;
     *out = std::move(k);
     return true;
 }
 
-std::string kept_text(const KeptBlit& k) { return "version=" + k.version + "\nof=" + k.of + "\nnow=" + k.now + "\n"; }
+std::string kept_text(const KeptBlit& k) { return "version=" + k.version + "\nof=" + k.of + "\nnow=" + k.now + "\n" + (k.apart ? "apart=1\n" : ""); }
 
 std::string bundle_of(std::string_view base) {
     const size_t app = base.rfind(".app/");
@@ -156,20 +158,33 @@ constexpr const char* kKeep =
     "|| { rm -rf \"$1\" \"$2/new\"; echo 'not kept'; }; "
     "else rm -rf \"$1\"; fi; }; ";
 
+// list APP: a blit.app put in place is told to LaunchServices (Spotlight's and
+// the Dock's list of apps), so that it is the one listed, and at once. Never
+// a failure: the Mac finds it by itself, later.
+constexpr const char* kList =
+    "list() { "
+    "r=${BLIT_LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}; "
+    "case \"$1\" in *.app) [ ! -x \"$r\" ] || \"$r\" -f \"$1\" >/dev/null 2>&1 || true ;; esac; }; ";
+
 }  // namespace
 
 // By a few lines of sh (rm -rf and mv, which follow no links): blit.app
-// unpacked beside it and the two swapped, the old one put back if the new
-// one cannot go in; the installer's folder the same, from the tarball; an
+// unpacked in $TMPDIR, brought beside it and the two swapped, the old one put
+// back if the new one cannot go in (and what an update cut short had left
+// beside it, under the names blit 1.0.0 used, taken away); the installer's
+// folder unpacked beside it from the tarball, and swapped the same; an
 // AppImage copied beside it, made a program, and renamed over it.
 std::vector<std::string> update_install_argv(const std::string& where, const std::string& file, const std::string& keep_dir, const KeptBlit& kept) {
     const char* app_swap =
-        "fresh=\"$(dirname \"$1\")/.blit-update\"; old=\"$(dirname \"$1\")/.blit-old.app\"; "
-        "rm -rf \"$fresh\" \"$old\" && mkdir \"$fresh\" && ditto -x -k \"$2\" \"$fresh\" || exit 1; "
-        "new=$(ls -d \"$fresh\"/*.app | head -1); [ -d \"$new\" ] || { rm -rf \"$fresh\"; echo 'no app in it' >&2; exit 1; }; "
-        "mv \"$1\" \"$old\" || exit 1; "
-        "mv \"$new\" \"$1\" || { mv \"$old\" \"$1\"; exit 1; }; "
-        "keep \"$old\" \"$3\" \"$4\"; rm -rf \"$fresh\"";
+        "d=$(dirname \"$1\"); fresh=\"$d/.blit-update\"; old=\"$d/.blit-old\"; "
+        "rm -rf \"$fresh\" \"$old\" \"$d/.blit-old.app\" && tmp=$(mktemp -d \"${TMPDIR:-/tmp}/blit-update.XXXXXX\") || exit 1; "
+        "trap 'rm -rf \"$tmp\"' EXIT; "
+        "ditto -x -k \"$2\" \"$tmp\" || exit 1; "
+        "new=$(ls -d \"$tmp\"/*.app | head -1); [ -d \"$new\" ] || { echo 'no app in it' >&2; exit 1; }; "
+        "mv \"$new\" \"$tmp/new\" && mv \"$tmp/new\" \"$fresh\" || { rm -rf \"$fresh\"; exit 1; }; "
+        "mv \"$1\" \"$old\" || { rm -rf \"$fresh\"; exit 1; }; "
+        "mv \"$fresh\" \"$1\" || { mv \"$old\" \"$1\"; rm -rf \"$fresh\"; exit 1; }; "
+        "keep \"$old\" \"$3\" \"$4\"; list \"$1\"";
     const char* dir_swap =
         "fresh=\"$1.blit-update\"; old=\"$1.blit-old\"; "
         "rm -rf \"$fresh\" \"$old\" && mkdir \"$fresh\" && tar -xzf \"$2\" -C \"$fresh\" || exit 1; "
@@ -187,7 +202,7 @@ std::vector<std::string> update_install_argv(const std::string& where, const std
         "keep \"$old\" \"$3\" \"$4\"";
     struct stat st{};
     const bool dir = ::stat(where.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
-    const std::string script = std::string(kOurs) + kKeep + (where.ends_with(".app") ? app_swap : dir ? dir_swap : file_swap);
+    const std::string script = std::string(kOurs) + kKeep + kList + (where.ends_with(".app") ? app_swap : dir ? dir_swap : file_swap);
     return {"/bin/sh", "-c", script, "sh", where, file, keep_dir, kept_text(kept)};
 }
 
@@ -200,8 +215,10 @@ std::vector<std::string> update_back_argv(const std::string& where, const std::s
         "rm -rf \"$fresh\" \"$old\" && mv \"$2/copy\" \"$fresh\" || exit 1; "
         "if [ -d \"$1\" ]; then mv \"$1\" \"$old\"; else cp -p \"$1\" \"$old\"; fi || { rm -f \"$old\"; mv \"$fresh\" \"$2/copy\"; exit 1; }; "
         "mv -f \"$fresh\" \"$1\" || { [ -e \"$1\" ] || mv \"$old\" \"$1\"; rm -rf \"$old\"; mv \"$fresh\" \"$2/copy\"; exit 1; }; "
-        "rm -f \"$2/about\"; keep \"$old\" \"$2\" \"$3\"";
-    return {"/bin/sh", "-c", std::string(kOurs) + kKeep + back, "sh", where, keep_dir, kept_text(kept)};
+        "rm -f \"$2/about\"; keep \"$old\" \"$2\" \"$3\"; list \"$1\"";
+    return {"/bin/sh", "-c", std::string(kOurs) + kKeep + kList + back, "sh", where, keep_dir, kept_text(kept)};
 }
+
+std::vector<std::string> update_list_argv(const std::string& where) { return {"/bin/sh", "-c", std::string(kList) + "list \"$1\"", "sh", where}; }
 
 }  // namespace blit

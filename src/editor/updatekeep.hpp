@@ -45,6 +45,7 @@ struct KeptBlit {
     std::string version;  // its own
     std::string of;       // where it was
     std::string now;      // the version put there in its place
+    bool apart = true;    // no copy of it was ever beside blit.app under an app's name (false: kept by blit 1.0.0, see update_list_argv)
 };
 bool kept_read(std::string_view about, KeptBlit* out);  // (false: not one)
 std::string kept_text(const KeptBlit& k);
@@ -59,9 +60,16 @@ std::string bundle_of(std::string_view base);
 // `file` (a release's, checked) at `where`, what was there kept in
 // `keep_dir` as `kept` says ("": not kept). Prints "not kept" when all
 // went well but that.
+// On a Mac no copy on the way has a name that ends in .app, but for the one
+// unpacked in $TMPDIR: Spotlight and LaunchServices take any such folder in
+// /Applications for an app, a hidden one too, and list blit twice.
 std::vector<std::string> update_install_argv(const std::string& where, const std::string& file, const std::string& keep_dir, const KeptBlit& kept);
 // The one kept in `keep_dir` back at `where`, and what was there kept in
 // its place, as `kept` says. Asks no network.
 std::vector<std::string> update_back_argv(const std::string& where, const std::string& keep_dir, const KeptBlit& kept);
+// The blit.app at `where` listed again with LaunchServices, which then lets
+// go of the kept copy it still takes for an app: blit 1.0.0 had it beside
+// blit.app as .blit-old.app, and the listing follows the folder it is of.
+std::vector<std::string> update_list_argv(const std::string& where);
 
 }  // namespace blit

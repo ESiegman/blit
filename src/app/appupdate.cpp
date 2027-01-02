@@ -6,7 +6,7 @@
 // too) checked against the release key built into
 // this blit (sign.hpp; a build without one, as a build from the sources
 // is, goes by the SHA-256 alone), and put in place of this
-// one: blit.app in its folder (the new one unpacked beside it, then the two
+// one: blit.app in its folder (the new one brought beside it, then the two
 // swapped), the AppImage (written beside it, then renamed over it), or the
 // folder the installer unpacked the tarball as (packaging/install.sh: the
 // new one unpacked beside it, then the two swapped). The new blit is the
@@ -286,6 +286,7 @@ std::string UpdateFeature::build_line() {
 void UpdateFeature::check(Ask why) {
     const std::string channel = workspace_.config().update_channel;
     if (why == Ask::kItself) {
+        list_again();
         if (!workspace_.config().update_check || package_info()) return;
 #if BLIT_DEV
         if (env("BLIT_UPDATES_URL").empty()) return;  // (a build of one's own is not replaced by a release)
@@ -490,12 +491,27 @@ void UpdateFeature::install(const std::string& version, const std::string& where
                    g_next = version;
                    if (there) {  // (what is there now, for going back from it)
                        std::string bad;
-                       (void)fs_write(keep_dir() + "/about", kept_text({had.version, had.of, version}), &bad);
+                       (void)fs_write(keep_dir() + "/about", kept_text({had.version, had.of, version, had.apart}), &bad);
                    }
                    SDL_RemovePath(file.c_str());
                    SDL_RemovePath((file + ".sha256").c_str());
                    status_.notify("blit " + version + " is installed: it starts next time" + (out.starts_with("not kept") ? ". The one before could not be kept to go back to" : ""));
                });
+}
+
+// The copy kept by an update that blit 1.0.0 made, let go by the Mac's list
+// of apps, where it is a second blit (updatekeep.hpp). Once: its note then
+// says so.
+void UpdateFeature::list_again() {
+    KeptBlit had;
+    if (busy_ || !kept_read(small_file(keep_dir() + "/about"), &had) || had.apart || !had.of.ends_with(".app") || real(target().path) != real(had.of)) return;
+    scripts_.script_run(update_list_argv(had.of), folder_of(had.of), [this](int code, const std::string&, const std::string&) {
+        KeptBlit k;  // (read again: an update may have kept another since)
+        if (code != 0 || busy_ || !kept_read(small_file(keep_dir() + "/about"), &k)) return;
+        k.apart = true;
+        std::string bad;
+        (void)fs_write(keep_dir() + "/about", kept_text(k), &bad);
+    });
 }
 
 // The blit kept from before the last update put back, the one there kept

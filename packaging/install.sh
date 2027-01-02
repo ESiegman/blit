@@ -426,6 +426,7 @@ swap_in() {
     if [ -e "$dest" ]; then mv "$dest" "$old"; fi
     if ! mv "$new" "$dest"; then
         if [ -e "$old" ]; then mv "$old" "$dest"; fi
+        rm -rf "$new"
         die "could not put blit in $(shown "$dest")"
     fi
     rm -rf "$old"
@@ -451,18 +452,25 @@ if [ "$kind" = mac ]; then
     mkdir -p "$dir" || die "could not make $(shown "$dir")"
     writable "$dir" || die "$(shown "$dir") cannot be written to (--dir names another folder)"
     command -v ditto >/dev/null 2>&1 || die "ditto is needed to unpack blit.app"
+    # (Unpacked apart, and brought here under a name that is no app's:
+    # Spotlight lists any folder here named .app, a hidden one too, as a
+    # second blit.)
     fresh=$dir/.blit-install
     rm -rf "$fresh"
-    mkdir "$fresh"
-    ditto -x -k "$work/$asset" "$fresh" || die "could not unpack $asset"
-    [ -d "$fresh/blit.app" ] || { rm -rf "$fresh"; die "$asset had no blit.app in it"; }
+    mkdir "$work/new"
+    ditto -x -k "$work/$asset" "$work/new" || die "could not unpack $asset"
+    [ -d "$work/new/blit.app" ] || die "$asset had no blit.app in it"
     # (Fetched by curl it has no quarantine, but a copy that came another
     # way might: taken off only once its signature was checked, so that
     # Gatekeeper still asks of one that could not be.)
-    if [ "$signed" = 1 ]; then xattr -dr com.apple.quarantine "$fresh/blit.app" 2>/dev/null || true; fi
+    if [ "$signed" = 1 ]; then xattr -dr com.apple.quarantine "$work/new/blit.app" 2>/dev/null || true; fi
     app=$(real_dir "$dir")/blit.app
-    swap_in "$fresh/blit.app" "$app"
-    rm -rf "$fresh"
+    mv "$work/new/blit.app" "$work/new/blit"
+    if ! mv "$work/new/blit" "$fresh"; then
+        rm -rf "$fresh"
+        die "could not put blit in $(shown "$dir")"
+    fi
+    swap_in "$fresh" "$app"
     say "app=$app" >>"$list"
     prog=$app/Contents/MacOS/blit
     link_command "$prog"

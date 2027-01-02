@@ -1,12 +1,13 @@
 // The updater's part that knows no window (updatekeep.hpp): versions in
 // semver's order, GitHub's answers read, a channel's newest, the versions
-// skipped, the kept blit's note. The swaps themselves are run by
-// tests/drive/update.py.
+// skipped, the kept blit's note, and the names a blit.app's copies have while
+// it is swapped. The swaps themselves are run by tests/drive/update.py.
 #include <unistd.h>
 
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <iterator>
 #include <string>
 
 #include "process.hpp"
@@ -48,6 +49,8 @@ int main() {
 
     KeptBlit k;
     check("the note read back", kept_read(kept_text({"1.0.0", "/a b/x=y.app", "1.1.0"}), &k) && k.version == "1.0.0" && k.of == "/a b/x=y.app" && k.now == "1.1.0");
+    check("kept by blit 1.0.0: to be listed again", kept_read("version=1.0.0\nof=/A/blit.app\nnow=1.0.1\n", &k) && !k.apart);
+    check("then not", kept_read(kept_text({"1.0.0", "/A/blit.app", "1.0.1", true}), &k) && k.apart && kept_read(kept_text({"1.0.0", "/A/blit.app", "1.0.1", false}), &k) && !k.apart);
     check("half a note: none", !kept_read("version=1.0.0\n", &k) && !kept_read("", &k));
 
     check("a bundle", bundle_of("/Applications/blit.app/Contents/Resources/") == "/Applications/blit.app" && bundle_of("/A/my blit 2.app/Contents/MacOS/") == "/A/my blit 2.app");
@@ -64,6 +67,43 @@ int main() {
             spec.err = Stdio::kPipe;
             std::string out, err;
             check("not replaced, and why", process_run(std::move(spec), &out, 10000, {}, {}, &err) != 0 && err.find("not blit's own app") != std::string::npos && ::access((app + "/Contents/MacOS/other").c_str(), F_OK) == 0);
+            std::filesystem::remove_all(name);
+        }
+    }
+    {  // (a blit.app updated, then gone back from: what is beside it after each step, with stand-ins for ditto and lsregister, so on Linux too)
+        std::string name = scratch_name("blit-updatekeep-XXXXXX");
+        if (::mkdtemp(name.data())) {
+            const std::string app = name + "/Applications/blit.app";
+            const std::string setup =
+                "cd '" + name + "' && mkdir -p bin tmp Applications/blit.app/Contents/MacOS Applications/.blit-old.app/Contents && echo old >Applications/blit.app/Contents/MacOS/blit && "
+                "see='for f in " + name + "/Applications/.[!.]*.app " + name + "/Applications/.[!.]*/*.app " + name + "/keep/*.app; do [ ! -e \"$f\" ] || echo \"$f\" >>" + name + "/seen; done' && "
+                "printf '#!/bin/sh\nmkdir -p \"$4/blit.app/Contents/MacOS\" && echo new >\"$4/blit.app/Contents/MacOS/blit\"\n%s\n' \"$see\" >bin/ditto && "
+                "printf '#!/bin/sh\n/bin/mv \"$@\" || exit 1\n%s\n' \"$see\" >bin/mv && "
+                "printf '#!/bin/sh\necho \"$@\" >>" + name + "/listed\n' >bin/lsregister && chmod 755 bin/*";
+            check("stand-ins made", std::system(setup.c_str()) == 0);
+            auto run = [&](const std::vector<std::string>& argv) {
+                ProcessSpec spec;
+                spec.argv = {"/usr/bin/env", "PATH=" + name + "/bin:/usr/bin:/bin", "TMPDIR=" + name + "/tmp", "BLIT_LSREGISTER=" + name + "/bin/lsregister"};
+                spec.argv.insert(spec.argv.end(), argv.begin(), argv.end());
+                std::string out;
+                return process_run(std::move(spec), &out, 10000) == 0 && out.empty();
+            };
+            auto text = [&](const std::string& path) {
+                std::string got;
+                if (std::FILE* f = std::fopen((name + path).c_str(), "r")) {
+                    for (int c; (c = std::fgetc(f)) != EOF;) got += static_cast<char>(c);
+                    std::fclose(f);
+                }
+                return got;
+            };
+            auto alone = [&](const char* dir) { return std::distance(std::filesystem::directory_iterator(name + dir), {}); };
+            check("blit.app updated", run(update_install_argv(app, name + "/new.zip", name + "/keep", {"1.0.0", app, "1.0.1"})) && text("/Applications/blit.app/Contents/MacOS/blit") == "new\n" && text("/keep/copy/Contents/MacOS/blit") == "old\n");
+            check("no second app beside it, at any step", text("/seen").empty());
+            check("alone there, and an older update's leftover gone", alone("/Applications") == 1 && alone("/tmp") == 0);
+            check("listed", text("/listed") == "-f " + app + "\n");
+            check("gone back", run(update_back_argv(app, name + "/keep", {"1.0.1", app, "1.0.0"})) && text("/Applications/blit.app/Contents/MacOS/blit") == "old\n" && text("/keep/copy/Contents/MacOS/blit") == "new\n");
+            check("no second app going back", text("/seen").empty() && alone("/Applications") == 1);
+            check("listed again, and by itself", run(update_list_argv(app)) && text("/listed") == "-f " + app + "\n-f " + app + "\n-f " + app + "\n");
             std::filesystem::remove_all(name);
         }
     }
