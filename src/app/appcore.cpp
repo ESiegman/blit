@@ -2740,7 +2740,7 @@ struct App::Features {
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
     ArchFeature arch{core, core, core, core, core, core, core, core, core};
-    RefactorStepsFeature refactor_steps{core, core, core, core, core, core, core};
+    RefactorStepsFeature refactor_steps{core, core, core, core, core, core, core, core};
     PlotsFeature plots{core, core, core, core, core, core, core, core, core};
     MatlabFeature matlab{core, core, core, core, core, core, core, core, core, core};
     MatlabCodeFeature matlab_code{core, core, core, core, core, core, core, core, matlab_checks};

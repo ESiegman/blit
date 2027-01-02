@@ -1177,6 +1177,7 @@ void App::find_resume() {
             if (!l.heads.empty()) find_headings(l.heads);
             if (l.chose_marked) find_on_mark(l.chose_marked);
         }
+        f.on_alt = l.on_alt;
     } else {
         if (l.mode == kFindCommand || l.mode == kFindAll) {  // (the commands' rows, as the command search makes them)
             Find::load_commands(*this);
@@ -2042,7 +2043,7 @@ void App::find_close(bool chosen) {
         if (f.mode == kFindPick) {
             l.prompt = f.prompt, l.items = f.items, l.notes = f.item_notes, l.reasons = f.item_reasons, l.heads = f.item_heads;
             l.chose_item = f.chose_item, l.typed_changed = f.typed_changed, l.as_given = f.as_given;
-            l.chose_marked = f.chose_marked;
+            l.chose_marked = f.chose_marked, l.on_alt = f.on_alt;
         }
     }
     Find::keep_looked_for(*this, chosen);

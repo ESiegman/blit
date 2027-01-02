@@ -499,15 +499,18 @@ first few things of each source.
   what the server offers at the cursor or for the selection, fixes for the
   problems there first ([the order](commands.md#the-likeliest-first)). Choosing one makes its change or runs its command.
   A change to more than one file is shown first
-  ([below](#changes-looked-over-first)); "Code actions, showing each edit
-  first…" (`\cV`) shows one to this file alone too.
+  ([below](#changes-looked-over-first)). Option+Enter on an action shows its
+  edit first whatever it changes, in the lists of "Refactor…" and "Add the
+  missing #include" too; in the list of "Code actions, showing each edit
+  first…" (`\cV`) Enter does.
 
 ### Changes looked over first
 
 A rename, a code action, Replace in files and a file moved can change many
 files. The preview shows all of it before any of it is made: one diff in a
 tab, with a checkbox for each file and for each change, and two lines around
-each. All of it starts ticked.
+each. All of it starts ticked. With more than one file, a list of them comes
+first, with how many changes each has; the preview opens on it.
 
 It opens with:
 
@@ -526,7 +529,8 @@ It opens with:
 | Tick or untick the change, or on a file's line the whole file | `x`, Space, or a click on the checkbox (`\cNt`) |
 | Tick everything, or nothing | `a` (`\cNa`) |
 | The next change, the one before | `]`, `[` (`]c`, `[c`) |
-| Go to the place in its file | Enter |
+| The next file, the one before | `}`, `{` |
+| Go to the place in its file; from the list of files, to that file's changes | Enter |
 | Make the changes ticked | Cmd+Enter, Ctrl+Enter on Linux (`\cNm`) |
 
 Changes that touch the same lines share a checkbox, and a file made,
@@ -2228,6 +2232,7 @@ exclude = ["third_party/**"]         # in none of its steps
 name = "The core"
 files = ["src/core/**"]              # no `files`: the whole project
 word = "Widget"                      # each use counts
+to = "Panel"                         # the new name, if the plan knows it
 was = 120                            # how many there were at the start
 
 [[step]]
@@ -2247,6 +2252,9 @@ name = "Tell the plugin authors"     # nothing to search for: ticked by hand
 - **`word`** is a whole word and **`text`** any text, both in the case they
   are written in. **`pattern`** is a
   [pattern](#patterns-and-their-limits) as the search box takes one.
+- **`to`** is the new text in place of the step's words and texts, as it is
+  written, and of its patterns, where `\1` is the first group as in `:s`.
+  `to = ""` takes them away. `r` in the tab replaces them.
 - **`lacks`** counts the files that have none of the texts given, for
   something every file should get.
 - **`gone = true`** counts the files that are still there.
@@ -2256,7 +2264,8 @@ name = "Tell the plugin authors"     # nothing to search for: ticked by hand
   not counted.
 
 "Plan a refactor…" (`\cqn`) asks for the old name (the one at the cursor, to
-begin with) and writes a plan from where it is used: a step for each part of
+begin with), then for the new one (none: the plan only counts), and writes a
+plan from where it is used: a step for each part of
 the project, and a last one for the whole of it, which finds new files too.
 Vendored folders are left out. Change the steps to the ones you want.
 
@@ -2268,6 +2277,7 @@ something left and how much. It follows the code while you work. In it:
 | Key | Does |
 |---|---|
 | Enter | opens a file at that place, or a plan; folds or unfolds a step |
+| `r` | replaces what is left of the step with its `to`, each change [shown first](#changes-looked-over-first) and ticked; a step with no `to` asks for it, and it is written in the plan |
 | `l` | lists every place of the step in the [quickfix list](#the-quickfix-list) |
 | `x` | writes in the plan that the step is finished, or takes that out |
 | `e` | opens the plan at the step |

@@ -36,7 +36,7 @@ public:
     void offer(const std::string& prompt, const std::string& head, RefactorAsk ask);
     void files_moved(std::vector<std::pair<std::string, std::string>> moves);
 
-    bool key(const SDL_KeyboardEvent& k);  // a preview's keys: x, a, ] and [, Enter, Cmd+Enter
+    bool key(const SDL_KeyboardEvent& k);  // a preview's keys: x, a, ] and [, } and {, Enter, Cmd+Enter
     bool click(u64 off);                   // a click at a byte of its text: on a checkbox, ticked or not
     void toggle();                         // what the cursor is on ticked, or no longer
     void toggle_all();

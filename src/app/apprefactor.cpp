@@ -3,8 +3,10 @@
 // in a tab, with a checkbox for each file and each change (refactorplan.hpp).
 // x ticks or unticks what the cursor is on (a click on a checkbox, that
 // one), a all or none, ] and [ go to the next change and the one before,
-// Enter to the place in its file, and Cmd+Enter makes what is ticked: all
-// or none, as one change to files that one undo takes back.
+// } and { to the next file and the one before, Enter to the place in its
+// file (from the list of files at the top, to that file's changes), and
+// Cmd+Enter makes what is ticked: all or none, as one change to files that
+// one undo takes back.
 //
 // A file or folder renamed or moved (in the Files tab, in a folder edited
 // as text) has the #includes that named it looked for here, off the main
@@ -374,6 +376,7 @@ void RefactorFeature::show(RefactorAsk ask, size_t file) {
     if (was) forget(*was), id = was->id;  // (the same asked again: in its place)
     // (Ticked again as it was asked for: a file's place in the list is its place in the edit.)
     size_t at = 0;
+    const bool listed = plan.files.size() > 1 && file == RefactorAccess::kNoFile;
     for (size_t i = 0; i < plan.files.size(); ++i)
         if (plan.files[i].kind == PlanFile::kText && plan.files[i].from == file) at = i;
     Doc* d = panels_.view_open(&id, ask.title.c_str());
@@ -386,12 +389,13 @@ void RefactorFeature::show(RefactorAsk ask, size_t file) {
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
     lay(*d, 0);
     const std::vector<RefactorRow>& rows = d->refactor->rows;
-    for (size_t r = 0; r < rows.size(); ++r)
-        if (rows[r].file == static_cast<i32>(at) && rows[r].box != ~0u && (rows[r].change >= 0 || d->refactor->plan.files[at].kind != PlanFile::kText)) {
-            d->ed.move_to(d->ed.buf.line_start(r) + rows[r].box, false);
-            docs_.cursor_shown();
-            break;
-        }
+    for (size_t r = 0; r < rows.size(); ++r) {
+        const bool change = !rows[r].listed && rows[r].box != ~0u && (rows[r].change >= 0 || d->refactor->plan.files[at].kind != PlanFile::kText);
+        if (rows[r].file != static_cast<i32>(at) || !(listed ? rows[r].listed : change)) continue;
+        d->ed.move_to(d->ed.buf.line_start(r) + (listed ? 0 : rows[r].box), false);
+        docs_.cursor_shown();
+        break;
+    }
     if (workspace_.config().modal) docs_.vim_attach();
     status_.redraw();
 }
@@ -401,7 +405,7 @@ void RefactorFeature::lay(Doc& d, i64 line) {
     RefactorTab& t = *d.refactor;
     const std::string make_keys = input_.chord_text(SDLK_RETURN, kPrimaryMod);
     // (Making them first, and all of it short: a narrow split shows the start of the line.)
-    const std::string keys = make_keys + ": make   x: tick   a: all   ] [: next, previous   Enter: go there";
+    const std::string keys = make_keys + ": make   x: tick   a: all   ] [: next, previous   " + (t.plan.files.size() > 1 ? "} {: by file   " : "") + "Enter: go there";
     const std::string* root = workspace_.open_folder();
     RefactorText laid = refactor_lay(t.plan, keys, [root](const std::string& p) { return short_path(p, root); });
     t.rows = std::move(laid.rows);
@@ -454,13 +458,23 @@ bool RefactorFeature::key(const SDL_KeyboardEvent& k) {
         make();
         return true;
     }
-    if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)) return false;
+    const bool shift = k.mod & SDL_KMOD_SHIFT;
+    const bool right = k.key == SDLK_RIGHTBRACE || (shift && k.key == SDLK_RIGHTBRACKET), left = k.key == SDLK_LEFTBRACE || (shift && k.key == SDLK_LEFTBRACKET);
+    if ((k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) || (shift && !right && !left)) return false;
     if (workspace_.config().modal) {
         docs_.vim_attach();
         if (!input_.vim_normal_bare()) return false;
     }
     const u64 line = d->ed.buf.line_of(d->ed.cursor());
-    if (k.key == SDLK_X || k.key == SDLK_SPACE) {
+    auto file_shown = [&](i64 to) {  // (its changes in view with it)
+        d->ed.move_to(d->ed.buf.line_start(static_cast<u64>(to)), false);
+        docs_.cursor_shown();
+        layout_.scroll_line_third(static_cast<u64>(to));
+    };
+    if (right || left) {
+        if (const i64 to = refactor_file_row(t.rows, static_cast<size_t>(line), right); to >= 0) file_shown(to);
+        else status_.notify(right ? "The last file" : "The first file");
+    } else if (k.key == SDLK_X || k.key == SDLK_SPACE) {
         toggle_at(*d, line);
     } else if (k.key == SDLK_A) {
         toggle_all();
@@ -469,8 +483,10 @@ bool RefactorFeature::key(const SDL_KeyboardEvent& k) {
         t.bracket = true;
         const bool on = k.key == SDLK_RIGHTBRACKET;
         i64 to = -1;
-        auto change = [&](size_t r) { return t.rows[r].box != ~0u && (t.rows[r].change >= 0 || t.plan.files[static_cast<size_t>(t.rows[r].file)].kind != PlanFile::kText); };
-        for (size_t r = static_cast<size_t>(line) + 1; on && r < t.rows.size() && to < 0; ++r)
+        auto change = [&](size_t r) { return t.rows[r].box != ~0u && !t.rows[r].listed && (t.rows[r].change >= 0 || t.plan.files[static_cast<size_t>(t.rows[r].file)].kind != PlanFile::kText); };
+        // (From a row of the list: that file's first.)
+        const size_t after = line < t.rows.size() && t.rows[line].listed ? static_cast<size_t>(std::max<i64>(0, refactor_file_row(t.rows, static_cast<size_t>(line), true))) : static_cast<size_t>(line) + 1;
+        for (size_t r = after; on && r < t.rows.size() && to < 0; ++r)
             if (change(r)) to = static_cast<i64>(r);
         for (size_t r = std::min<size_t>(static_cast<size_t>(line), t.rows.size()); !on && r-- > 0 && to < 0;)
             if (change(r)) to = static_cast<i64>(r);
@@ -481,7 +497,9 @@ bool RefactorFeature::key(const SDL_KeyboardEvent& k) {
             docs_.cursor_shown();
         }
     } else if (enter) {
-        if (line < t.rows.size() && t.rows[line].file >= 0) {
+        if (line < t.rows.size() && t.rows[line].listed) {
+            if (const i64 to = refactor_file_row(t.rows, static_cast<size_t>(line), true); to >= 0) file_shown(to);
+        } else if (line < t.rows.size() && t.rows[line].file >= 0) {
             const PlanFile& f = t.plan.files[static_cast<size_t>(t.rows[line].file)];
             if (f.kind == PlanFile::kMake) {
                 status_.notify("The file is not there yet");
