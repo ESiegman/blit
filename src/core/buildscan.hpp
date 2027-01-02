@@ -431,7 +431,7 @@ public:
     // A test's result as the run's output gave it: GoogleTest's
     // "Suite.Name", Catch2's and doctest's test case, Unity's function,
     // CTest's test; by the numbers of TestCase::Result (tests.hpp).
-    // Or how far "Stress the test" is (stressrun.hpp's run.sh), as framework
+    // Or how far "Run the test many times" is (stressrun.hpp's run.sh), as framework
     // kStressResult, its counts the name.
     struct TestResult {
         std::string name, framework;  // (framework: "GoogleTest", "Catch2", "doctest", "Unity", "CTest", "Rust", "Go")

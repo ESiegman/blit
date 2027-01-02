@@ -3490,7 +3490,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         f.list_cols = f.pv_beside ? lc : 0;
         // In the UI face but for what is typed, the lines found (paths and
         // code) and the preview: those in the code font.
-        f.code_from.assign(rows, 0xFFFF);
+        f.code_from.assign(rows, 0xFFFF), f.right_from.assign(rows, 0xFFFF);
         // (A label longer than half of it is cut: what is typed starts there.)
         for (u32 r = 0; r < fields && r < rows; ++r) f.code_from[r] = static_cast<u16>(std::min<u32>(std::min(label_w, std::max<u32>(cols / 2, 8)) + 2, 0xFFFE));
         for (u32 r = fields; r < rows - 1; ++r) {
@@ -3650,7 +3650,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 u32 kw = width_of(keys);
                 if (kw + 2 + 8 + 3 > lc) kw = 0;
                 const u32 col = marked(row, 3, e.name, at, shift, ink::kText, (kw ? lc - kw - 2 : lc) - 3) + 2;
-                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted);
+                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted), f.right_from[row] = static_cast<u16>(lc - kw);
                 else if (!e.folder.empty() && lc > col + 4) put(box, font, row, col, fit_text(e.folder, lc - col, e.kind == Find::Near::kFile), ink::kMuted);
             } else if (names) {
                 const std::string_view full = f.shown->index->path(f.shown->hits[i].file);
@@ -3701,7 +3701,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
                 if (kw + 2 + 8 > lc) kw = 0;
                 if (swatched && e.index < f.swatch.size() && f.swatch[e.index]) put(box, font, row, 0, swatch_glyph, Ink{f.swatch[e.index], 0});
                 marked(row, swatched, e.name, at, 0, ink::kText, (kw ? lc - kw - 2 : lc) - std::min(swatched, lc));
-                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted);
+                if (kw) put(box, font, row, lc - kw, keys, ink::kMuted), f.right_from[row] = static_cast<u16>(lc - kw);
             } else {
                 const Find::Entry& e = f.entries[i];
                 icon(row, 0, file_icon(e.kind == Find::Entry::kHere || e.kind == Find::Entry::kParent ? std::string_view() : std::string_view(e.name), e.dir, false));
@@ -3830,7 +3830,7 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
     p.palette = &f.palette[0][0];
     p.ui = true;
     p.code_inks = ((1u << kInkSyntaxEnd) - 1) & ~((1u << kInkSwatch) - 1);  // (the swatches' and the preview's)
-    if (f.code_from.size() == p.rows) p.code_from = f.code_from.data();
+    if (f.code_from.size() == p.rows) p.code_from = f.code_from.data(), p.right_from = f.right_from.data();
     f.rect = {p.x, p.y, p.w, p.h};
     paint_ground(fd, PaintPart::kFinder, {0, 0, w, h}, "shuts it");
     paint_hit(fd, PaintPart::kFinder, {p.x, p.y, p.x + p.w, p.y + p.h}, "box");

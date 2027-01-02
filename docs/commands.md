@@ -1052,8 +1052,7 @@ are show.
 | Run the tests the change touches | `\rg` |  |  | Runs the tests that the changes since the last commit can affect. |
 | Run mutation testing (mutmut, mull) | `\rm` |  |  | Changes the code in small ways and shows which changes no test notices. |
 | Show a mutation report (Stryker, mull) | `\rM` |  |  | Shows which mutations of the code no test noticed, from a report. |
-| Run the test until it fails | `\ru` |  |  | Runs one test again and again until it fails. |
-| Stress the test… | `\rU` |  |  | Runs one test many times at once, to find a failure that comes and goes. |
+| Run the test many times… | `\ru` |  |  | Runs one test, or the program F5 debugs, again and again: one at a time, many at once or under `rr`. What fails is kept to run again, debug or replay. |
 | Go to the line where the test failed | `\rO` |  |  | Opens the file at the line where the failed test stopped. |
 | Show the test's failure | `\rF` |  |  | Shows what a failed test expected beside what it got. |
 | Review the changed expected files | `\rEe` |  |  | Shows how the tests' output differs from their expected files, to accept or reject each change. |
@@ -1298,8 +1297,6 @@ are show.
 | Where did this value come from? | `\dRw` |  |  | Goes back to the line that last wrote the variable at the cursor. |
 | Run the logpoint over the whole recording | `\dRl` |  |  | Reads the logpoint's expressions at each of its hits in the whole recording. |
 | Open the logpoint's hits as a table | `\dRt` |  |  | Shows what the logpoint read at each hit as a table that can be plotted. |
-| Record the program until it fails (rr chaos mode) | `\dRf` |  |  | Runs the program under `rr` until it fails, and keeps that run to replay. |
-| Record the test until it fails (rr chaos mode) | `\dRF` |  |  | Runs the test under `rr` until it fails, and keeps that run to replay. |
 | Attach debugpy to a Python process… | `\dy` |  |  | Attaches the debugger to a running Python process. |
 | Attach to debugpy listening… | `\dY` |  |  | Connects to a Python program that waits for a debugger on a port. |
 | Attach the native debugger to the Python program | `\dP` |  |  | Attaches a native debugger to the Python process being debugged, for its C and C++ code. |

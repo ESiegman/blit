@@ -388,6 +388,7 @@ struct FindBox {
     u64 pv_theme = ~0ull;
     u32 list_cols = 0;  // the rows' columns, with a preview beside them (0: the box's)
     std::vector<u16> code_from;  // (each row's: where what is in the code font starts, Popup::code_from)
+    std::vector<u16> right_from;  // (and its note or keys at the right, Popup::right_from)
     u32 pv_rows = 0;    // the preview's rows (beside: the list's; under it, its own)
     bool pv_beside = false;
 

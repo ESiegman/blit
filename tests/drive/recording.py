@@ -2,9 +2,8 @@
 full) stepped back; "Where did this value come from?" back to the line
 that last wrote a variable, then to what that line read; a logpoint run
 over the whole recording, each hit's values and a hit gone to; rr's chaos
-mode recording a program until it fails; and "Stop at the first NaN".
-gdb's (14 or later), on x86-64 Linux; the rr cases where rr can record
-(not in most virtual machines: no performance counters).
+mode recording a program's many runs; and "Stop at the first NaN".
+gdb's (14 or later), on x86-64 Linux; rr's by a stand-in for it, anywhere.
 """
 
 import os
@@ -13,8 +12,6 @@ import re
 import shutil
 import subprocess
 import sys
-
-import drive
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -120,21 +117,17 @@ def test_recorded_until_it_fails(t):
     # rr's chaos mode, until a run fails: a stand-in rr (records by making
     # the folder it is given, and runs the program) and a program that
     # fails on its third run. The runs that passed leave nothing; the
-    # failing one's recording is kept, in blit's cache, and said.
-    if sys.platform == "darwin":
-        return t.skip("rr is Linux's")
-    os.makedirs(t.path("bin"), exist_ok=True)
-    t.write("bin/rr", '#!/bin/sh\n# rr record --chaos -o TRACE PROGRAM ARGS\n[ "$1 $2 $3" = "record --chaos -o" ] || exit 99\nmkdir -p "$4"; shift 4; "$@"\n', 0o755)
-    t.write("here/flaky", '#!/bin/sh\nn=$(cat %s 2>/dev/null || echo 0); n=$((n+1)); echo $n > %s\necho "run $n"\n[ $n -lt 3 ]\n' % (t.path("count"), t.path("count")), 0o755)
-    os.makedirs(t.path("here/.blit"), exist_ok=True)
+    # failing one's recording is kept with the finished run.
+    t.write("bin/rr", '#!/bin/sh\n# rr record --chaos -o TRACE PROGRAM ARGS\n[ "$1 $2 $3" = "record --chaos -o" ] || exit 99\nmkdir "$4" || exit 98\necho >"$4/events"; shift 4; "$@"\n', 0o755)
+    t.write("here/flaky", '#!/bin/sh\nn=$(cat %s 2>/dev/null || echo 0); n=$((n+1)); echo $n > %s\necho "run $n of $*"\n[ $n -lt 3 ]\n' % (t.path("count"), t.path("count")), 0o755)
     t.write("here/.blit/run.json", '{ "configurations": [ { "name": "flaky", "program": "flaky" } ] }\n')
     t.init(INIT + "blit.opt.test.max_runs = 10\n")
-    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")}
-    b = t.blit(env=env)
-    b("workdir:%s;debug:program=%s;command:Record the program until it fails (rr chaos mode);buildwait" % (t.path("here"), t.path("here/flaky")))
-    # (It runs in a terminal tab of its own: waited for by what it leaves.)
-    rr = t.path("cache/rr")
-    drive.wait_for(lambda: os.path.exists(t.path("count")) and open(t.path("count")).read().strip() == "3" and os.path.isdir(rr) and len(os.listdir(rr)) == 1, 20)
-    t.check("run until the third run failed", open(t.path("count")).read().strip() if os.path.exists(t.path("count")) else "(never ran)", "3")
-    kept = sorted(os.listdir(rr)) if os.path.isdir(rr) else []
-    t.check("the failing run's recording alone is kept", len(kept) == 1 and kept[0].startswith("flaky-"), True)
+    b = t.blit(env={"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")})
+    b("workdir:%s;frame;testdump;debug:program=%s" % (t.path("here"), t.path("here/flaky")))
+    got = "\n".join(b("command:Run the test many times…;text:under rr;key:Return;stressdump"))
+    t.check("run until the third run failed", (open(t.path("count")).read().strip() if os.path.exists(t.path("count")) else "(never ran)", "3 runs" in got and "1 failed, " in got and "flaky\n" in got or got), ("3", True))
+    got = "\n".join(b("runsended;runswait;key:v;frame;docdump:10"))
+    t.check("v: what it said", "run 3 of" in got or got, True)
+    b.close()
+    kept = [os.path.join(d, n) for d, dirs, _ in os.walk(t.path()) for n in dirs if re.match(r"flaky-run\d+-seed\d+-\d{8}-\d{6}$", n)]
+    t.check("the failing run's recording alone, with its finished run", ([re.match(r"flaky-run(\d+)", os.path.basename(k))[1] for k in kept], ["/results/" in k for k in kept]), (["3"], [True]))

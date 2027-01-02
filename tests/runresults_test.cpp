@@ -4,9 +4,9 @@
 // oldest run's let go first when the limit is reached, and never a pinned
 // one's, nor the run itself; what is too large, or has no room beside what is
 // pinned, not kept, and said; a copy that fails or is stopped; a run dropped
-// by the feed's own cap; what a cleanup takes. Work that is no task's handed
-// over as it ends (finishedruns.hpp). And the filter of the runs
-// (runfilter.hpp).
+// by the feed's own cap; what a cleanup takes; a folder moved there, and put
+// back where it cannot be. Work that is no task's handed over as it ends
+// (finishedruns.hpp). And the filter of the runs (runfilter.hpp).
 #include <unistd.h>
 
 #include <cstdio>
@@ -214,6 +214,36 @@ static void test_not_whole(const std::string& dir) {
     check("the pinned one's file", read(results_of(*db, p)[0].path), std::string(10, 'p'));
 }
 
+// A folder that goes to the run's files in place of a copy (a recording), and
+// stays where it was where they are not kept.
+static void test_moved(const std::string& dir) {
+    namespace fs = std::filesystem;
+    std::string why;
+    const std::unique_ptr<StateDb> db = StateDb::open(dir + "/moved/state.db", project_state_schema(""), &why);
+    if (!db) return check("opens", why, "");
+    const std::string from = dir + "/rec-20270101-101500";
+    fs::create_directories(from + "/mmaps");
+    std::ofstream(from + "/events") << std::string(30, 'e');
+    std::ofstream(from + "/mmaps/a") << std::string(20, 'm');
+    FeedRun r = run("test", "r");
+    feed_add(*db, r);
+    const auto whole = [&] { return read(from + "/events").size() == 30 && read(from + "/mmaps/a").size() == 20; };
+    check("no room", !results_keep(*db, r.id, {{.name = "rec", .from = from, .moved = true}}, 40, {}, &why) && whole());
+    check("the others are kept without it", !results_keep(*db, r.id, {{"a.json", {}, "{}"}, {.name = "rec", .from = from, .moved = true}}, 40, {}, &why) && whole() && results_of(*db, r.id).size() == 1 && read(results_of(*db, r.id)[0].path) == "{}");
+    check("and where it is said", why.ends_with("Left where it was: " + from));
+    FeedRun s = run("test", "s");
+    feed_add(*db, s);
+    check("another file is not there: put back", !results_keep(*db, s.id, {{.name = "rec", .from = from, .moved = true}, {"gone", dir + "/none"}}, 1000, {}, &why) && whole());
+    FeedRun t = run("test", "t");
+    feed_add(*db, t);
+    check("moved", results_keep(*db, t.id, {{"a.json", {}, "{}"}, {.name = "rec", .from = from, .moved = true}}, 1000, {}, &why));
+    check("not where it was", !fs::exists(from));
+    const std::vector<RunFile> files = results_of(*db, t.id);
+    check("its files with it", files.size() == 2 && read(files[1].path + "/events").size() == 30 && read(files[1].path + "/mmaps/a").size() == 20);
+    check("counted whole", files.size() == 2 ? static_cast<i64>(files[1].bytes) : 0, 50);
+    check("let go whole", results_clean(*db, ResultsClean::kAll, 1000) == 54 && !fs::exists(files[1].path));
+}
+
 static void test_handed_over() {
     FinishedRuns runs;
     std::string heard;
@@ -232,6 +262,8 @@ static void test_handed_over() {
     check("none of another name", runs.maker("mpi") == nullptr);
     if (const RunMaker* m = runs.maker("sweep")) m->again(h->run);
     check("run again by its maker", again, "a");
+    runs.in_terminal(7);
+    check("the terminal one runs in", runs.has_terminal(7) && !runs.has_terminal(8));
 }
 
 static void test_filter() {
@@ -296,6 +328,7 @@ int main() {
     test_kept(dir);
     test_limit(dir);
     test_not_whole(dir);
+    test_moved(dir);
     test_handed_over();
     test_filter();
     std::error_code ec;

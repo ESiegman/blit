@@ -69,6 +69,9 @@ struct Popup {
     // in the code font. The renderer does not look at these.
     bool ui = false;
     const u16* code_from = nullptr;
+    // What starts at right_from[row] ends its list: in the UI face, set flush
+    // right at its last cell (0xFFFF: nothing; null: no row's).
+    const u16* right_from = nullptr;
     u32 code_inks = 0x3FFFEu;  // (the syntax colours, 1 to 17)
     // Drawn in another font than the frame's, at its cell size: one with a
     // page of the atlas (Renderer::set_pages), a split zoomed to another

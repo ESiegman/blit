@@ -3903,34 +3903,6 @@ void Debugger::debug_send_fpe() {
 #endif
 }
 
-// "Record the program until it fails (rr chaos mode)": the program (as F5
-// would debug it) recorded by rr with its chaos mode on, again and again,
-// until a run fails (exits with an error, or dies), in a terminal tab; the
-// failing run's recording kept in blit's cache, the others taken away.
-void Debugger::debug_until_fails(u32 times) {
-    State& u = *s_;
-#if defined(__APPLE__)
-    (void)times, (void)u;
-    return host_.notify("rr records on Linux alone");
-#else
-    if (u.program.empty()) return host_.notify("Choose the program to debug first (F5 asks)");
-    if (is_remote(u.program)) return host_.notify("rr records here: the program is on another machine");
-    const std::string program = full_path(u.program), dir = !u.cwd.empty() ? u.cwd : parent_of(program);
-    char when[32];
-    const std::time_t now = std::time(nullptr);
-    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));
-    const std::string trace = cache_dir() + "/rr/" + base_name(program) + "-" + when;
-    std::string err;
-    if (!fs_mkdirs(parent_of(trace), &err)) return host_.notify("Cannot make " + parent_of(trace) + ": " + err, 1);
-    const std::string n = std::to_string(std::max<u32>(times, 2)), args = sh_join(command_words(u.args)), t = sh_word(trace);
-    const std::string cmd = "n=" + n + "; i=0; f=; while [ $i -lt $n ]; do i=$((i+1)); rm -rf " + t + "; printf 'blit: run %s of %s\\n' $i $n; if rr record --chaos -o " + t + " " +
-                            sh_word(program) + (args.empty() ? "" : " " + args) +
-                            "; then :; else s=$?; f=1; printf '\\nblit: failed on run %s of %s (exit %s): recorded in %s. \"Replay an rr recording\" replays it.\\n' $i $n $s " + t +
-                            "; break; fi; done; [ -n \"$f\" ] || { rm -rf " + t + "; printf '\\nblit: passed %s runs under rr chaos mode: nothing kept\\n' $n; }";
-    host_.build_first("Record", [this, dir, cmd, program] { host_.terminal(dir, cmd, "rr chaos: " + base_name(program)); });
-#endif
-}
-
 // "Run the logpoint over the whole recording": the logpoint (or
 // breakpoint) on the line, at each of its hits from the recording's start
 // to its end, its values in a table (the Debug tab's "Logpoint hits", and

@@ -856,6 +856,7 @@ struct App::Lent final : AppCore {
         app.dbg().debug_quiet_signals(quiet);
     }
     void debug_qemu_replay(const std::string& dir) override { app.dbg().debug_qemu_replay(dir); }
+    void debug_rr_replay(const std::string& dir) override { app.dbg().debug_rr_replay(dir); }
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) override { app.builds().build_first(what, std::move(go), config, std::move(no)); }
     std::vector<std::string> build_programs() override { return app.cmake().programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }

@@ -1,8 +1,9 @@
-// "Stress the test" (stressrun.hpp): what is asked for as a line of text,
-// each framework's seed, the failures read from what frameworks and
+// "Run the test many times" (stressrun.hpp): what is asked for as a line of
+// text, in each of its three ways, each framework's seed, the failures read from what frameworks and
 // sanitizers write, the rate, the page; and the scripts really run: every
 // run with its own seed and folder, the first failure or all of them, one
-// that never ends, and nothing left behind, however it is stopped.
+// that never ends, rr's recordings (by a stand-in of rr's), and nothing left
+// behind, however it is stopped.
 #include <signal.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -49,6 +50,27 @@ static void test_ask() {
     check("too many", asked("0 runs"), "\"0 runs\": 1 to 1000000");
     check("far too many", asked("99999999999 runs"), "99999999999 is too large");
     check("nothing", asked(" , "), "nothing was asked for");
+    check("one at a time", asked("20 runs, one at a time"), "20 runs, one at a time, 60 s each, stop at first failure");
+    check("under rr", asked("one at a time, under rr, 20 runs"), "20 runs, one at a time, under rr, 60 s each, stop at first failure");
+
+    // The question's three ways, and a line that names one of them, or none.
+    StressAsk one, many, rr;
+    one.runs = 100, one.at_once = 1, one.per_core = false, one.seconds = 30;
+    rr = one, rr.rr = true;
+    const auto answered = [&](const std::vector<StressAsk>& offered, const std::string& line) {
+        StressAsk a;
+        std::string why;
+        return stress_answer_read(line, offered, &a, &why) ? stress_ask_text(a) : why;
+    };
+    const std::vector<StressAsk> ways = {one, many, rr};
+    check("no way named: the first's", answered(ways, "20 runs, count every failure"), "20 runs, one at a time, 30 s each, count every failure");
+    check("the first was many", answered({many, one, rr}, "20 runs"), "20 runs, 1 a core, 60 s each, stop at first failure");
+    check("many named", answered(ways, "8 at once"), "1000 runs, 8 at once, 60 s each, stop at first failure");
+    check("rr named", answered(ways, "under rr, 20 runs"), "20 runs, one at a time, under rr, 30 s each, stop at first failure");
+    check("one named, rr first", answered({rr, one, many}, "one at a time"), "100 runs, one at a time, 30 s each, stop at first failure");
+    check("rr first, and none named", answered({rr, one, many}, "7 runs"), "7 runs, one at a time, under rr, 30 s each, stop at first failure");
+    check("several under rr", answered(ways, "4 at once, under rr"), "100 runs, 4 at once, under rr, 30 s each, stop at first failure");
+    check("a wrong line", answered(ways, "soon"), "\"soon\" is not a part of it");
 }
 
 static std::string said(const std::string& output, int code = 1) {
@@ -110,12 +132,70 @@ static void test_page() {
           "    seed 129     run 90      exit status 1   run again: passed\n\n"
           "1 time   Did not end in its time\n"
           "    seed 79      run 40      stopped after 60 s\n\n"
-          "Enter runs a seed again, x runs it many times at once, d debugs it, v shows what it said\n"
+          "Enter runs a seed again, x runs it as many times, d debugs it, v shows what it said\n"
           "a runs it all again, e asks how first\n");
     std::string rows;
     for (const StressPageRow& r : p.rows) rows += r.failure < 0 ? '.' : static_cast<char>('0' + r.failure);
     check("each line's failure", rows, ".....002.11...");
+    const std::string log = stress_log(s);
+    check("as a finished run's output: no keys, what the first of each cause said",
+          log.substr(0, log.find("----")) == p.text.substr(0, p.text.find("Enter runs")) && log.find("---- run 9, seed 48\n/w/r.cpp:21: Failure\ngot 1998\n") != std::string::npos && log.find("---- run 40, seed 79\nx\n") != std::string::npos &&
+              log.find("got 1997\n\n") == std::string::npos);
+
+    // One cause is one group, whatever of it differs from run to run: each
+    // run's own folder, an address, a time, a count. Another cause is not in it.
+    const auto groups = [](const std::vector<std::pair<std::string, std::string>>& of) {
+        std::vector<StressFailure> f;
+        for (const auto& [where, message] : of) f.push_back({.run = static_cast<u32>(f.size() + 1), .seed = 1, .code = 1, .output = {}, .message = message, .where = where, .recording = {}});
+        std::string got;
+        for (const std::vector<size_t>& g : stress_groups(f)) {
+            for (const size_t i : g) got += std::to_string(i);
+            got += ' ';
+        }
+        return got;
+    };
+    check("paths", groups({{"", "cannot open /t/run/3/tmp/a.db"}, {"", "cannot open /t/run/41/tmp/b.db"}}), "01 ");
+    check("hexadecimal", groups({{"", "bad pointer 0x7ffe01 (deadbeef12)"}, {"", "bad pointer 0x10 (99aabbccdd)"}}), "01 ");
+    check("a word that is no number", groups({{"", "facade1 is gone"}, {"", "facade2 is gone"}, {"", "deadbeef_12 is gone"}}), "0 1 2 ");
+    check("times", groups({{"", "late by 12 ms"}, {"", "late by 3.5 us"}}), "01 ");
+    check("the folder its source was in", groups({{"/t/1/a.cpp:9", "x == 1"}, {"/t/22/a.cpp:9", "x == 31"}}), "01 ");
+    check("another line, another cause, the commonest first", groups({{"a.cpp:9", "x"}, {"a.cpp:10", "x"}, {"a.cpp:10", "x"}, {"a.cpp:10", "y"}}), "12 0 3 ");
+    check("words in quotes are no numbers", groups({{"", "expected 'bad'"}, {"", "expected 'dead'"}}), "0 1 ");
+
+    // One under rr: its recordings' names, said to be there.
+    std::vector<StressFailure> rec = stress_report_read("run 9 seed 48 code 1 rr race-run9-seed48-20270101-101500\n boom\nend\nrun 10 seed 49 code 1\n boom\nend\n");
+    check("a recording's name", rec.size() == 2 && rec[0].recording == "race-run9-seed48-20270101-101500" && rec[1].recording.empty());
+    StressState t;
+    t.name = "race", t.ask = {100, 1, false, 0, 60, true, true}, t.count = {9, 2, 1, 1, 'd'}, t.failures = rec;
+    const std::string with = stress_page(t).text;
+    check("said on its line, and its key", with.find("seed 48      run 9       exit status 1   recorded\n") != std::string::npos && with.find(", r replays its recording\n") != std::string::npos);
+    t.count = {0, 0, 1, 0, 'n'}, t.failures.clear(), t.why = "rr: not found";
+    check("rr could not", stress_page(t).text.find("rr cannot record here, so the test was not run: rr: not found\n") != std::string::npos);
     check("in one line", stress_sum(s.count) + "; " + stress_sum({1, 0, 1, 0, 'd'}), "3 of 1000 runs failed (0.3%); 1 run passed");
+}
+
+// As it is kept with the finished run, and read back after a restart.
+static void test_kept() {
+    StressKept k;
+    k.state.name = "Race \"Counts\"";
+    k.state.ask = {50, 1, false, 2, 30, false, true};
+    k.state.count = {50, 2, 1, 7, 'd'};
+    k.state.failures = {{9, 48, 139, "out\nput", "boom", "a.cpp:9", "race-run9-seed48-20270101-101500"}, {12, 51, -1, std::string(5u << 20, 'x'), "late", "", ""}};
+    k.seed = 40, k.framework = "gtest", k.tests = {"ctest\x1f/b\x1fRace"};
+    StressKept b;
+    std::string why;
+    check("read back", stress_kept_read(stress_kept_json(k, true), &b, &why));
+    check("how it was asked for", stress_ask_text(b.state.ask), stress_ask_text(k.state.ask));
+    check("its page is the same", stress_page(b.state).text, stress_page(k.state).text);
+    check("its failures", b.state.failures.size() == 2 && b.state.failures[0].seed == 48 && b.state.failures[0].code == 139 && b.state.failures[0].output == "out\nput" && b.state.failures[0].recording == k.state.failures[0].recording && b.state.failures[1].code == -1);
+    check("no more of their output than 4 MB", b.state.failures[1].output.empty());
+    check("whose it is", b.seed == 40 && !b.same && b.framework == "gtest" && b.tests == k.tests && b.program.empty());
+    k.tests.clear(), k.program = {"/b/prog", "--n", "2"}, k.cwd = "/b";
+    check("how it was run alone", stress_kept_read(stress_kept_json(k, false), &b, &why) && b.program == k.program && b.cwd == "/b" && b.state.failures.empty());
+    check("another version's", !stress_kept_read("{\"v\":2,\"tests\":[\"a\"]}", &b, &why) && why == "another version of blit kept it");
+    check("cut short", !stress_kept_read("{\"v\":1,", &b, &why) && why == "it is not whole");
+    check("of no test", !stress_kept_read("{\"v\":1}", &b, &why));
+    check("a recording is a name, no path", stress_kept_read("{\"v\":1,\"tests\":[\"a\"],\"failures\":[{\"run\":1,\"recording\":\"../../x\"},{\"recording\":\"..\"}]}", &b, &why) && b.state.failures[0].recording.empty() && b.state.failures[1].recording.empty());
 }
 
 static void test_ctest_file() {
@@ -126,7 +206,7 @@ static void test_ctest_file() {
     t.env = {"A=1", "B=2;3"};
     t.ctest_judged = {{"WILL_FAIL", {"TRUE"}}, {"PASS_REGULAR_EXPRESSION", {"p", "q"}}};
     check("CTest's test alone", stress_ctest_file({&t}, {"--rng-seed=$ENV{BLIT_TEST_SEED}"}),
-          "# Written by blit (\"Stress the test\"): these tests of a build folder's, run alone\n"
+          "# Written by blit (\"Run the test many times\"): these tests of a build folder's, run alone\n"
           "add_test([=[a b]]=] [[/b/check]] [[x;y]] [=[]]]=] \"--rng-seed=$ENV{BLIT_TEST_SEED}\")\n"
           "set_tests_properties([=[a b]]=] PROPERTIES WORKING_DIRECTORY [[/b]] ENVIRONMENT [[A=1;B=2\\;3]] WILL_FAIL [[TRUE]] PASS_REGULAR_EXPRESSION [[p;q]])\n");
 }
@@ -230,6 +310,7 @@ static void test_runs() {
     p = plan("first", "[ $BLIT_TEST_SEED != 5 ] || { echo no; exit 1; }; sleep 0.01");
     p.ask.runs = 5000;
     check("the first failure", run(p, &out) == 0);
+    check("its own clock is ended without a word: " + out, out.find("illed") == std::string::npos);
     const std::string s = sum(p);
     check("ends it: " + s, s.starts_with("d ") && s.ends_with(" 1 4") && s.size() < 9);
     p = plan("again", "echo \"seed $BLIT_TEST_SEED again\"; exit 1");
@@ -261,6 +342,55 @@ static void test_runs() {
     run(p, &out);
     f = stress_report_read(read(p.dir + "/report"));
     check("a long output: its start and its end", f.size() == 1 && f[0].output.starts_with("start\nxxx") && f[0].output.ends_with("the end") && f[0].output.size() < 70'000 && f[0].message == "the end");
+}
+
+// A failure once in fifty, looked for in each of the three ways, the third
+// under a stand-in for rr (a folder a recording, as rr's are).
+static void test_ways() {
+    std::string out;
+    const fs::path bin = top + "/bin";
+    fs::create_directories(bin);
+    std::ofstream(bin / "rr") << "#!/bin/sh\n[ \"$1 $2 $3\" = \"record --chaos -o\" ] && mkdir \"$4\" || exit 9\necho \"$4\" >>'" + top + "/recorded'\necho events >\"$4/events\"\nshift 4\n\"$@\"\n";
+    fs::permissions(bin / "rr", fs::perms::owner_all);
+    const std::string path = std::getenv("PATH"), test = top + "/once.sh", cache = top + "/cache rr";
+    ::setenv("PATH", (bin.string() + ":" + path).c_str(), 1);
+    fs::create_directories(cache);
+    std::ofstream(test) << "[ $((BLIT_TEST_SEED % 50)) != 0 ] || { echo \"lost $BLIT_TEST_SEED of them\"; exit 1; }\n";
+    const auto recordings = [&] {
+        std::vector<std::string> names;
+        for (const auto& e : fs::directory_iterator(cache)) names.push_back(e.path().filename().string());
+        std::ranges::sort(names);
+        return names;
+    };
+    for (const std::string way : {"one", "many", "rr"}) {
+        StressPlan p = plan("way-" + way, (way == "rr" ? std::string(kRrRecord) : std::string()) + "sh '" + test + "'");
+        p.ask.runs = 200, p.seed = 11;
+        if (way != "many") p.ask.at_once = 1;
+        if (way == "rr") p.ask.rr = true, p.rr_dir = cache, p.rr_name = "once";
+        check(way + ": ran", run(p, &out) == 0);
+        const std::vector<StressFailure> f = stress_report_read(read(p.dir + "/report"));
+        check(way + ": found, with its seed", f.size() == 1 && f[0].seed == 50 && f[0].run == 40 && f[0].message == "lost 50 of them");
+        if (way != "many") check(way + ": and no run after it", sum(p), "d 40 1 1");
+        p.ask.runs = 1, p.show = p.same = true, p.seed = f.empty() ? 1 : f[0].seed, p.dir += "-again", p.mark += "-again";
+        check(way + ": it fails again by its seed", run(p, &out) == 1 && out.find("lost 50 of them") != std::string::npos);
+        const std::vector<std::string> kept = recordings();
+        if (way != "rr") check(way + ": nothing recorded", kept.empty());
+        else check("rr: the failing run's recording alone, by its seed and time", kept.size() == 1 && kept[0] == f[0].recording && kept[0].starts_with("once-run40-seed50-") && kept[0].size() == 33 && read(cache + "/" + kept[0] + "/events") == "events\n");
+    }
+    // Every one fails: the first ones' recordings are kept, no more.
+    fs::remove_all(cache), fs::create_directories(cache);
+    StressPlan p = plan("most", std::string(kRrRecord) + "sh -c 'exit 4'");
+    p.ask.runs = 9, p.ask.first = false, p.ask.rr = true, p.rr_dir = cache, p.rr_name = "most";
+    check("all fail", run(p, &out) == 0 && sum(p) == "d 9 9 4");
+    size_t named = 0;
+    for (const StressFailure& f : stress_report_read(read(p.dir + "/report"))) named += !f.recording.empty();
+    check("five recordings of the nine", recordings().size() == kRrMost && named == kRrMost);
+    // rr cannot record there: that is no failure of the test's.
+    std::ofstream(bin / "rr") << "#!/bin/sh\necho 'rr: perf_event_paranoid is 3' >&2\nexit 1\n";
+    p = plan("cannot", "echo x >'" + top + "/was-run'");
+    p.ask.rr = true, p.rr_dir = cache, p.rr_name = "cannot";
+    check("rr cannot", run(p, &out) == 1 && sum(p).starts_with("n 0 0") && !fs::exists(top + "/was-run") && read(p.dir + "/why") == "rr: perf_event_paranoid is 3\n" && recordings().size() == kRrMost);
+    ::setenv("PATH", path.c_str(), 1);
 }
 
 // What a run leaves: a child of its own, one in a session of its own, one
@@ -367,6 +497,7 @@ int main() {
     test_ask();
     test_messages();
     test_page();
+    test_kept();
     test_ctest_file();
     std::string where = scratch_name("blit-stressrun-XXXXXX");
     if (!::mkdtemp(where.data())) return std::printf("no temporary folder\n"), 1;
@@ -387,7 +518,7 @@ int main() {
             fs::create_directories(tools);
             std::istringstream dirs(path);
             for (std::string d; std::getline(dirs, d, ':');)
-                for (const char* t : {"bash", "env", "ps", "awk", "sed", "grep", "sort", "cat", "sleep", "nproc", "date", "mkdir", "mkfifo", "rm", "chmod", "head", "tail", "wc", "tr", "ls", "sysctl", "getconf"})
+                for (const char* t : {"bash", "env", "ps", "awk", "sed", "grep", "sort", "cat", "sleep", "nproc", "date", "mkdir", "mkfifo", "rm", "mv", "chmod", "head", "tail", "wc", "tr", "ls", "sysctl", "getconf"})
                     if (std::error_code no; fs::exists(d + "/" + t, no) && !fs::exists(tools + "/" + t, no)) fs::create_symlink(d + "/" + t, tools + "/" + t, no);
             if (std::error_code no; !fs::exists(tools + "/sh", no)) fs::create_symlink("bash", tools + "/sh", no);
 #if !defined(__APPLE__)
@@ -400,6 +531,7 @@ int main() {
         }
         const int before = failed;
         test_runs();
+        test_ways();
         test_nothing_left();
         if (failed > before) std::printf("(run by %s)\n", pass.c_str());
     }
