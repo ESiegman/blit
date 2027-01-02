@@ -2094,6 +2094,8 @@ are show.
 | Fetch the build's files from the project's machine | `\Rf` |  |  | Copies the remote build's files that changed to this machine. |
 | Choose which files a remote build sends back | `\RF` |  |  | Opens the file that says what a remote build copies here, and when. |
 | Slurm: An interactive allocation… | `\Ra` |  |  | Asks Slurm for an interactive allocation and opens a terminal in it. |
+| HTCondor: Submit the file as a job | `\RJ` |  |  | Submits the submit description in front to HTCondor. |
+| Show the batch jobs | `\Rj` |  |  | Lists every Slurm and HTCondor job of yours on the file's machine in the Build tab, to follow its log, cancel it or open its node. |
 | Open a job's node… | `\Rn` |  |  | Lists the machines you can open, the nodes of your running batch jobs first. |
 | Open a WSL distribution… | `\RL` |  |  | Lists the machines you can open, a Windows machine's Linux distributions first. |
 | Keep a token in the keychain… | `\Rt` |  |  | Keeps a server's token in the system's keychain, for the tools that need it. |

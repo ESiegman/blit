@@ -2593,7 +2593,7 @@ struct App::Features {
     PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core, core};
     ThrowawayFeature throwaways{core, core, core, core, core, core};
-    SlurmFeature slurm{core, core, core, core, core, core};
+    SlurmFeature slurm{core, core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core, core};

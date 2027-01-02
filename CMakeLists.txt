@@ -1830,6 +1830,10 @@ if(BLIT_DEV)
   add_executable(blit_hops_test tests/hops_test.cpp src/editor/jobnodes.cpp)
   target_link_libraries(blit_hops_test PRIVATE blit_core)
   add_test(NAME hops COMMAND blit_hops_test)
+  # What Slurm's and HTCondor's programs print, read (tests/batchjobs_test.cpp).
+  add_executable(blit_batchjobs_test tests/batchjobs_test.cpp src/editor/slurm.cpp src/editor/condor.cpp)
+  target_link_libraries(blit_batchjobs_test PRIVATE blit_core)
+  add_test(NAME batchparse COMMAND blit_batchjobs_test)
   # The one list of machines: what each kind's own program lists, read, and the words where there are none (tests/machines_test.cpp).
   add_executable(blit_machines_test tests/machines_test.cpp src/editor/machines.cpp src/editor/containers.cpp src/editor/jobnodes.cpp src/editor/localenvs.cpp)
   target_link_libraries(blit_machines_test PRIVATE blit_core)
@@ -2924,6 +2928,8 @@ if(BLIT_DEV)
     blit_drive_test(share)
     # Batch jobs on Slurm: sbatch, squeue and scontrol stand-ins, the Build tab's Jobs, an array's tasks folded, what Slurm prints parsed.
     blit_drive_test(slurm)
+    # Every batch job of the user's, the same on stand-ins for Slurm's programs and HTCondor's: submitted, listed, its log, its node, cancelled.
+    blit_drive_test(batchjobs)
     # The document library: PDFs indexed and searched, K on a register's name opening its page, DOCID#page=N links (skipped with no PDF text reader).
     blit_drive_test(library)
     # "Search the documentation…": docsets, man pages, PDFs, the project's documents and the notes in one list, here and on another machine.

@@ -41,8 +41,13 @@ BLIT_COMMANDS(Remote, 2800) {
     cmds.own("Rebuild the dev container", {}, [this] { dev_container().open(true); });
     cmds.own("Save a copy on this machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(true); });
     cmds.own("Save a copy on another machine\xE2\x80\xA6", {}, [this] { remote().copy_pick(false); });
-    cmds.own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit(); });
+    cmds.own("Slurm: Submit the file as a job", {}, [this] { slurm().job_submit("slurm"); });
     cmds.renamed("Submit the file as a Slurm job", "Slurm: Submit the file as a job");
+    cmds.own("HTCondor: Submit the file as a job", {}, [this] { slurm().job_submit("condor"); });
+    cmds.own("Show the batch jobs", {}, [this] {
+        panel_show_build();
+        slurm().jobs_look();
+    });
     cmds.own("Open a throwaway container\xE2\x80\xA6", {}, [this] { throwaways().open(); });
     cmds.own("Close the throwaway container", {}, [this] { throwaways().close(); });
     cmds.own("Show the containers", {}, [this] { container_tabs().open(); });

@@ -525,6 +525,7 @@ Go to the test, header or binding file… -- Goes to the test, header, source or
 Go to the type definition -- Goes to where the type of what is at the cursor is defined.
 Go to why the ASIC flow failed -- Opens the source line, setting, timing paths or report behind the last chip flow's failure.
 Group the table's rows by this column -- Opens a table of each value, how many rows have it and the sums of the number columns.
+HTCondor: Submit the file as a job -- Submits the submit description in front to HTCondor.
 Hide the contended cache lines' marks -- Takes the marks of contended fields off the source.
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
 Hide the problem's rule -- Leaves problems of the same rule out of Problems and F8.
@@ -1126,6 +1127,7 @@ Show the assembly beside the file -- Shows the assembly the compiler makes of th
 Show the assembly's names mangled or demangled -- Switches the assembly tab between mangled and demangled C++ names.
 Show the assertions -- Lists the assertions that passed and failed in the last run.
 Show the assertions across seeds -- Shows which assertions passed, failed or never ran in each job of a regression.
+Show the batch jobs -- Lists every Slurm and HTCondor job of yours on the file's machine in the Build tab, to follow its log, cancel it or open its node.
 Show the bit fields of the number at the cursor -- Splits the number at the cursor, or the register it is written to, into its named bit fields.
 Show the bits of the CAN messages (on or off) -- Shows each CAN message's bits and highlights those that changed.
 Show the block design… -- Draws a Vivado block design's blocks and connections.

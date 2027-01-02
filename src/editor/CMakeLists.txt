@@ -152,6 +152,7 @@ target_sources(blit PRIVATE
   compiledb.cpp
   compute.cpp
     configsync.cpp
+  condor.cpp
   containers.cpp
   conflictread.cpp
   conread.cpp
@@ -391,6 +392,7 @@ target_sources(blit PRIVATE
   itraceunit.cpp
   j1939.cpp
   jobnodes.cpp
+  jobrows.cpp
   localenvs.cpp
   machines.cpp
   throwaway.cpp

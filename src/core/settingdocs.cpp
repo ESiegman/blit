@@ -408,7 +408,7 @@ command menu and the menu bar. The features stay; "off" only hides them.)lua"},
     {kSet, "and those asked in a terminal's shell too", "remote.askpass_terminals"},
     {kSet, "seconds such a question waits for an answer before it is given up", "remote.askpass_timeout"},
     {kSet, "seconds between looks at another machine's folder where blit's agent cannot watch it", "remote.poll"},
-    {kSet, "seconds, at the quickest, between looks at the queue while a job of blit's is in it", "slurm.poll"},
+    {kSet, "seconds, at the quickest, between looks at a batch queue (Slurm's, HTCondor's) while a job submitted from blit is in it", "slurm.poll"},
     {kSet, "a path printed elsewhere (a container, CI, another machine) that is not here: its leading folders left off until it names a project file", "paths.auto"},
 
     {kHead, "terminals"},
