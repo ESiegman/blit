@@ -5,8 +5,7 @@
 // in git (ROSE's "who changed this also changed that", Zimmermann et al.,
 // ICSE 2004; co-change with no structural link a modularity violation,
 // Wong et al., ICSE 2011), the files that change most (churn, Nagappan
-// and Ball, ICSE 2005), a dependency structure matrix of folders
-// (Sangal et al., OOPSLA 2005), a reflexion model against a sketch of the
+// and Ball, ICSE 2005), a reflexion model against a sketch of the
 // architecture (Murphy, Notkin and Sullivan, FSE 1995), and Markdown's
 // code references that no longer resolve (Tan, Wagner and Treude, EMSE
 // 2023). Plain counting and reading; knows no window.
@@ -123,18 +122,11 @@ std::vector<ArchPair> arch_pairs(const std::vector<std::vector<std::string>>& co
 // Commits that changed each file.
 std::map<std::string, u32> arch_churn(const std::vector<std::vector<std::string>>& commits);
 
-// ---- a dependency structure matrix
+// ---- modules
 
-struct ArchDsm {
-    std::vector<std::string> names;          // the modules (folders), in the order shown: what is depended on after what depends on it
-    std::vector<std::vector<u32>> cells;     // cells[r][c]: r's dependencies on c
-    std::vector<std::vector<ArchDep>> why;   // (r * n + c) the dependencies behind a cell
-    std::vector<int> cycle;                  // each module's cycle (-1: in none): modules that depend on each other in a ring
-};
-// Modules: a file's folder `depth` levels down from the root ("src/hal" at
+// A file's module: its folder `depth` levels down from the root ("src/hal" at
 // depth 2), a file at the top in ".".
 std::string arch_module(const std::string& path, int depth);
-ArchDsm arch_dsm(const std::vector<ArchDep>& deps, int depth);
 
 // ---- reflexion
 
@@ -142,6 +134,16 @@ struct ArchSketch {
     std::vector<std::string> boxes;                          // as declared or first named
     std::set<std::pair<std::string, std::string>> edges;     // the dependencies allowed
     std::vector<std::pair<std::string, std::string>> map;    // (glob, box), in order: the first that matches a file wins
+    // One taken from layers.toml (arch_rules_sketch): the boxes are layers,
+    // whose names may be any text, so each has an id of its own in the
+    // diagram; and those that may use any layer, or every one after them:
+    // what they do not use is not missed.
+    std::map<std::string, std::string> ids;
+    std::set<std::string> loose;
+    const std::string& id(const std::string& box) const {
+        const auto it = ids.find(box);
+        return it == ids.end() ? box : it->second;
+    }
 };
 // A Markdown file's sketch: its first ```mermaid flowchart (A --> B, A -->|text| B,
 // A[Label]) and a ```map block of "glob -> Box" lines (** any folders, * any name).
@@ -150,6 +152,7 @@ bool arch_sketch(std::string_view markdown, ArchSketch* out, std::string* why);
 struct ArchReflexion {
     std::set<std::pair<std::string, std::string>> convergent, absent;
     std::map<std::pair<std::string, std::string>, std::vector<ArchDep>> divergent;  // with what makes each
+    std::map<std::pair<std::string, std::string>, std::vector<ArchDep>> excepted;   // (layers.toml's: those an [[allow]] lets be)
     std::vector<std::string> unmapped;  // files no glob maps (that depend or are depended on)
 };
 ArchReflexion arch_reflexion(const ArchSketch& s, const std::vector<ArchDep>& deps);

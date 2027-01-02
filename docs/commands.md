@@ -947,8 +947,8 @@ are show.
 | Write a steps file for this specification | `\c!m` |  |  | Begins a NAME.steps.toml, which says what in a recorded run is each step of the specification in front. |
 | Stop the specification's check | `\c!x` |  |  | Stops the checker that is running. |
 | Show the files that change together | `\cqc` |  |  | Lists the files that are often committed together, those with no dependency between them first. |
-| Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each folder has on each other one, as a table. |
-| Check the architecture against its sketch | `\cqa` |  |  | Checks that the project's dependencies follow the diagram in its architecture document. |
+| Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each layer (or folder) has on each other one, as a table. |
+| Check the architecture against its sketch | `\cqa` |  |  | Checks that the project's dependencies follow its layers.toml, or the diagram in its architecture document. |
 | Show the architecture's rules | `\cqr` |  |  | Lists what breaks the rules of layers.toml, what each layer uses, and the files in no layer. |
 | Save the architecture's baseline | `\cqb` |  |  | Saves the breaks of the rules there are now, so that only new ones are reported. |
 | Show what to cut to break the cycles | `\cqx` |  |  | Lists the fewest lines to change so that no layers or files depend on each other in a ring. |

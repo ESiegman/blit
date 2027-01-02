@@ -42,7 +42,15 @@ void read_rules(const std::string& root, const std::map<std::string, std::string
     k->rules = {}, k->mistakes.clear();
 }
 
+constexpr const char* kReadingProject = "Reading the project\xE2\x80\xA6";
+
 }  // namespace
+
+bool rules_layers(const std::string& root) {
+    ArchLooked k;
+    read_rules(root, {}, &k);
+    return !k.rules.layers.empty();
+}
 
 struct ArchFeature::RulesUi {
     std::string root;
@@ -227,7 +235,7 @@ void ArchFeature::rules_start() {
     const std::vector<std::string> places = rules_places(root);
     const std::string path = fs_kind(places[0]) ? places[1] : places[0];  // (another tool's layers.toml is left alone)
     if (fs_kind(path)) return status_.notify(path + " has no [[layer]] and no [[forbid]]", 1);
-    status_.notify("Reading the project\xE2\x80\xA6");
+    status_.notify(kReadingProject);
     tasks_.job([this, root, path](std::stop_token) -> std::function<void()> {
         const std::vector<ArchFile> files = arch_files(root);
         std::vector<std::string> paths;
@@ -236,7 +244,7 @@ void ArchFeature::rules_start() {
         std::string err;
         const bool ok = !text.empty() && fs_mkdirs(parent_of(path), &err) && fs_write(path, text, &err);
         return [this, root, path, ok, none = text.empty(), err] {
-            status_.unnotify("Reading the project\xE2\x80\xA6");
+            status_.unnotify(kReadingProject);
             if (none) return status_.notify("No source files in the project", 1);
             if (!ok) return status_.notify("Could not write " + path + ": " + err, 1);
             docs_.open_file(path);
@@ -263,58 +271,54 @@ void ArchFeature::baseline_save() {
     u.ask(now_ns());
 }
 
-// The project's files and dependencies, and its modules: its rules' layers, else its folders.
-struct ArchFeature::Modules {
-    ArchLooked rules;
-    std::vector<ArchFile> files;
-    std::vector<ArchDep> deps;
-    int depth = 1;
-    std::string of(const std::string& path) const {
-        if (rules.rules.layers.empty()) return arch_module(path, depth);
-        const ArchLayer* l = arch_layer_of(rules.rules, path);
-        return l ? l->name : std::string();
-    }
-};
+void ArchFeature::read_modules(const std::string& root, std::function<std::function<void()>(const ArchModules& m, const std::vector<ArchFile>& files)> work) {
+    status_.notify(kReadingProject);
+    tasks_.job([this, root, work = std::move(work)](std::stop_token) -> std::function<void()> {
+        ArchLooked k;
+        read_rules(root, {}, &k);
+        const std::vector<ArchFile> files = arch_files(root, 20000, false, [&](const std::string& p) { return k.rules.excluded(p); });
+        std::vector<std::string> paths;
+        for (const ArchFile& f : files) paths.push_back(f.path);
+        std::string kept;
+        if (!k.rules_path.empty()) fs_read(k.baseline_path, &kept);
+        ArchModules m = arch_modules(k.rules, paths, arch_deps(files), arch_baseline(kept));
+        m.rules_path = k.rules_path;
+        return [this, root, show = work(m, files)] {
+            status_.unnotify(kReadingProject);
+            if (const std::string* now = workspace_.open_folder(); now && *now == root) show();
+        };
+    });
+}
 
-void ArchFeature::modules_page(const char* name, std::function<std::pair<std::string, std::string>(const std::string& root, const Modules&)> page) {
+void ArchFeature::modules_page(const char* name, std::function<std::pair<std::string, std::string>(const std::string& root, const ArchModules& m, const std::vector<ArchFile>& files)> page, int cycle) {
     const std::string* open = workspace_.open_folder();
     if (!open || is_remote(*open)) return status_.notify("The project's modules: a project folder on this machine", 1);
-    status_.notify("Reading the project\xE2\x80\xA6");
-    tasks_.job([this, root = *open, name = std::string(name), page = std::move(page)](std::stop_token) -> std::function<void()> {
-        Modules m;
-        read_rules(root, {}, &m.rules);
-        m.files = arch_files(root, 20000, false, [&](const std::string& p) { return m.rules.rules.excluded(p); });
-        m.deps = arch_deps(m.files);
-        std::vector<std::string> paths;
-        for (const ArchFile& f : m.files) paths.push_back(f.path);
-        m.depth = arch_depth(paths);
-        std::pair<std::string, std::string> made;
-        if (!m.deps.empty()) made = page(root, m);
-        return [this, name, made = std::move(made)] {
-            status_.unnotify("Reading the project\xE2\x80\xA6");
-            if (made.first.empty()) return status_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1);
-            report(name, made.first);
+    read_modules(*open, [this, root = *open, name = std::string(name), page = std::move(page), cycle](const ArchModules& m, const std::vector<ArchFile>& files) -> std::function<void()> {
+        if (m.deps.empty()) return [this] { status_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1); };
+        return [this, name, made = page(root, m, files), cycle] {
+            report(name, made.first, cycle < 0 ? 0 : arch_cuts_line(made.first, static_cast<size_t>(cycle)));
             status_.notify(made.second);
         };
     });
 }
 
+// "Check the architecture against its sketch", the sketch what layers.toml says.
+void ArchFeature::rules_reflexion(const std::string& root) {
+    read_modules(root, [this, root](const ArchModules& m, const std::vector<ArchFile>&) -> std::function<void()> {
+        const ArchSketch s = arch_rules_sketch(m.rules);
+        return [this, root, m, s, r = arch_rules_reflexion(m, s)] { reflexion_draw(root, m.rules_path, s, r, &m); };
+    });
+}
+
 // "Show what to cut to break the cycles"
-void ArchFeature::cuts_show() {
-    modules_page("cycles", [](const std::string& root, const Modules& m) -> std::pair<std::string, std::string> {
-        std::vector<std::string> paths;
-        for (const ArchFile& f : m.files) paths.push_back(f.path);
-        ArchVerdict v = arch_check(m.rules.rules, paths, m.deps, {});
-        const bool layers = !m.rules.rules.layers.empty();
-        if (!layers)
-            for (const ArchDep& d : m.deps)
-                if (const std::string a = m.of(d.from), b = m.of(d.to); a != b) v.edges[{a, b}].push_back(d);
-        const std::vector<ArchCycle> modules = arch_layer_cycles(v), files = arch_file_cycles(m.deps, &v);
+void ArchFeature::cuts_show(int cycle) {
+    modules_page("cycles", [](const std::string& root, const ArchModules& m, const std::vector<ArchFile>& read) -> std::pair<std::string, std::string> {
+        const std::vector<ArchCycle> files = arch_file_cycles(m.held, &m.verdict);
         std::map<std::string, const ArchFile*> by;
-        for (const ArchFile& f : m.files) by[f.path] = &f;
+        for (const ArchFile& f : read) by[f.path] = &f;
         ArchCutNames names;
         size_t lines = 0;
-        for (const std::vector<ArchCycle>* cs : {&modules, &files})
+        for (const std::vector<ArchCycle>* cs : {&m.cycles, &files})
             for (const ArchCycle& c : *cs)
                 for (const ArchCut& x : c.cuts)
                     for (const ArchDep& d : x.deps) {
@@ -323,18 +327,18 @@ void ArchFeature::cuts_show() {
                         if (!names.named.contains(d.to)) names.named[d.to] = !arch_names(d.to, to.text).empty();
                         names.used[{d.from, d.to}] = arch_used(from, to);
                     }
-        const size_t n = modules.size() + files.size();
-        return {arch_cuts_page(root, layers ? "layers" : "folders", modules, files, names), n ? std::to_string(n) + (n == 1 ? " cycle" : " cycles") + ", and what to cut in each" : "No cycles between " + std::string(layers ? "layers" : "folders") + " or files"};
-    });
+        const size_t n = m.cycles.size() + files.size();
+        return {arch_cuts_page(root, m.word(), m.cycles, files, names), n ? std::to_string(n) + (n == 1 ? " cycle" : " cycles") + ", and what to cut in each" : "No cycles between " + std::string(m.word()) + " or files"};
+    }, cycle);
 }
 
 // "Show what each module shows to the others"
 void ArchFeature::shown_show() {
-    modules_page("shown", [](const std::string& root, const Modules& m) -> std::pair<std::string, std::string> {
-        const std::vector<ArchShown> s = arch_shown(m.files, m.deps, [&](const std::string& p) { return m.of(p); });
+    modules_page("shown", [](const std::string& root, const ArchModules& m, const std::vector<ArchFile>& read) -> std::pair<std::string, std::string> {
+        const std::vector<ArchShown> s = arch_shown(read, m.deps, [&](const std::string& p) { return m.of(p); });
         size_t files = 0;
         for (const ArchShown& x : s) files += x.files.size();
-        return {arch_shown_page(root, s, m.rules.rules.layers.empty() ? nullptr : &m.rules.rules),
+        return {arch_shown_page(root, s, m.layers() ? &m.rules : nullptr),
                 std::to_string(files) + (files == 1 ? " file is" : " files are") + " used by a module other than " + (files == 1 ? "its" : "their") + " own"};
     });
 }
