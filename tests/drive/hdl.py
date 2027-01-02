@@ -1705,6 +1705,7 @@ def test_wave_names_once_the_design_comes(t):
     dumps = got.split("sim.vcd: read")[1:]
     t.check("no source yet: not named; asked while the dump is locked, then a frame: named", ["blink.state[1:0] = S_OFF" in d for d in dumps], [False, True])
     # Rows of a kept view: the radix chosen by hand stays, as it does with the design there from the start.
+    t.keep_views()
     os.remove(q + "/blink.v")
     open_it = "workdir:%s;frame;wavewait;" % q
     run(t, open_it + "key:j;key:r;frame;wavedump", q + "/sim.vcd", cwd=q)

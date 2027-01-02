@@ -1301,6 +1301,13 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
 | Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
 
+**A table opens as you left it**: what it is sorted by, its filters and the
+columns hidden are kept for the file (each table of a database, sheet of a
+workbook or array of a file has its own), on this machine, and there when it
+is opened again. They go by the columns' names: in a file whose columns are
+others since, what still fits comes back, and the bottom row says what was
+left out.
+
 The command "Show the CSV or TSV file as a table, or as text" opens the
 same file the other way, beside it.
 

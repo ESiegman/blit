@@ -810,6 +810,7 @@ target_sources(blit PRIVATE
   sysview.cpp
   syntaxtree.cpp
   systrace.cpp
+  tablekept.cpp
   tabletabs.cpp
   tclread.cpp
   tclsession.cpp
@@ -847,6 +848,7 @@ target_sources(blit PRIVATE
   tracensys.cpp
   traceotf2.cpp
   traceperfetto.cpp
+  tracekept.cpp
   traceprofile.cpp
   tracereaders.cpp
   gpuplace.cpp

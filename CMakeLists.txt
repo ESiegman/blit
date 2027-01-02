@@ -977,6 +977,11 @@ if(BLIT_DEV)
     add_executable(blit_statedb_test tests/statedb_test.cpp)
     target_link_libraries(blit_statedb_test PRIVATE blit_core)
     add_test(NAME statedb COMMAND blit_statedb_test)
+    # Tabs as they were left: the store of their views, a table's and a
+    # trace's view written and read again for a changed file (tests/keptviews_test.cpp).
+    add_executable(blit_keptviews_test tests/keptviews_test.cpp src/editor/tablekept.cpp src/editor/tracekept.cpp src/editor/traceview.cpp src/editor/traceindex.cpp)
+    target_link_libraries(blit_keptviews_test PRIVATE blit_core)
+    add_test(NAME keptviews COMMAND blit_keptviews_test)
     # The notes' index: read, kept as the files change, searched by words,
     # tag: and path:, made again when lost (tests/notesdb_test.cpp).
     add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)

@@ -151,7 +151,8 @@ def fresh(t):
     """The project, trusted, with no view kept; its folder."""
     P = t.path("proj")
     shutil.rmtree(P, ignore_errors=True)
-    shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+    t.keep_views()
+    t.forget_views()
     os.makedirs(P + "/.blit/translators")
     t.write("proj/fir.vcd", fir_vcd())
     t.write("proj/gates.vcd", gates_vcd())
@@ -189,8 +190,7 @@ def test_python(t):
     t.check("under the signal", [re.sub(r" = .*", "", l) for l in lines if re.match(r"^[ >]\w+\.", l)], [" tb.clk", " tb.x[15:0]", " tb.y[15:0]", ">translated.half:y"])
     t.check("what came of it", notes(lines), ["half translated 20 different values"])
     t.check("nothing left beside the script (no __pycache__)", sorted(os.listdir(P + "/.blit/translators")), ["half.py"])
-    with open(t.wave_view(P, "fir.vcd")) as f:
-        t.check("kept with the view, its signal written whole", "kept" if '"translate half sig=tb.y"' in f.read() else "not kept", "kept")
+    t.check("kept with the view, its signal written whole", "kept" if '"translate half sig=tb.y"' in t.kept_view("waves", P + "/fir") else "not kept", "kept")
     lines = run(t, P, "fir.vcd", "key:n;key:n;wavedump")
     t.check("there again when the dump is opened again", row(lines, r"translated\."), " translated.half:y = half 29459 of tb.y, 16 bits in accent")
     lines = run(t, P, "fir.vcd", TO_Y + "key:Down;key:d;key:d;frame;wavedump")
@@ -309,7 +309,7 @@ def test_model_matlab(t):
     env = {"BLIT_PROGRAM_DIRS": "", "FAKE_M_LOG": t.path("m.log"), "PATH": t.path("bin")}
     def compare(name):
         lines = run(t, P, "fir.vcd", TO_Y + pick("compare with a model", "fir.m", line % name) + "wavedump", env=env)
-        shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+        t.forget_views()
         return lines
     t.check("neither here", row(compare("fir"), r"model\.fir "), ">model.fir = ! fir.m needs MATLAB or Octave, and neither is installed here in keyword")
     for program, option in (("octave-cli", "--eval"), ("matlab", "-batch")):
@@ -336,7 +336,7 @@ def test_model_numbers(t):
     t.write("proj/golden.txt", "# y\n" + "".join("%.15f\n" % (v / 32768) for v in out))
     t.write("proj/golden.hex", "".join("%04x\n" % (v & 0xffff) for v in out))
     for name in ("golden.txt", "golden.hex"):
-        shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+        t.forget_views()
         lines = run(t, P, "fir.vcd", TO_Y + pick("compare with a model", name, "model %s out=tb.y clk=tb.clk format=Q1.15" % name))
         t.check(name, notes(lines), ["tb.y against %s: 63 samples, 2 samples behind it, no difference" % name])
 
@@ -361,7 +361,7 @@ def test_run_kept(t):
     lines = run(t, P, "fir.vcd", TO_Y + pick("compare with a model", "another", RUN) + "wavedump;command:Waves: keep this run to compare;" + SETTLE + "wavedump")
     t.check("none kept: said", notes(lines), ["Not compared: no run is kept to compare with", "Kept this run to compare"])
     t.check("the one kept this one: its row says so", [l for l in lines if "y_kept" in l][-1], ">compared.y_kept = ! the run kept is this one: run the design again in keyword")
-    shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+    t.forget_views()
     keep = "command:Waves: keep this run to compare;frame;" + rerun(t, P, "late.vcd")
     lines = run(t, P, "fir.vcd", TO_Y + keep + "wavedump")
     t.check("exactly, unless asked: the row differs, and none is added", [row(lines, r"tb\.y").endswith(" differs"), row(lines, r"compared\.")], [True, "no row"])
@@ -393,7 +393,7 @@ def test_run_in_another_tab(t):
         return run(t, P, name, script + TO_Y + pick("compare with a model", "the run kept", line) + "wavedump")
     t.check("lined up with it", [n for n in notes(tab("late.vcd", RUN)) if "against" in n],
             ["tb.y against the run kept (late.vcd): 60 samples, 5 samples ahead of it, no difference; compared up to 596 ns, where the run kept (late.vcd) ends"])
-    shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+    t.forget_views()
     lines = tab("other.vcd")  # (the line as it is offered)
     t.check("a signal the other has not got", [n for n in notes(lines) if "ompared" in n], ["Not compared: tb.y is not in the run kept (other.vcd)"])
     t.check("said in the row", row(lines, r"compared\.y_kept"), ">compared.y_kept = ! tb.y is not in the run kept (other.vcd) in keyword")
@@ -408,7 +408,7 @@ def test_timing_logs(t):
     marks = "violations setup tb.dut.q_reg0.D: 3 ns before CK, needs 5 ns (247 ns to 250 ns); hold tb.dut.q_reg1.D: 6 ns after CK, needs 8 ns (450 ns to 456 ns)"
     for name, log in LOGS.items():
         t.write("proj/%s.log" % name, log)
-        shutil.rmtree(t.state(P, "waves"), ignore_errors=True)
+        t.forget_views()
         lines = run(t, P, "gates.vcd", pick("mark timing violations from a log", name) + "wavedump")
         t.check(name + ": found", notes(lines), [said % name])
         t.check(name + ": marked", re.sub(r"^.*?(violations|$)", r"\1", next(l for l in lines if l.startswith("gates.vcd: "))), marks)

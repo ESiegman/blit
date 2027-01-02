@@ -1198,14 +1198,15 @@ either side are drawn ahead). Tiles not drawn lately are let go past 128
 MB. The cursor and markers are drawn as lines over the tiles, so moving
 them draws no tile again. Nothing is drawn while nothing changes.
 
-**The view is kept** in `waves/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
-worked in (or, for a dump outside it, of the dump's own folder), as
-`DUMP-HASH.json` (data, not Lua; the hash is of the dump's path, so that
-two dumps of one name in two folders each have their own): the rows by their paths, groups, radixes,
+**The view is kept** in [blit's state](install.md#where-blit-keeps-things),
+by the dump's path without its extension (a run's `dump.vcd` and `dump.fst`
+share one): the rows by their paths, groups, radixes,
 fixed points, colours, the names given to values, markers, the cursor
 and the stretch on show. It is written once the view has been changed by hand,
 and it comes back when the dump is opened again; a row whose signal the
 dump no longer has is left out, and the bottom row says how many were.
+A view an older blit kept, a file in the project's `waves/`, is read where
+there is none yet, and left as it is.
 
 ### Captures, protocol decoders and spectrum
 

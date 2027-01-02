@@ -319,9 +319,11 @@ for a project in its state folder, `~/.local/state/blit`
 (`$XDG_STATE_HOME`; `~/Library/Application Support/blit` on a Mac):
 `projects/NAME-HASH/`, named for the project's folder and a hash of its
 whole path, holds its kept profiles, benchmark results, kept builds, ILA
-captures, wave views, GPU dumps and captures, and the files [a build on
+captures, GPU dumps and captures, and the files [a build on
 another machine sent back](remote.md#files-a-build-sends-back). Nothing of that is written
-into the project, so there is nothing to keep out of git.
+into the project, so there is nothing to keep out of git. `state.db` beside
+`projects/` has what blit keeps of files wherever they are: undo histories,
+and how you left a [wave](hdl.md#waves), table or trace tab.
 
 Older blits kept these in the project's own `.blit/` folder. Where that
 folder is there already (`.blit/profiles`, `.blit/bench`, ...), blit goes on

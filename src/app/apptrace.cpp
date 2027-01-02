@@ -12,8 +12,10 @@
 // the correlation id joins (an API call's dispatch or copy, and back); K the span's fields;
 // Enter or gd its source; z zoom to the span; Space folds a group; x hides
 // a track, X shows them all; c the calls between modules as a sequence
-// diagram (tracecalls.hpp); m marks the ruler, M goes back to the mark; Esc lets go of the find,
-// the mark, the fields.
+// diagram (tracecalls.hpp); m and a letter sets a marker at the cursor, ' and
+// the letter goes to it (as in a wave tab), M to the last one set; Esc lets
+// go of the find, the fields. The view is kept for the file (tracekept.hpp)
+// and there when it is opened again.
 #include <cmath>
 #include <memory>
 
@@ -30,11 +32,13 @@
 #include "diagramtab.hpp"
 #include "gpucopies.hpp"
 #include "gpumemory.hpp"
+#include "keptviews.hpp"
 #include "uipaint.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
 #include "tracecalls.hpp"
+#include "tracekept.hpp"
 #include "traceview.hpp"
 #include "wake.hpp"
 
@@ -53,7 +57,9 @@ struct TraceTab {
     bool drag_moved = false;  // this press has moved off its cell
     double drag_from = 0;     // the time it began at
     u32 drag_row = 0, drag_col = 0;
-    bool g_pending = false;   // (g typed: d next goes to the source)
+    char pending = 0;         // (g typed: d next goes to the source; m or ': the letter of a marker next)
+    std::vector<std::string> names;  // (its tracks', as its view is kept by them)
+    std::string plain, kept;  // (its view as JSON: as a trace is first shown, and as last kept)
     bool loading = true;
     int percent = 0;          // (how much of it is read, where its reader says)
     std::string why;          // (it could not be read)
@@ -61,9 +67,30 @@ struct TraceTab {
 
 struct TraceUi {
     float tones[8][4] = {};
+    KeptViews views{KeptTab::kTrace};
+
+    // The trace just read shown as it was left, and what of that it has no more counted.
+    u32 come_back(TraceTab& t, std::string* why) {
+        t.names = trace_track_names(*t.v.ix);
+        t.plain = t.kept = trace_kept_json(t.v, t.names);
+        std::string text;
+        u32 lost = 0;
+        if (views.get(t.v.path, {}, &text, why) && trace_kept_parse(t.v, t.names, text, &lost)) t.kept = trace_kept_json(t.v, t.names);
+        return lost;
+    }
+    // Its view kept, where it is another than the one last kept.
+    void keep(TraceTab& t) {
+        if (!t.v.ix) return;
+        std::string now = trace_kept_json(t.v, t.names);
+        if (now == t.kept) return;
+        t.kept = now;
+        views.put(t.v.path, {}, now == t.plain ? std::string() : std::move(now));
+    }
 };
 
 namespace {
+
+constexpr u32 kTraceMarkerInk = kInkDiagnostic + 3;  // the markers' (the hints' ink, as a wave tab's are)
 
 std::string leaf(std::string_view path) { return std::string(path_base(path)); }
 
@@ -112,6 +139,7 @@ void ProfileFeature::trace_cursor_to(u64 tab, double ns) {
     Doc* const d = docs_.find_doc(tab);
     if (!d || !d->trace || !d->trace->v.ix) return;
     d->trace->v.go_time(ns);
+    traceui_->keep(*d->trace);  // (it may be behind another tab)
     ++d->trace->gen;
     status_.redraw();
 }
@@ -241,6 +269,10 @@ void ProfileFeature::trace_open(const std::string& path) {
                 t.v.ix = std::move(ix);
                 t.v.about = std::move(about);
                 t.v.init();
+                std::string unread;
+                const u32 lost = traceui_->come_back(t, &unread);
+                if (!unread.empty()) status_.notify("The view kept of " + leaf(t.v.path) + " could not be read: " + unread, 1);
+                if (lost) status_.notify(leaf(t.v.path) + " has changed: " + std::to_string(lost) + (lost == 1 ? " track or marker" : " tracks and markers") + " of the view kept of it " + (lost == 1 ? "is" : "are") + " no longer in it");
                 if (!t.v.about.broken.empty()) status_.notify("Not all of " + leaf(t.v.path) + " could be read: " + t.v.about.broken, 1);
             }
             ++t.gen;
@@ -263,6 +295,7 @@ void ProfileFeature::trace_layout(FrameDesc& fd) {
     Font& font = *lk.font;
     const int cw = font.cell_w(), ch = font.cell_h();
     trace_tones(*lk.theme, traceui_->tones);
+    if (const std::string why = traceui_->views.trouble(); !why.empty()) status_.notify("A trace's view could not be kept: " + why, 1);
     for (const auto& [pane, doc] : layout_.front_splits()) {
         if (!doc->trace || fd.popup_count >= std::size(fd.popups)) continue;
         TraceTab& t = *doc->trace;
@@ -280,6 +313,7 @@ void ProfileFeature::trace_layout(FrameDesc& fd) {
             t.key = key;
             if (t.v.ix) {
                 t.v.render(t.grid, cols, rows);
+                traceui_->keep(t);
             } else {
                 t.grid.cols = cols, t.grid.rows = rows;
                 t.grid.cells.assign(static_cast<size_t>(cols) * rows, TraceGridCell{});
@@ -289,7 +323,7 @@ void ProfileFeature::trace_layout(FrameDesc& fd) {
             for (u32 r = 0; r < rows; ++r)
                 for (u32 c = 0; c < cols; ++c) {
                     const TraceGridCell& g = t.grid.cells[static_cast<size_t>(r) * cols + c];
-                    if (g.ch != " ") t.box.put(font, r, c, g.ch, g.ink == 1 ? kInkMuted : g.ink == 2 ? kInkAccent : 0, g.ink == 3 ? Font::kBold : 0);
+                    if (g.ch != " ") t.box.put(font, r, c, g.ch, g.ink == 1 ? kInkMuted : g.ink == 2 ? kInkAccent : g.ink == 4 ? kTraceMarkerInk : 0, g.ink == 3 ? Font::kBold : 0);
                     if (g.tone) t.box.cells[static_cast<size_t>(r) * cols + c] |= kCellSelected | (g.tone < 8 ? static_cast<u32>(g.tone) << kCellDecoShift : 0);
                 }
         }
@@ -397,6 +431,12 @@ void ProfileFeature::trace_paint(const TraceTab& t, u32 after, int left, int top
         }
     }
     flush_busy();
+    if (v.t1 > v.t0)  // (the markers)
+        for (u32 k = 0; k < 26; ++k) {
+            if (!(v.marked & (1u << k))) continue;
+            const double at = (v.marks[k] - v.t0) / (v.t1 - v.t0);
+            if (at >= 0 && at < 1) ui.rect(lx0 + static_cast<int>(std::lround(at * static_cast<double>(lw))), ly0, px, lh, theme.palette[kTraceMarkerInk], 0, 0.85f);
+        }
     if (v.t1 > v.t0) {  // (the cursor)
         const int cx = lx0 + static_cast<int>(std::lround((v.cursor - v.t0) / (v.t1 - v.t0) * static_cast<double>(lw)));
         if (cx >= lx0 && cx < lx0 + lw) ui.rect(cx, ly0, px, lh, accent, 0, 0.85f);
@@ -557,8 +597,19 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
     if (!t.v.ix) return k.key != SDLK_ESCAPE && k.key != SDLK_TAB;  // (nothing to move in yet: its keys are not typed)
     TraceView& v = t.v;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
-    const bool g = t.g_pending;
-    t.g_pending = false;
+    const char pending = std::exchange(t.pending, 0);
+    if (pending == 'm' || pending == '\'') {  // (the marker's letter)
+        if (k.key < SDLK_A || k.key > SDLK_Z || shift) return true;
+        const u32 letter = static_cast<u32>(k.key - SDLK_A);
+        if (pending == 'm') v.set_mark(letter, v.cursor);
+        else if (!(v.marked & (1u << letter))) return status_.notify(std::string("No marker ") + static_cast<char>('a' + letter)), true;
+        else v.go_time(v.marks[letter]);
+        traceui_->keep(t);
+        ++t.gen;
+        status_.redraw();
+        return true;
+    }
+    const bool g = pending == 'g';
     switch (k.key) {
         case SDLK_H: v.pan(shift ? -1.0 : -0.1); break;
         case SDLK_L: v.pan(shift ? 1.0 : 0.1); break;
@@ -592,12 +643,16 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
             break;
         case SDLK_C: trace_calls_pick(); return true;
         case SDLK_M:
-            if (!shift) v.mark = v.cursor;
-            else if (v.mark < 0) return status_.notify("No mark in this trace: m sets one"), true;
-            else v.go_time(v.mark);
+            if (!shift) return t.pending = 'm', true;
+            if (v.last_mark < 0) return status_.notify("No marker in this trace: m and a letter sets one"), true;
+            v.go_time(v.marks[v.last_mark]);
             break;
+        case SDLK_APOSTROPHE:
+            if (shift) return false;
+            t.pending = '\'';
+            return true;
         case SDLK_V: v.range0 = v.range0 >= 0 ? -1 : v.cursor, t.drag_range = false; break;
-        case SDLK_G: t.g_pending = !shift; return true;
+        case SDLK_G: t.pending = shift ? 0 : 'g'; return true;
         case SDLK_D:
             if (!g) return true;
             trace_go_source(t);
@@ -622,12 +677,12 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
         case SDLK_ESCAPE:
             if (v.range0 >= 0) v.range0 = -1;
             else if (!v.find.empty()) v.set_find("");
-            else if (v.mark >= 0) v.mark = -1;
             else if (v.details) v.details = false;
             else return false;
             break;
         default: return !(k.key >= SDLK_A && k.key <= SDLK_Z) ? false : true;  // (letters are its keys, not text)
     }
+    traceui_->keep(t);
     ++t.gen;
     status_.redraw();
     return true;

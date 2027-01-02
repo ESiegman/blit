@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -378,8 +379,37 @@ class Test:
                 base = made[0]
         return os.path.join(base, what, *parts)
 
-    def wave_view(self, project, dump):
-        """Where the view of `dump` (its path in the project) is kept (src/editor/waveview.cpp's wave_view_path)."""
+    def keep_views(self):
+        """The test's blits keep blit's state, tabs' views among it (src/core/keptviews.hpp), as one with a window does."""
+        self.env["BLIT_STATE_DB"] = self.path("state", "state.db")
+
+    def kept_view(self, kind, file, part="", put=None):
+        """The view kept of a file's tab ("waves", "table" or "trace"; of a dump, without its extension), None if there is
+        none; with `put`, that one kept in its place. (No blit running.)"""
+        db = self.path("state", "state.db")
+        if not os.path.exists(db):
+            return None
+        con = sqlite3.connect(db)
+        try:
+            key = (kind, os.path.realpath(file), part)
+            if put is not None:
+                con.execute("UPDATE tab_views SET view = ? WHERE kind = ? AND file = ? AND part = ?", (put, *key))
+                con.commit()
+            row = con.execute("SELECT view FROM tab_views WHERE kind = ? AND file = ? AND part = ?", key).fetchone()
+            return row[0] if row else None
+        finally:
+            con.close()
+
+    def forget_views(self):
+        """No tab's view kept. (No blit running.)"""
+        for end in ("", "-wal", "-shm"):
+            try:
+                os.remove(self.path("state", "state.db" + end))
+            except FileNotFoundError:
+                pass
+
+    def old_wave_view(self, project, dump):
+        """Where blits before kept the view of `dump` (its path in the project), a file (src/editor/waveview.cpp's wave_view_path)."""
         stem = os.path.splitext(dump)[0]
         h = 0xCBF29CE484222325
         for b in stem.encode():
