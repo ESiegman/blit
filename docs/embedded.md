@@ -3096,7 +3096,11 @@ with that in its name). Dividers a project already has are checked by saying
 them: `n=8.6875` (a UART's or SPI's; with `pre=` where there are two),
 `pre=12 low=20 high=16` (I2C), `pre=5 seg1=9 seg2=6` (CAN, in quanta; `seg1`
 is everything from the first quantum to the sample point). An SPI's that are
-faster than the rate said are shown, marked `!`.
+faster than the rate said are shown, marked `!`. A 0 is checked like any other
+number: `pre=1 n=0` on an ATmega's I2C is `TWBR` 0, and where a divider cannot
+be 0 the tab says what it can be. `rise=0` and `fall=0` are edges that take no
+time; left out, the registers are worked out for the longest the
+specification allows.
 
 A peripheral that is not listed is described in `.blit/bus-timing.json`:
 
