@@ -1723,6 +1723,7 @@ std::vector<Leaf> leader_tree() {
 
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
+    cmd("Re", "any machine\xE2\x80\xA6", "Open a machine\xE2\x80\xA6");
     cmd("Rr", "reconnect", "Reconnect to the servers that dropped");
     cmd("Rl", "remote log", "Show the remote log");
     cmd("Rs", "stop agent", "Stop the agent on the server");
@@ -1735,6 +1736,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Rh", "who holds\xE2\x80\xA6", "Who holds a port or device\xE2\x80\xA6");
     cmd("Rz", "disk use", "Show the disk use");
     cmd("Rk", "containers", "Show the containers");
+    cmd("RK", "open a container\xE2\x80\xA6", "Open a container\xE2\x80\xA6");
     cmd("Rw", "throwaway container\xE2\x80\xA6", "Open a throwaway container\xE2\x80\xA6");
     cmd("RW", "close throwaway", "Close the throwaway container");
     cmd("Ro", "ports", "Show the ports");

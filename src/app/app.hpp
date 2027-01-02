@@ -3142,7 +3142,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     int dock_tool();
     bool lab_ready(int kind) const;
     bool lab_built_ok() const;  // the last build went (and none runs)  // a target of that kind can be used here (its tools, or its board plugged in)
-    bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install)
+    bool lab_run(const std::string& command);  // a card's action ("\x04" + a program: offered to install; "\x07" + a host: that machine opened)
     bool lab_scanned() const;
     bool lab_busy() const;  // (tests) the project's targets being looked for
     bool lab_allows(std::string_view command) const;  // the command's kind of target is the project's (or an open file's)

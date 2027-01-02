@@ -15,13 +15,28 @@
 #include <string_view>
 #include <vector>
 
+#include "common.hpp"
+
 namespace blit {
+
+// The machines there are, as the one list of them has them (machines.hpp),
+// each under its heading: ssh's hosts, and the kinds below.
+enum class MachineGroup : u8 { kServers, kContainers, kPods, kJobs, kEnvs, kWsl };
 
 struct HopKind {
     std::string_view scheme;  // "docker": docker://NAME/path
     const char* program;      // what reaches it
     const char* own;          // the variable that names another in its place (the tests' stand-ins)
     const char* called;       // as the remote log says it: "docker exec"
+    const char* what;         // what one is, to a person: "Docker container"
+    MachineGroup group;       // where it is in the list of machines
+    // How the ones there are on a machine are listed: sh, with "$p" the
+    // program and $1 the folder open there ("": none; $2 "quick": nothing
+    // that takes long), or Windows's own program's words. `lister`: the
+    // program that lists them, where it is not the one that reaches them.
+    // (hop_list runs it; machines.hpp and localenvs.hpp read what it says.)
+    const char* list;
+    const char* lister = nullptr;
     // NAME is a batch job's. Its agent is the job's own (two jobs on one
     // node share neither an agent nor the resources its programs run in),
     // and it takes the settings of the machine it was reached from.
@@ -78,6 +93,13 @@ std::string hop_label(std::string_view host);
 std::string hop_program(const HopKind& kind);
 // The machine its program runs on ("login" of "slurm:48211@login"); "" this one, or an ssh host's.
 std::string hop_machine(std::string_view host);
+
+// What a machine is, to a person: "Slurm job's node"; an ssh host's: "ssh".
+std::string_view hop_what(std::string_view host);
+// The command that lists a kind's machines, for the machine they are asked
+// of. Where its program is not there, it prints kHopNone and no more.
+std::vector<std::string> hop_list(const HopKind& kind, const std::string& folder, bool quick = false);
+inline constexpr std::string_view kHopNone = "BLIT-MISSING";
 
 // The command that runs `command` in it, for this machine (its program first,
 // or what $OWN names) or, `there`, for the one it is reached from (through

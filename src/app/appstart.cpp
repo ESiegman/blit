@@ -34,6 +34,7 @@
 #include "amdtools.hpp"
 #include "armtools.hpp"
 #include "app.hpp"
+#include "appremote.hpp"
 #include "appinstance.hpp"
 #include "appleader.hpp"
 #include "appnotes.hpp"
@@ -688,9 +689,9 @@ void App::start_do(size_t i) {
             s.folder_asked = true;
             find_open(kFindFolder);
             break;
-        case kRemote:  // a folder on another machine: the box that opens folders, at the machines ~/.ssh/config names
+        case kRemote:  // a folder on another machine: the list of them, ssh's hosts first
             s.folder_asked = true;
-            find_open(kFindFolder, "ssh://");
+            remote().machines_open(MachineGroup::kServers);
             break;
         case kNotes: notes().open(); break;  // (a window of its own: the page stays)
         case kNote: notes().open(it.recent.path); break;

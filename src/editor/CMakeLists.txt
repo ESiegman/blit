@@ -387,6 +387,7 @@ target_sources(blit PRIVATE
   j1939.cpp
   jobnodes.cpp
   localenvs.cpp
+  machines.cpp
   throwaway.cpp
   kernel.cpp
   kerneldatapy.cpp

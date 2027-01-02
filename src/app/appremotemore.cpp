@@ -2,23 +2,30 @@
 // the connections followed, and the saves): the room left on a machine's
 // disk, looked at as it connects (df, and quota where there is one), said
 // when it runs low; Slurm's interactive allocation, salloc in a terminal
-// whose shell is on the node it was given; a running job's node opened as a
-// machine of its own (slurm://JOB@LOGIN); and files carried between this
+// whose shell is on the node it was given; the one list of the machines there
+// are to open (machines.hpp); and files carried between this
 // machine and another: dropped onto the tree's folder there (uploaded), or
 // "Download…" of the file or folder there that is chosen.
 #include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cstdlib>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
+#include <utility>
 
 #include "amount.hpp"
 #include "appremote.hpp"
 #include "carry.hpp"
 #include "doc.hpp"
+#include "engine.hpp"
+#include "findbox.hpp"
 #include "fsio.hpp"
 #include "hops.hpp"
-#include "jobnodes.hpp"
+#include "machines.hpp"
 #include "mainqueue.hpp"
 #include "missing.hpp"
 #include "paths.hpp"
@@ -117,11 +124,9 @@ void RemoteFeature::salloc() {
     });
 }
 
-// ---------------------------------------------------------------- a job's node
+// ---------------------------------------------------------------- the list of machines
 
-// "Open a job's node…": the user's running batch jobs on the machine of the
-// tab in front (or the folder's), a row a node (jobnodes.hpp), and the folder
-// opened on the one chosen, reached through that machine: slurm://48211@login/...
+// The machine of the tab in front (or the folder's), and the folder on it.
 std::string RemoteFeature::machine_in_front(std::string* there) const {
     std::string at, host;
     if (const Doc* d = docs_.front_doc()) at = d->term ? TermTabs::folder(*d->term) : d->ed.path.empty() ? std::string() : parent_of(d->ed.path);
@@ -131,98 +136,235 @@ std::string RemoteFeature::machine_in_front(std::string* there) const {
     return host;
 }
 
-void RemoteFeature::job_node() {
-    std::string there, host = machine_in_front(&there);
-    // (On a job's node already: the machine it was reached from.)
-    for (const HopKind* k = hop_kind(host); k && k->job; k = hop_kind(host)) host = hop_machine(host);
-    static const std::string looking = "Looking for the jobs running\xE2\x80\xA6";
-    status_.notify(looking);
-    tasks_.host_run(host, {"/bin/sh", "-c", job_nodes_script()}, {}, [this, host, there](int code, const std::string& out, const std::string& err) {
-        status_.unnotify(looking);
-        const std::string where = machine_name(host);
-        const JobNodes jobs = job_nodes_read(out);
-        if (jobs.nodes.empty()) {
-            if (code != 0 && jobs.asked.empty()) return status_.notify("The jobs on " + where + " could not be listed: " + err.substr(0, err.find('\n')), kError);
-            if (jobs.asked.empty()) return status_.notify("No batch system (" + job_systems() + ") is on " + where, kWarn);
-            return status_.notify(jobs.why.empty() ? "No job of yours is running on " + where : "The jobs on " + where + " could not be listed: " + jobs.why, kWarn);
+// "Open a machine…", "Connect to a server…", "Open a container…", "Open a
+// job's node…" and "Open a WSL distribution…": one list (machines.hpp), each
+// at its kind. ssh's hosts are known at once; what each other kind's own
+// program lists is asked of each machine at the same time, and its rows come
+// as it answers, under a heading for each group and machine.
+struct RemoteFeature::Machines {
+    struct Section {
+        MachineGroup group;
+        std::string on;
+        size_t waiting = 0;  // (programs asked that have not answered)
+        std::map<size_t, std::vector<KnownMachine>> found{};  // by the place of the program that listed them, whichever answers first
+    };
+    struct Row {
+        std::string host, folder;
+        enum Does : u8 { kGo, kAddress, kDistributions } does = kGo;  // (kAddress: host is one, as typed; kDistributions: it is a Windows machine, to be asked for its own)
+        bool operator==(const Row&) const = default;
+    };
+    MachineGroup first = MachineGroup::kServers;
+    bool typed_first = false;  // what is typed is a server's name, whatever else has it
+    std::vector<Section> sections;
+    std::map<size_t, MachinesAsked> asked;  // (by place too)
+    size_t places = 0;
+    std::string none;  // why `first` has none, where nothing was asked
+    std::string typed;
+    std::vector<Row> rows;  // (by item; a heading's: empty)
+    std::vector<std::stop_source> looks;
+
+    Section& section(MachineGroup group, const std::string& on) {
+        for (Section& s : sections)
+            if (s.group == group && s.on == on) return s;
+        return sections.emplace_back(Section{.group = group, .on = on});
+    }
+    bool waiting(MachineGroup group) const {
+        return std::ranges::any_of(sections, [&](const Section& s) { return s.group == group && s.waiting; });
+    }
+    // Whether the section to come first, that of the machine in front, is not all in.
+    bool waiting_first() const {
+        const auto s = std::ranges::find(sections, first, &Section::group);
+        return s != sections.end() && s->waiting;
+    }
+    std::vector<MachinesAsked> answers() const {
+        std::vector<MachinesAsked> out;
+        for (const auto& [place, a] : asked) out.push_back(a);
+        return out;
+    }
+    size_t found(MachineGroup group) const {
+        size_t n = 0;
+        for (const Section& s : sections)
+            if (s.group == group)
+                for (const auto& [place, v] : s.found) n += v.size();
+        return n;
+    }
+};
+
+void RemoteFeature::machines_open(std::optional<MachineGroup> at) { machines_list(at, {}); }
+
+void RemoteFeature::machines_list(std::optional<MachineGroup> at, const std::string& wsl_of) {
+    const auto m = std::make_shared<Machines>();
+    m->first = at.value_or(MachineGroup::kServers);
+    m->typed_first = at == MachineGroup::kServers;
+
+    std::vector<std::string> named = ssh_hosts();
+    for (const auto& [name, h] : workspace_.config().remote_hosts) named.push_back(name);
+    std::vector<std::string> connected;
+    for (const std::shared_ptr<Remote>& r : Remote::all()) {
+        if (hop_host(r->host())) continue;
+        named.push_back(r->host());
+        if (r->state() == Remote::kReady) connected.push_back(r->host());
+    }
+    m->section(MachineGroup::kServers, {}).found[0] = server_machines(workspace_.recent_remote_folders(), named);
+
+    // The machines asked: the one in front, with the one it is reached from
+    // (a job's node is asked for its containers alone), this one, and those
+    // connected.
+    std::string there;
+    const std::string front = machine_in_front(&there);
+    std::vector<std::string> on;
+    const auto add = [&](const std::string& host) {
+        if (std::ranges::find(on, host) == on.end()) on.push_back(host);
+    };
+    std::string base = front;
+    for (const HopKind* k = hop_kind(base); k; k = hop_kind(base)) {
+        if (k->job) add(base);
+        base = hop_machine(base);
+    }
+    const HopKind* const in_front = hop_kind(front);
+    const bool on_job = in_front && in_front->job;
+    if (!wsl_of.empty()) add(wsl_of);
+    add(base);
+    add({});
+    for (const std::string& h : connected) add(h);
+    const std::vector<std::string> windows = windows_hosts();
+    const auto is_windows = [&](const std::string& h) { return !h.empty() && !hop_host(h) && (std::ranges::find(windows, h) != windows.end() || windows_system(remote_system(remote_path(h, "/")))); };
+    const bool wsl = m->first == MachineGroup::kWsl;
+    if (wsl && !std::ranges::any_of(on, is_windows) && wsl_of.empty()) {
+        if (windows.size() == 1) add(windows[0]);  // (the one there is: connected to for its distributions)
+        else if (!base.empty() && !remote_system(remote_path(base, "/")).empty()) m->none = machine_name(base) + " is not a Windows machine: WSL is Windows's";
+        else if (windows.empty()) m->none = "A WSL distribution is opened through its Windows machine: open a folder there first (ssh://BOX/C:/Users/me)";
+    }
+
+    machines_ = m;
+    for (const std::string& host : on) {
+        const HopKind* const node = hop_kind(host);
+        const bool box = is_windows(host) || host == wsl_of;
+        for (const HopKind& k : hop_kinds()) {
+            if (k.windows != (box && !host.empty()) || (node && k.group != MachineGroup::kContainers)) continue;
+            // (A job's nodes have the files of the machine it was sent from.)
+            const bool same = host == front || (k.job && on_job && host == base);
+            machines_ask(m, k, host, same ? there : std::string());
         }
-        std::vector<std::string> rows, notes, paths;
-        u32 ids = 0, names = 0;  // (each a column)
-        for (const JobNode& j : jobs.nodes) ids = std::max(ids, width_of(j.id)), names = std::max(names, width_of(j.name));
-        for (const JobNode& j : jobs.nodes) {
-            rows.push_back(j.id + std::string(ids - width_of(j.id) + 2, ' ') + j.name + std::string(names - width_of(j.name) + 2, ' ') + j.node);
-            notes.push_back(j.note);
-            paths.push_back(j.at + (host.empty() ? "" : "@" + host) + (there.empty() ? "/" : there));
-        }
-        status_.choose("Open the node of a job on " + where, std::move(rows), [this, paths](int i) {
-            if (i >= 0 && static_cast<size_t>(i) < paths.size()) session_.open_project(paths[static_cast<size_t>(i)]);
-        });
-        status_.find_notes(std::move(notes));
+    }
+    // (The Windows machines blit has been to, not asked unless they are chosen: each would be connected to.)
+    for (const std::string& h : windows)
+        if (std::ranges::find(on, h) == on.end()) m->section(MachineGroup::kWsl, {}).found[0].push_back({h, {}, h, "Windows machine: look for its distributions"});
+
+    input_.find_live_items("Open a machine", [this, m](const std::string& typed) {
+        m->typed = typed;
+        machines_ = m;
+        machines_show(m);
+    }, [this, m](int i) { machines_chosen(m, i); });
+    status_.choose_typed([this](const std::string& typed) -> std::string {
+        const std::string address = machine_address(typed);
+        if (address.empty()) return "Type a host (me@box), or an address (docker://NAME, k8s://POD)";
+        input_.find_box_typed(FindBox::kFindFolder, address);
+        return {};
+    });
+    status_.choose_dropped([this, m] {
+        for (std::stop_source& s : m->looks) s.request_stop();
+        if (machines_ == m) machines_.reset();
     });
 }
 
-// ---------------------------------------------------------------- a distribution in WSL
-
-// "Open a WSL distribution…": those of the Windows machine of the tab in
-// front (or the folder's; else of a Windows machine blit has been on), a row
-// each, opened at its user's home, and a second row for the folder in front,
-// which it has under /mnt: wsl://Ubuntu@box/home/me, reached through box.
-void RemoteFeature::wsl_open() {
-    std::string there, host = machine_in_front(&there);
-    // (In a distribution already: the machine it is on.)
-    if (const HopKind* k = hop_kind(host); k && k->windows) host = hop_machine(host), there.clear();
-    if (!host.empty()) return wsl_list(host, there);
-    const std::vector<std::string> hosts = windows_hosts();
-    if (hosts.empty()) return status_.notify("A WSL distribution is opened through its Windows machine: open a folder there first (ssh://BOX/C:/Users/me)", kWarn);
-    if (hosts.size() == 1) return wsl_list(hosts[0], {});
-    status_.choose("The Windows machine whose WSL distribution to open", hosts, [this, hosts](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < hosts.size()) wsl_list(hosts[static_cast<size_t>(i)], {});
-    });
+// A kind's machines on one machine asked for, on a worker.
+void RemoteFeature::machines_ask(const std::shared_ptr<Machines>& m, const HopKind& kind, const std::string& on, const std::string& there) {
+    ++m->section(kind.group, on).waiting;
+    const size_t place = ++m->places;
+    m->looks.push_back(tasks_.job([this, m, place, k = &kind, on, there](const std::stop_token& stop) -> std::function<void()> {
+        std::string out, err, why;
+        int code = 0;
+        MachinesFound f;
+        if (engine_capture(on, hop_list(*k, there, true), {}, 30'000, stop, &out, &err, &code, &why)) f = machines_read(*k, on, there, code, out, err);
+        else f.why = why.empty() ? std::string("it gave no list") : why.substr(0, why.find('\n'));
+        return [this, m, place, k, on, f = std::move(f)]() mutable {
+            if (machines_ != m) return;  // (closed since, or another opened)
+            Machines::Section& s = m->section(k->group, on);
+            --s.waiting;
+            m->asked[place] = {k, machine_name(on), f.missing, f.machines.size(), f.why};
+            s.found[place] = std::move(f.machines);
+            machines_show(m);
+        };
+    }));
 }
 
-void RemoteFeature::wsl_list(const std::string& host, const std::string& there) {
-    status_.notify("Looking for the WSL distributions on " + machine_name(host) + "\xE2\x80\xA6");
-    tasks_.host_run(host, {"wsl.exe", "--list", "--verbose"}, {}, [this, host, there](int, const std::string& out, const std::string& err) {
-        const std::string where = machine_name(host);
-        const std::vector<WslDistro> all = wsl_list_parse(out);
-        if (all.empty()) {
-            if (!windows_system(remote_system(remote_path(host, "/")))) {
-                const bool up = !remote_system(remote_path(host, "/")).empty();
-                return status_.notify(up ? where + " is not a Windows machine: WSL is Windows's" : "The WSL distributions on " + where + " could not be listed: " + err.substr(0, err.find('\n')), kWarn);
-            }
-            if (err.contains("cannot find")) return status_.notify("WSL is not installed on " + where + " (wsl --install, in a terminal there)", kWarn);
-            return status_.notify("No WSL distribution is installed on " + where + " (wsl --install -d Ubuntu, in a terminal there)", kWarn);
-        }
-        // (The folder in front, but not a home or a drive whole: the distribution's own home is the row above it.)
-        const std::string mounted = std::ranges::count(there, '/') > 2 && there != "/~" ? wsl_mounted(there) : std::string();
-        std::vector<std::string> rows, notes;
-        std::vector<std::pair<std::string, std::string>> to;  // (the machine it is to blit, and the folder: "", its home)
-        for (const WslDistro& d : all) {
-            const std::string at = "wsl:" + d.name + "@" + host;
-            rows.push_back(d.name);
-            notes.push_back(d.state + ", WSL " + std::to_string(d.version) + (d.usual ? ", the default" : ""));
-            to.emplace_back(at, "");
-            if (mounted.empty()) continue;
-            rows.push_back(d.name + "  " + mounted);
-            notes.push_back("the folder in front");
-            to.emplace_back(at, mounted);
-        }
-        status_.choose("Open a WSL distribution on " + where, std::move(rows), [this, to](int i) {
-            if (i < 0 || static_cast<size_t>(i) >= to.size()) return;
-            const auto& [at, folder] = to[static_cast<size_t>(i)];
-            if (!folder.empty()) {
-                session_.open_project(remote_path(at, folder));
-                return;
-            }
-            status_.notify("Connecting to " + machine_name(at) + "\xE2\x80\xA6");
-            tasks_.host_run(at, {"/bin/sh", "-c", "cd && pwd"}, {}, [this, at](int home_code, const std::string& home, const std::string& why) {
-                if (home_code != 0 || !home.starts_with('/')) return status_.notify("Could not open " + machine_name(at) + ": " + why.substr(0, why.find('\n')), kError);
-                session_.open_project(remote_path(at, home.substr(0, home.find('\n'))));
-            });
-        });
-        status_.find_notes(std::move(notes));
-    });
+// The list's rows as they are now, the one it is on kept as others come.
+void RemoteFeature::machines_show(const std::shared_ptr<Machines>& m) {
+    using Row = Machines::Row;
+    const std::string address = machine_address(m->typed);
+    const FindBox& box = input_.find_state();
+    if (!status_.find_open() || box.mode != FindBox::kFindPick) return;  // (under a question of ssh's: shown with the next that comes)
+    const bool looking = m->waiting_first() || (m->waiting(m->first) && !m->found(m->first));
+    if (looking && m->typed.empty()) return input_.find_wait("Looking for " + str_lower(machine_heading(m->first, {})) + "\xE2\x80\xA6");  // (Enter would otherwise take another kind's first row)
+    Row was;
+    if (box.sel > 0 && box.sel < box.entries.size() && box.entries[box.sel].index < m->rows.size()) was = m->rows[box.entries[box.sel].index];
+
+    m->rows.clear();
+    std::vector<std::string> items, notes;
+    std::vector<bool> heads;
+    const auto row = [&](std::string text, std::string note, Row r, bool head = false) {
+        items.push_back(std::move(text));
+        notes.push_back(std::move(note));
+        heads.push_back(head);
+        m->rows.push_back(std::move(r));
+    };
+    // (What is typed, as an address: it goes unless it could be a few letters of a row's.)
+    if (!address.empty() && (m->typed_first || m->typed.find_first_of("@/") != std::string::npos)) {
+        const std::string name(str_trim(m->typed, " \t"));
+        if (std::ranges::none_of(m->sections, [&](const Machines::Section& s) { return std::ranges::any_of(s.found, [&](const auto& v) { return std::ranges::contains(v.second, name, &KnownMachine::name); }); }))
+            row(name, "as typed: " + std::string(hop_scheme(address) ? hop_scheme(address)->what : "ssh"), {address, {}, Row::kAddress});
+    }
+    std::vector<const Machines::Section*> order;
+    for (const Machines::Section& s : m->sections) order.push_back(&s);
+    std::ranges::stable_sort(order, {}, [&](const Machines::Section* s) { return s->group == m->first ? -1 : static_cast<int>(s->group); });
+    const bool others = std::ranges::any_of(m->sections, [](const Machines::Section& s) { return !s.on.empty(); });
+    for (const Machines::Section* s : order) {
+        // (Those its programs could not list, for a reason of their own: said under its rows.)
+        std::vector<std::string> unlisted;
+        for (const auto& [place, a] : m->asked)
+            if (a.kind->group == s->group && a.on == machine_name(s->on))
+                if (std::string why = machines_unlisted(a); !why.empty()) unlisted.push_back(std::move(why));
+        if (unlisted.empty() && std::ranges::all_of(s->found, [](const auto& v) { return v.second.empty(); })) continue;
+        const bool server = s->group == MachineGroup::kServers, unasked = s->group == MachineGroup::kWsl && s->on.empty();
+        row(machine_heading(s->group, server || unasked ? std::string() : machine_name(s->on)), {}, {}, true);
+        // (The machine on the row too: the headings go as something is typed.)
+        const std::string on = server || unasked || (s->on.empty() && !others) ? std::string() : "  on " + machine_name(s->on);
+        for (const auto& [place, v] : s->found)
+            for (const KnownMachine& x : v) row(x.name + on, x.note, {x.host, x.folder, unasked ? Row::kDistributions : Row::kGo});
+        for (std::string& why : unlisted) row(std::move(why), {}, {}, true);
+    }
+
+    size_t at = items.size();
+    if (!was.host.empty())
+        for (size_t i = 0; i < m->rows.size(); ++i)
+            if (m->rows[i] == was) at = i;
+    if (at == items.size()) input_.find_state().sel = 0;
+    input_.find_headings(heads);
+    status_.find_set_items(items);
+    if (at < items.size()) input_.find_set_rows(std::move(items), at);
+    status_.find_notes(std::move(notes));
+
+    // What is still asked; then why there is none of the kind wanted.
+    const bool more = std::ranges::any_of(m->sections, [](const Machines::Section& s) { return s.waiting > 0; });
+    std::string none = m->found(m->first) ? std::string() : m->none.empty() ? machines_none(m->first, m->answers()) : m->none;
+    if (!none.empty() && !m->waiting(m->first)) status_.find_ask_footer(none, true);
+    else status_.find_ask_footer(more ? "Looking for more machines\xE2\x80\xA6" : "");
 }
+
+void RemoteFeature::machines_chosen(const std::shared_ptr<Machines>& m, int i) {
+    for (std::stop_source& s : m->looks) s.request_stop();
+    if (machines_ == m) machines_.reset();
+    if (i < 0 || static_cast<size_t>(i) >= m->rows.size()) return;
+    const Machines::Row r = m->rows[static_cast<size_t>(i)];
+    if (r.host.empty()) return;
+    if (r.does == Machines::Row::kAddress) return input_.find_box_typed(FindBox::kFindFolder, r.host);
+    if (r.does == Machines::Row::kDistributions) return machines_list(MachineGroup::kWsl, r.host);
+    if (r.folder.empty()) return machine_go(r.host);
+    session_.open_project(remote_path(r.host, r.folder));
+}
+
+void RemoteFeature::machine_go(const std::string& host) { input_.find_box_typed(FindBox::kFindFolder, remote_prefix(host) + "/~/"); }
 
 // ---------------------------------------------------------------- files carried
 

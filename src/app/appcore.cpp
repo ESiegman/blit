@@ -440,6 +440,7 @@ struct App::Lent final : AppCore {
         app.panel_show_tab(0);
     }
     std::vector<std::string> recent_folders() override { return app.recent_folders(); }
+    std::vector<std::string> recent_remote_folders() override { return app.recent_remote_folders(); }
     bool windowed() override { return app.win_ != nullptr; }
     const std::string& notes_window() override { return app.notes_dir_; }
     const NoteFolders& notes_folders() override { return app.notes().folders(); }
