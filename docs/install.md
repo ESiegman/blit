@@ -318,7 +318,7 @@ installs (grammars, local history, plugins) in `~/.local/share/blit`
 for a project in its state folder, `~/.local/state/blit`
 (`$XDG_STATE_HOME`; `~/Library/Application Support/blit` on a Mac):
 `projects/NAME-HASH/`, named for the project's folder and a hash of its
-whole path, holds its kept profiles, benchmark results, size maps, ILA
+whole path, holds its kept profiles, benchmark results, kept builds, ILA
 captures, wave views, GPU dumps and captures, and the files [a build on
 another machine sent back](remote.md#files-a-build-sends-back). Nothing of that is written
 into the project, so there is nothing to keep out of git.

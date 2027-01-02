@@ -429,6 +429,7 @@
 -- blit.opt.bench.runs = 10                -- the fewest timed runs of each command
 -- blit.opt.bench.seconds = 3              -- more runs of a quick command, until they took this many seconds (1,000 runs at most)
 -- blit.opt.build.provenance = true        -- each run of a task or script kept with its commit, inputs and outputs, for "Where did this file come from?"
+-- blit.opt.build.kept_mb = 1024           -- the most the builds kept to compare later ones with take, in MB, for each project: those of no commit go first, then the oldest commits' (0: none are kept)
 -- blit.opt.build.results_mb = 2048        -- the most the files kept with finished runs take, in MB, for each project: the oldest run's go first, a pinned run's never (0: none are kept)
 
 ---------------------------------------------------------------- tests

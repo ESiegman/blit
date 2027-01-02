@@ -67,7 +67,7 @@ public:
     using BinCompareTab::BinCompareTab;
 
     std::string keys() const override {
-        return "c " + std::string(c_ ? "another file" : "chooses the other file") + " \xC2\xB7 Enter opens a difference \xC2\xB7 o opens the other \xC2\xB7 / filters \xC2\xB7 T as a table";
+        return "c " + std::string(c_ ? "another build" : "chooses the other build") + " \xC2\xB7 Enter opens a difference \xC2\xB7 o opens the other \xC2\xB7 / filters \xC2\xB7 T as a table";
     }
 
     void put(std::string name, std::shared_ptr<const BinFile> other) override {
@@ -76,16 +76,15 @@ public:
         start(std::move(name), std::move(other), {});
     }
 
-    void put_file(const std::string& path) override {
-        const std::string name(path_base(path));
-        reading_ = "Reading " + name + "\xE2\x80\xA6", failed_.clear();
-        other_path_ = path, filter_.clear();
-        start(name, nullptr, path);
+    void against(const EarlierBuild& b) override {
+        reading_ = "Reading " + b.name + "\xE2\x80\xA6", failed_.clear();
+        other_path_ = b.path, other_name_ = b.name, filter_.clear();
+        start(b.name, nullptr, b.path);
     }
 
     void carry(const BinTab& tab) override {
         const auto& was = static_cast<const Compare&>(tab);
-        if (!was.other_path_.empty()) put_file(was.other_path_);
+        if (!was.other_path_.empty()) against({.path = was.other_path_, .name = was.other_name_});
         else if (was.c_) put(was.c_->name, was.c_->other);
         filter_ = was.filter_;
     }
@@ -95,7 +94,7 @@ public:
         rows_.clear();
         if (!reading_.empty() || !failed_.empty()) p.line_of(reading_.empty() ? failed_ : reading_, kBinMuted);
         if (!c_) {
-            if (reading_.empty()) p.line_of("c chooses the file to compare " + v_.name + " with: an earlier build of it, another image", kBinMuted);
+            if (reading_.empty()) p.line_of("c chooses what to compare " + v_.name + " with: an earlier build of it, kept or built from a commit, or another file", kBinMuted);
             return;
         }
         const Compared& c = *c_;
@@ -157,9 +156,7 @@ public:
         if (k.shift && k.key != '/') return false;
         switch (k.key) {
             case 'c':
-                v_.host.ask_file("Compare " + v_.name + " with", [this](const std::string& path) {
-                    if (!path.empty()) put_file(path);
-                });
+                v_.host.earlier("Compare", "Compare " + v_.name + " with");
                 return true;
             case 'o':
                 if (!other_path_.empty()) v_.host.open(other_path_);
@@ -251,7 +248,7 @@ private:
     }
 
     std::shared_ptr<const Compared> c_;
-    std::string reading_, failed_, filter_, other_path_;
+    std::string reading_, failed_, filter_, other_path_, other_name_;
     std::vector<Row> rows_;
     u32 open_ = ~0u;
     u64 asked_ = 0;

@@ -222,6 +222,7 @@ target_sources(blit PRIVATE
   moduleusetext.cpp
   moduleuseyosys.cpp
   ppk2.cpp
+  sourcegit.cpp
   sourcestate.cpp
   sysblocks.cpp
   sysblocksdraw.cpp
@@ -393,6 +394,7 @@ target_sources(blit PRIVATE
   jobnodes.cpp
   localenvs.cpp
   throwaway.cpp
+  keptbuilds.cpp
   kernel.cpp
   kerneldatapy.cpp
   kerneldatar.cpp

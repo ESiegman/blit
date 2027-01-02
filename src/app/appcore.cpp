@@ -2578,7 +2578,7 @@ struct App::Features {
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core, core};
     AsicFlowFeature asic_flow{fpga_runs, floorplan, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core, core};
-    BinaryFeature binary{core, core, core, core, core, core, core, core, core};
+    BinaryFeature binary{core, core, core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
     GraphicsFeature graphics{core, core, core, core, core, core, core, core, core};

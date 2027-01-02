@@ -16,16 +16,16 @@ namespace {
 
 constexpr size_t kMostLines = 6;  // (of one change, shown; the table has all)
 
-class Abi : public BinAbiTab {
+class Abi : public BinTab {
 public:
-    using BinAbiTab::BinAbiTab;
+    using BinTab::BinTab;
 
     std::string keys() const override {
-        return "c an older file \xC2\xB7 g a commit \xC2\xB7 m the checker \xC2\xB7 Enter its source \xC2\xB7 o as it was \xC2\xB7 v " + std::string(all_ ? "only what breaks" : "all") + " \xC2\xB7 / filters \xC2\xB7 T as a table";
+        return "c an older build \xC2\xB7 m the checker \xC2\xB7 Enter its source \xC2\xB7 o as it was \xC2\xB7 v " + std::string(all_ ? "only what breaks" : "all") + " \xC2\xB7 / filters \xC2\xB7 T as a table";
     }
 
-    void put_file(const std::string& path, const std::string& name, const std::string& root) override {
-        other_ = path, name_ = name.empty() ? std::string(path_base(path)) : name, root_ = root;
+    void against(const EarlierBuild& b) override {
+        other_ = b.path, name_ = b.name, root_ = b.sources, built_in_ = b.built_in;
         filter_.clear();
         start();
     }
@@ -33,7 +33,7 @@ public:
     void carry(const BinTab& tab) override {
         const auto& was = static_cast<const Abi&>(tab);
         checker_ = was.checker_, all_ = was.all_, filter_ = was.filter_;
-        other_ = was.other_, name_ = was.name_, root_ = was.root_;
+        other_ = was.other_, name_ = was.name_, root_ = was.root_, built_in_ = was.built_in_;
         r_ = was.r_;
         if (!other_.empty()) start();
     }
@@ -44,8 +44,7 @@ public:
             if (busy_.empty() && failed_.empty()) {
                 p.line_of("Whether a program built against an older build of " + v_.name + " still runs with this one", kBinPlain);
                 p.end();
-                p.line_of("  c  against another file: the older build", kBinMuted);
-                p.line_of("  g  against a commit: blit builds it in a copy of the repository", kBinMuted);
+                p.line_of("  c  against an older build: one kept, a commit (built in a copy of the repository), or any file", kBinMuted);
             }
             checkers(p);
             return;
@@ -74,11 +73,7 @@ public:
         if (k.shift && k.key != '/') return false;
         switch (k.key) {
             case 'c':
-                v_.host.ask_file("Check " + v_.name + " against the older build", [this](const std::string& path) {
-                    if (!path.empty()) put_file(path, {}, {});
-                });
-                return true;
-            case 'g': return v_.host.earlier(), true;
+            case 'g': return v_.host.earlier("ABI", "Check the ABI of " + v_.name + " against"), true;
             case 'm': return choose(), true;
             case 'v': return all_ = !all_, v_.refresh(BinView::kHead), true;
             case '/':
@@ -155,7 +150,7 @@ private:
         const AbiChecker& c = abi_checkers()[checker()];
         busy_ = "Comparing with " + name_ + ", by " + c.name + "\xE2\x80\xA6", failed_.clear();
         if (v_.front() == "ABI") v_.refresh();
-        AbiSide now{v_.path, v_.name, v_.file, v_.host.root()}, was{other_, name_ == v_.name ? "the older " + name_ : name_, nullptr, root_.empty() ? v_.host.root() : root_};
+        AbiSide now{v_.path, v_.name, v_.file, v_.host.root()}, was{other_, name_ == v_.name ? "the older " + name_ : name_, nullptr, root_.empty() ? v_.host.root() : root_, built_in_};
         v_.host.work([this, asked, &c, now = std::move(now), was = std::move(was), dir = v_.host.scratch()](std::stop_token stop) mutable -> std::function<void()> {
             std::string why, bytes;
             BinInput in;
@@ -197,6 +192,7 @@ private:
 
     std::shared_ptr<const AbiReport> r_;
     std::string other_, name_, root_;  // the older build: its file, what it is called, its sources' folder
+    std::vector<std::string> built_in_;  // (EarlierBuild's)
     std::string busy_, failed_, filter_;
     size_t checker_ = ~size_t{0};      // (past the last: the first that is installed)
     bool all_ = true;
