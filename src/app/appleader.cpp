@@ -1616,6 +1616,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pr", "record", "Record a profile of the Profile tab's program");
     cmd("pm", "memory", "Record a memory profile of the Profile tab's program");
     cmd("ph", "live heap map\xE2\x80\xA6", "Run the program with a live heap map\xE2\x80\xA6");
+    cmd("pd", "compare heap maps\xE2\x80\xA6", "Compare with another heap map\xE2\x80\xA6");
     cmd("pw", "waiting", "Record a profile of the Profile tab's program's waiting");
     cmd("pa", "attach\xE2\x80\xA6", "Attach the profiler to a running program\xE2\x80\xA6");
     cmd("pC", "causal (Coz)\xE2\x80\xA6", "Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6");

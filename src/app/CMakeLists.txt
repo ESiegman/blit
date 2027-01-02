@@ -167,6 +167,7 @@ add_executable(blit
   apphdlpkg.cpp
   apphdlvhdl.cpp
   apphdlwave.cpp
+  appheapkept.cpp
   appheapmap.cpp
   appheaptrace.cpp
   apphex.cpp

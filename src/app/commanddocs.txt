@@ -177,6 +177,7 @@ Compare two memory snapshots… -- Shows which bytes and variables changed betwe
 Compare utilization by module with… -- Shows which modules grew or shrank against an earlier build or another report.
 Compare with a profile… -- Shows what got slower or faster against another profile.
 Compare with another file… -- Compares the file in front with another one you choose.
+Compare with another heap map… -- Shows who holds more or less memory than in another kept run of a live heap map.
 Compare with disk -- Compares the text in front with the file as it is on disk.
 Compile this file -- Compiles the file in front with its own command and lists its problems.
 Configure the project (Kconfig) -- Shows an ESP-IDF project's Kconfig options in a tab, to change them.

@@ -139,9 +139,9 @@ DOMAINS = {
         devicetree dtpins dtpinrules dtpinload dtassign dtfind dtschematic dtview appdevicetree pinuse pinproject pinlist apppinlist applfs appmcuboot appmemmap apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi plotcsv apposcilloscope apprails appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture simboard simmodels simscript boardrun boardsim simlink simrenode simqemu appboardsim
         hwlayer hostlogic boardcalls calllink gdbpacket probemem probeserver apphostlogic gdblink gdbtarget simcompare simcomparerun appsimcompare
         appprov appstreamhealth""",
-    "debug": """valgrind precision precisionherbgrind precisionverrou precisionview stepcheck langdebug debugtext coredumps programlook debugformat heapdraw heapfile heapmap heaptarget gpumemory debugger vecregs logpoints lockorder dap crash hungstacks heaptrace bundle bundleclean bundledap bundlemake stoprecord stopjson
+    "debug": """valgrind precision precisionherbgrind precisionverrou precisionview stepcheck langdebug debugtext coredumps programlook debugformat heapdraw heapfile heapkept heapmap heaptarget gpumemory debugger vecregs logpoints lockorder dap crash hungstacks heaptrace bundle bundleclean bundledap bundlemake stoprecord stopjson
         mpilaunch mpioutput mpiwait mpiwaitdraw mpivalues appmpi appmpimap appmpivalues
-        appbundle appdebug appdebugdata appprecision appstepcheck appdebugview appcrash appblitcrash appheapmap appheaptrace appstack appqemu applibfuzz libfuzz
+        appbundle appdebug appdebugdata appprecision appstepcheck appdebugview appcrash appblitcrash appheapkept appheapmap appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
     # Formal specifications (Quint, TLA+, Alloy): an adapter for each checker,
     # their one report, the runs that break a property as steps and drawn.
