@@ -207,7 +207,7 @@ def test_a_missing_tool_is_named(t):
     subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" candump cansend my-spi', "sh", t.here, t.path("rest")], check=True)
     t.env["PATH"] = t.path("rest")
     b = t.blit(p + "/main.c")
-    b("workdir:%s;%s;messagewait:python3 has no spidev (pip install spidev)" % (p, pick("Run a packet sequence…", "flash")))
+    b("workdir:%s;%s;messagewait:spidev is not installed" % (p, pick("Run a packet sequence…", "flash")))
     b("%s;messagewait:my-spi is not installed" % pick("Run a packet sequence…", "own"))
     b("%s;messagewait:candump is not installed" % pick("Run a packet sequence…", "bus"))
     t.check("nothing reached a device", heard(t), [])

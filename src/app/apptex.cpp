@@ -18,6 +18,7 @@
 #include "strutil.hpp"
 #include "fsio.hpp"
 #include "hops.hpp"
+#include "missing.hpp"
 #include "pdftabs.hpp"
 #include "remote.hpp"
 #include "tex.hpp"
@@ -215,7 +216,7 @@ void PdfFeature::tex_forward_in(const std::string& root, const std::string& plac
              [this, root, pdf](int code, const std::string& out, const std::string& err) {
                  SyncView v;
                  if (code != 0 || !synctex_view_read(out, &v)) {
-                     return status_.notify(code == 127 || err.find("not found") != std::string::npos ? "No synctex program on the PATH" + on_host(root) + " (TeX Live's)"
+                     return status_.notify(code == 127 || err.find("not found") != std::string::npos ? not_installed("synctex", host_of(root)) + " (TeX Live's)"
                                                                                                : "SyncTeX has no place for this line (built with -synctex=1?)",
                                    1);
                  }

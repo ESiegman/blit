@@ -11,6 +11,7 @@
 #include "config.hpp"
 #include "devicedesk.hpp"
 #include "farm.hpp"
+#include "missing.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -106,6 +107,9 @@ void FarmFeature::look(bool by_hand, std::function<void()> then) {
             ui->due_ns = now_ns() + kAgainNs;
             fill();
             if (std::exchange(ui->again, false)) return look(true);
+            // (Opened, and no farm's client is here: each offered.)
+            if (ui->by_hand && std::ranges::none_of(ui->farms, &FarmSeen::there))
+                for (const FarmSeen& seen : ui->farms) missing_note(seen.kind->program, {});
             ui->by_hand = false;
             for (const auto& t : std::exchange(ui->then, {})) t();
         });

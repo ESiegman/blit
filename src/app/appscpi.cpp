@@ -87,8 +87,8 @@ std::string vcd_name(const std::string& q) {
 
 }  // namespace
 
-ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, DeviceAccess& devices, WriteAccess& writes)
-    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), devices_(devices), writes_(writes) {
+ScpiFeature::ScpiFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, DeviceAccess& devices, WriteAccess& writes, PythonAccess& python)
+    : docs_(docs), panels_(panels), status_(status), workspace_(workspace), devices_(devices), writes_(writes), python_(python) {
     devices_.devices().holder({
         .name = "scpi",
         .claims =
@@ -273,8 +273,16 @@ void ScpiFeature::connect_to(const std::string& typed) {
     u->lines.emplace_back("> *IDN?", 3);
     panels_.view_open(&u->tab, ("Instrument: " + typed).c_str());
     tabs_[u->tab] = u;
-    start(u);
     fill(*u);
+    if (a.kind != ScpiAddress::kVisa) return start(u);
+    const std::string* const root = workspace_.open_folder();
+    u->over = true;  // (not connecting yet)
+    python_.python_exe_when(root ? *root : std::string(), [this, w = std::weak_ptr<ScpiUi>(u)](const std::string& python) {
+        const std::shared_ptr<ScpiUi> x = w.lock();
+        if (!x || !panels_.tab_open(x->tab)) return;
+        x->addr.python = python;
+        start(x);
+    });
 }
 
 void ScpiFeature::fill(ScpiUi& u) {

@@ -81,6 +81,16 @@ struct BinKey {
     u32 ref = BinPage::kNoRef;  // that line's
 };
 
+// An earlier build to compare a file with: one kept as it was made, what a
+// commit builds, or any file.
+struct EarlierBuild {
+    std::string path = {};  // the program ("": its linker's map alone was kept)
+    std::string map = {};  // that map (the one beside a program is found there)
+    std::string name = {};  // what it is called: "fw.elf at a1b2c3d"
+    std::string sources = {};  // the folder its sources are in, or a commit's tree (git_address; "": the project's)
+    std::vector<std::string> built_in = {};  // the folders it may have been built in, which `sources` is as it was
+};
+
 // What the inspector asks of the window it is in. (A test's own does it without one.)
 class BinHost {
 public:
@@ -104,9 +114,11 @@ public:
     virtual void table(const std::string& title, std::string tsv) = 0;                      // rows as a table tab
     virtual std::string scratch() = 0;                                                     // a folder to write in
     virtual std::string root() = 0;                                                        // the project's folder ("": none)
-    // This file as an earlier commit builds it: the commit chosen, built in
-    // a copy of the repository, then given to the ABI tab (BinAbiTab::put_file).
-    virtual void earlier() = 0;
+    // An earlier build of this file chosen, the one way every tab that
+    // compares two builds asks for one (appbinearlier.cpp): of those kept, a
+    // commit to build, or any file. It is given to the tab named (BinTab::against),
+    // at once or once it is built.
+    virtual void earlier(const std::string& tab, const std::string& prompt) = 0;
     virtual void problems(const std::string& title, std::vector<BuildProblem> found) = 0;  // in the Problems list, in place of its last
     // Bytes that are no file here: in an inspector of their own, on the tab
     // named; with none named, what blit does not inspect is opened as a file, read only.
@@ -141,6 +153,8 @@ public:
     // The file read again: what this one was asked to show, its filter and
     // order, by names and addresses (`was` is of the same kind).
     virtual void carry(const BinTab& was) { (void)was; }
+    // Compared with another build of the file (BinHost::earlier's answer).
+    virtual void against(const EarlierBuild& b) { (void)b; }
 
 protected:
     void again();  // its page made again, if it is the one shown (work it asked for is done)
@@ -259,8 +273,11 @@ bool bin_sizes(const BinFile& f, SizeTree* out, std::string* why);
 // The linker map beside a program: PROGRAM.map, or its name's, else the
 // newest .map in its folder ("": none).
 std::string bin_map_beside(const std::string& program);
-// That map read, with its name, if it is this program's: named after it, or
-// saying that it is the map of it (size_map_program). On a worker.
+// The same, if it is this program's: named after it, or saying that it is
+// the map of it (size_map_program); its text read, where that is asked for.
+// On a worker.
+std::string bin_own_map(const std::string& program, std::string* text, std::stop_token stop);
+// That map read, with its name.
 bool bin_map_of(const std::string& program, const BinFile& f, SizeTree* out, std::string* name, std::stop_token stop);
 
 // The tabs whose state others set: the Size tab's tree (appbinsize.cpp
@@ -283,14 +300,6 @@ class BinCompareTab : public BinTab {
 public:
     using BinTab::BinTab;
     virtual void put(std::string name, std::shared_ptr<const BinFile> other) = 0;
-    virtual void put_file(const std::string& path) = 0;  // (read, on a worker)
-};
-class BinAbiTab : public BinTab {
-public:
-    using BinTab::BinTab;
-    // Compared with an older build: a file, what it is called and the
-    // folder its sources are in ("": the project's).
-    virtual void put_file(const std::string& path, const std::string& name = {}, const std::string& root = {}) = 0;
 };
 
 std::unique_ptr<BinTab> bin_tab_overview(BinView& v);

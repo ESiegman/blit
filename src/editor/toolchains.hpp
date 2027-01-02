@@ -2,7 +2,8 @@
 // The toolchains this machine has, as blit --doctor and "Show the
 // toolchains and PATH" (appdoctor.cpp) report them: each compiler,
 // debugger and build tool PATH finds, with its version and every other
-// copy PATH would find after it; versions that should agree and do not
+// copy PATH would find after it; those PATH does not find, and whether blit
+// has a way to install them; versions that should agree and do not
 // (gcc and g++, clang and clangd, rustc and cargo, python3 and pip3, a
 // build folder's C and C++ compilers); PATH's own faults (an empty entry,
 // which is the current folder, a relative one, a folder that is not
@@ -55,8 +56,15 @@ struct BuildCompilers {
     std::string c_said, cxx_said;       // their first lines
 };
 
+// A program looked for and not on PATH.
+struct ToolAbsent {
+    std::string name;
+    bool installs = false;              // blit has a way to install it on this machine
+};
+
 struct ToolchainReport {
     std::vector<ToolSeen> tools;        // those found
+    std::vector<ToolAbsent> absent;     // those not, in the order they are looked for
     std::vector<ToolMismatch> mismatches;
     std::vector<SearchPathSeen> paths;  // PATH, then the libraries'
     std::vector<BuildCompilers> builds;
@@ -104,11 +112,16 @@ void cmake_cache_compilers(std::string_view cache, std::string* c, std::string* 
 // CMakeCache.txt), their compilers asked their versions through `run`.
 std::vector<BuildCompilers> builds_seen(const std::string& root, const ToolRun& run);
 
+// Those asked for and not among the ones seen; `installs`: whether blit has
+// a way to install one (install.hpp, which this file is below).
+std::vector<ToolAbsent> tools_absent(const std::vector<ToolAsked>& asked, const std::vector<ToolSeen>& seen, const std::function<bool(const std::string& name)>& installs);
+
 // All of it, for this environment (and the project at `root`, if given).
-ToolchainReport toolchain_report(const std::string& root, const ToolRun& run = tool_run);
+ToolchainReport toolchain_report(const std::string& root, const ToolRun& run = tool_run, const std::function<bool(const std::string& name)>& installs = {});
 
 // The report as text, each section under a heading in a column of
 // `indent` (blit --doctor's: 12, "toolchains  " beside the rest).
-std::string toolchain_text(const ToolchainReport& r, size_t indent);
+// `absent_at`: given the line each of r.absent is on, from 0.
+std::string toolchain_text(const ToolchainReport& r, size_t indent, std::vector<size_t>* absent_at = nullptr);
 
 }  // namespace blit

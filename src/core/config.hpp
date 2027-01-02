@@ -292,6 +292,7 @@ struct Config {
     std::string watch_poll = "network";  // which folders are looked at every few seconds rather than heard: "network" (NFS, SMB, sshfs), "always", "never" (watch.hpp)
     bool state_in_repo = false;      // what blit makes for a project (profiles, sizes, waves, bench results) kept in its .blit/, not blit's state folder (fsio.hpp)
     bool native_dialogs = false;     // Open a file, Open a folder and Save as in the system's dialogs (the desktop portal's on Linux), not blit's box
+    int kept_mb = 1024;  // the most the builds kept to compare later ones with take, for each project (keptbuilds.hpp; 0: none kept)
     int results_mb = 2048;           // the most the files finished runs made take, in MB, for each project (runresults.hpp)
     bool provenance = true;          // each run of a task or script kept with its commit, inputs and outputs: "Where did this file come from?" (appprov.cpp)
     bool history_commands = true;    // how often each command is run counted, on this machine alone: the command search's order, "Show the commands you use most" (appcmduse.cpp)

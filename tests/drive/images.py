@@ -1,7 +1,8 @@
 """Pictures: an image file in its tab (what it says of it, its pixels where
 they should be, a see-through part over a checkerboard, zoomed by keys and
 a pinch, moved by keys and by dragging), a very large one read smaller,
-one that is not a picture, one whose file changes, one on another machine
+one that is not a picture, one whose file changes, the pixel under the
+mouse, two compared wherever files are, one on another machine
 (tests/fake-ssh.sh stands in for ssh), and pictures in the Markdown
 preview (tests/images/pics.md), one of which a click opens; animations
 played only while they are on show, and SVG drawn at the size shown. And
@@ -804,6 +805,146 @@ def test_inspector(t):
     with open(bad, "wb") as f:
         f.write(b"not an array")
     t.check("a file that is not one", run(t, "800x600", "frame;imagewait;frame;imagedump", bad), "bad.npy: inspect failed (not a NumPy array (.npy))")
+
+
+def png8(path, w, h, px, kind=2):
+    """An 8-bit PNG (kind 0 grey, 2 RGB, 6 RGBA), px(x, y) its samples."""
+    def chunk(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data) & 0xffffffff)
+    raw = b"".join(b"\0" + bytes(v for x in range(w) for v in px(x, y)) for y in range(h))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, kind, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def npy_grey(path, rows):
+    """A float32 array of rows and columns as a .npy."""
+    head = "{'descr': '<f4', 'fortran_order': False, 'shape': (%d, %d), }" % (len(rows), len(rows[0]))
+    head += " " * (63 - (10 + len(head)) % 64) + "\n"
+    with open(path, "wb") as f:
+        f.write(b"\x93NUMPY\x01\x00" + struct.pack("<H", len(head)) + head.encode() + b"".join(struct.pack("<%df" % len(r), *r) for r in rows))
+
+
+def test_pixel_under_the_mouse(t):
+    # An ordinary picture's bottom row: the pixel under the mouse and its
+    # values, the file's own (a PNG's see-through colours not multiplied by
+    # their alpha); gone with the mouse; right after a zoom by the keys.
+    pics = setup(t)
+    d = t.path("under")
+    os.makedirs(d, exist_ok=True)
+    p = os.path.join(d, "soft.png")
+    value = lambda x, y: (x * 5, y * 7, 200, 3 if x < 20 else 255)  # (an alpha of 3 leaves a colour multiplied by it nothing to be told from)
+    png8(p, 40, 30, value, 6)
+
+    def places(file, size="1200x700", before="frame;imagewait;frame;"):
+        x0, y0, x1, y1 = at(run(t, size, before + "imagedump", file, where=True))
+        return lambda u, v: "mouse:%g,%g;" % ((x0 + u * (x1 - x0)) / 2, (y0 + v * (y1 - y0)) / 2)
+    look = "frame;imagewait;frame;imagedump:under"
+    on = places(p)
+    got = run(t, "1200x700", "frame;imagewait;frame;%s%s;%s%s;mouse:2,2;%s" % (on(3.5 / 40, 4.5 / 30), look, on(30.5 / 40, 20.5 / 30), look, look), p)
+    say = lambda x, y: "%d,%d  R %d  G %d  B %d  A %d" % ((x, y) + value(x, y))
+    t.check("the pixel under the mouse, two of them, and off the picture", got.split(" ;; "), [say(3, 4), say(30, 20), "nothing under the mouse"])
+    b = t.blit(p, size="1200x700")
+    b("frame;imagewait;frame;" + on(30.5 / 40, 20.5 / 30) + "frame;imagewait;frame")
+    first = b.one("imagedump:under")
+    b("key:=;key:=;key:=;key:=;frame;imagewait;frame")
+    zoomed = b.one("imagedump:under")
+    m = re.match(r"(\d+),(\d+)  R (\d+)  G (\d+)  B 200", zoomed)
+    t.check("zoomed by the keys, the mouse still: the pixel now there", (first, zoomed != first, bool(m) and (int(m[3]), int(m[4])) == (int(m[1]) * 5, int(m[2]) * 7)), (say(30, 20), True, True))
+    b.close()
+    # An animation: the frame on show's. An SVG: its drawing's. A very wide
+    # picture, read smaller for the GPU: its own pixels all the same.
+    gif = pics + "/anim.gif"
+    got = run(t, "1200x700", "frame;imagewait;frame;" + places(gif)(0.5, 0.5) + look, gif)
+    t.check("an animation: a frame's colour", re.sub(r"^16,12  ", "", got) in ("R 255  G 0  B 0  A 255", "R 0  G 255  B 0  A 255", "R 0  G 0  B 255  A 255"), True)
+    svg = pics + "/shapes.svg"
+    show = "frame;keyof:Preview beside the file;frame;imagewait;frame;imagewait;frame;"
+    got = run(t, "1200x600", show + places(svg, "1200x600", show)(5.5 / 40, 15.5 / 30) + look, svg)
+    t.check("an SVG: its red half", got, "5,15  R 255  G 0  B 0  A 255")
+    wide = os.path.join(d, "wide.png")
+    png8(wide, 5000, 20, lambda x, y: (x % 251, x // 251, y))
+    got = run(t, "1200x700", "frame;imagewait;frame;" + places(wide)(0.6, 0.5) + look, wide)
+    m = re.match(r"(\d+),(\d+)  R (\d+)  G (\d+)  B (\d+)  A 255$", got)
+    t.check("a picture read smaller: the pixel's own values", bool(m) and (int(m[3]), int(m[4]), int(m[5])) == (int(m[1]) % 251, int(m[1]) // 251, int(m[2])), True)
+
+
+def test_colour_bar(t):
+    # One channel through the colour map has a bar beside it: its ends the
+    # array's least and most, its colours the picture's there, in grey too;
+    # none for colours; the part on show's range with r; compared side by side, one
+    # for each over its own range.
+    setup(t)
+    d = t.path("bar")
+    os.makedirs(d, exist_ok=True)
+    a, b = os.path.join(d, "a.npy"), os.path.join(d, "b.npy")
+    W, H = 96, 64
+    rows = [[x - 20.5 + y * 2 for x in range(W)] for y in range(H)]
+    rows[0][0], rows[H - 1][W - 1] = -37.25, 36022.0
+    npy_grey(a, rows)
+    npy_grey(b, [[v / 4 for v in r] for r in rows])
+    see = "frame;imagewait;frame;frame;"
+    got = run(t, "1200x700", see + "imagedump:bar;imagedump;key:m;frame;imagedump;imagedump:bar", a, where=True).split(" ;; ")
+    t.check("its ends: the array's least and most", re.sub(r" at .*", "", got[0]), "-37.25 … 36022")
+    t.check("in grey: the same bar, the picture where it was", (got[3], at(got[2])), (got[0], at(got[1])))
+    bar, pic = at(got[0]), at(got[1])
+    t.check("beside the picture, as tall as it", (0 < bar[0] - pic[2] < 60, abs(bar[1] - pic[1]) <= 1, abs(bar[3] - pic[3]) <= 1), (True, True, True))
+    mid = (bar[0] + bar[2]) // 2
+    s = (pic[2] - pic[0]) / W
+    got = run(t, "1200x700", see + "pixel:%d,%d;pixel:%d,%d;pixel:%d,%d;pixel:%d,%d" % (mid, bar[1] + 1, pic[2] - s / 2, pic[3] - s / 2, mid, bar[3] - 2, pic[0] + s / 2, pic[1] + s / 2), a)
+    px = [tuple(int(n) for n in p.split()) for p in pixels(got).split(" ;; ")]
+    near = lambda u, v: all(abs(i - j) <= 6 for i, j in zip(u, v))
+    t.check("its top the colour of the most, its bottom of the least", (near(px[0], px[1]), near(px[2], px[3]), near(px[0], px[2])), (True, True, False))
+    got = run(t, "1200x700", see + "key:1;key:=;key:=;key:=;key:=;key:=;key:=;key:=;key:=;key:=;key:=;key:=;key:=;key:r;frame;frame;frame;imagedump;imagedump:bar", a).split(" ;; ")
+    shown = re.search(r"grey   (\S+) … (\S+) on show", got[0])
+    ends = re.match(r"(\S+) … (\S+)", got[1])
+    t.check("r, zoomed in: the range on show", bool(shown and ends) and [abs(float(shown[i]) - float(ends[i])) < 0.06 for i in (1, 2)] + [float(ends[2]) < 1000], [True, True, True])
+    compare = "comparepics:%s|%s;imagewait;frame;" % (a, b)
+    got = run(t, "1400x700", compare + "key:b;frame;frame;imagedump;imagedump:bar", a, where=True).split(" ;; ")
+    bars, pic = got[1].split(" | "), at(got[0])
+    t.check("side by side: a bar for each, over its own range", [re.sub(r" at .*", "", l) for l in bars], ["-37.25 … 36022", "-9.3125 … 9005.5"])
+    t.check("A's on the left, B's on the right", len(bars) == 2 and (at(bars[0])[2] < pic[0], at(bars[1])[0] > pic[2]), (True, True))
+    png8(os.path.join(d, "rgb.png"), 8, 8, lambda x, y: (x, y, 9))
+    got = run(t, "1200x700", "comparepics:%s|%s;imagewait;frame;imagedump:bar" % ((os.path.join(d, "rgb.png"),) * 2), a)
+    t.check("colours: none", got, "no bar")
+    got = run(t, "260x200", see + "imagedump:bar", a)
+    t.check("no room for one: none", got, "no bar")
+
+
+def test_file_compares(t):
+    # Two pictures compared as pictures wherever two files are: from a folder
+    # compare, and by "Compare with another file…"; a picture and another kind
+    # of file, or the bytes asked for, as they were.
+    setup(t)
+    A, B = t.path("A"), t.path("B")
+    os.makedirs(A), os.makedirs(B)
+    png8(A + "/dot.png", 16, 8, lambda x, y: (x * 16, y * 32, 100))
+    png8(B + "/dot.png", 16, 8, lambda x, y: (x * 16, y * 32, 100 if (x, y) != (3, 2) else 151))
+    png8(A + "/size.png", 16, 8, lambda x, y: (200, 0, 0))
+    png8(B + "/size.png", 16, 24, lambda x, y: (0, 0, 200))
+    pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize 12\n"
+    t.write("A/far.png", pointer % ("a" * 64)), t.write("B/far.png", pointer % ("b" * 64))
+    t.write("A/notes.txt", "one\n")
+    b = t.blit(cwd=t.dir, size="1400x800")
+    folder = "settle;key:ctrl+U;text:%s/;settle;settle;key:Return;settle"
+    b("command:Compare two folders…;" + folder % A + ";" + folder % B + ";foldercmpwait;settle")
+    got = b.one("foldercmpdump:go:dot.png;key:Return;frame;imagewait;frame;tabsdump;imagedump")
+    t.check("a folder compare's Enter on two PNGs: side by side", ("A/dot.png ⇄ B/dot.png" in got, "view A/dot.png ‖ B/dot.png" in got, "1 of 128 pixels differ" in got), (True, True, True))
+    b("command:Close the tab;frame")
+    got = b.last("foldercmpdump:go:size.png;key:Return;frame;imagewait;frame;imagedump")
+    x0, y0, x1, y1 = at(got)
+    t.check("two of different sizes: both whole, and why no difference", ("16 × 8 × 3 and B/size.png 16 × 24 × 3: not compared" in got, round((y1 - y0) / (x1 - x0) * 34)), (True, 24))
+    got = pixels(b.one("pixel:%d,%d" % (x1 - 8, y1 - 8)))
+    t.check("the taller one's last row drawn", got, "0 0 200")
+    b("command:Close the tab;frame")
+    got = b.last("foldercmpdump:go:far.png;key:Return;frame;hexdiffwait;hexdiffdump")
+    t.check("two Git LFS pointers named as pictures: their lines", got.split(" | ")[0], "1 change")
+    b.close()
+    pick = "command:%s;frame;text:%s;frame;key:Return;frame;hexdiffwait;imagewait;frame;%s"
+    got = run(t, "1400x800", "frame;imagewait;frame;" + pick % ("Compare with another file…", "size.png", "imagedump"), A + "/dot.png")
+    t.check("Compare with another file…: the same", "view dot.png ‖ size.png" in got, True)
+    got = run(t, "1400x800", "frame;imagewait;frame;" + pick % ("Compare with another file…", "notes.txt", "hexdiffdump"), A + "/dot.png")
+    t.check("a picture and a text: their bytes", "no hex diff" not in got and " | at: " in got, True)
+    got = run(t, "1400x800", "frame;imagewait;frame;" + pick % ("Compare the bytes with another file…", "size.png", "hexdiffdump"), A + "/dot.png")
+    t.check("Compare the bytes…: still the bytes", "no hex diff" not in got and " | at: " in got, True)
 
 
 def test_compare(t):

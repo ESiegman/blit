@@ -3,23 +3,30 @@
 // code changes, an open file's text as it is, saved or not. A step whose
 // last use goes while one works on it has the day written in its plan; one
 // that was finished and has something left again is a problem at each place
-// (the Problems tab), and marked in the tab. "Plan a refactor" writes a
-// first plan from where a name is used.
+// (the Problems tab), and marked in the tab. A step that says what its new
+// text is has what is left of it replaced through the preview of a change to
+// many files (apprefactor.cpp). "Plan a refactor" writes a first plan from
+// where a name is used.
 #include "apprefactorsteps.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <ctime>
+#include <functional>
+#include <optional>
 #include <set>
 #include <utility>
 #include <vector>
 
 #include "buildscan.hpp"
 #include "doc.hpp"
+#include "encoding.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
+#include "lsp.hpp"
 #include "process.hpp"
 #include "refactorcount.hpp"
+#include "refactorplan.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -400,24 +407,35 @@ void RefactorStepsFeature::start() {
                 else if (files.empty() || files.back().first != x.path) files.emplace_back(x.path, x.count);
                 else files.back().second += x.count;
             }
-            std::string path, err;
-            if (!files.empty()) {
-                const std::string text = refactor_start(name, files, count.files(), {out.begin(), out.end()});
-                const std::string base = root + "/" + std::string(kRefactorFolders[0]) + "/" + refactor_file_name(name);
-                path = base + ".toml";
-                for (int n = 2; fs_kind(path); ++n) path = base + "-" + std::to_string(n) + ".toml";
-                if (fs_mkdirs(parent_of(path), &err)) (void)fs_write(path, text, &err);
-            }
-            return [this, root, name, path, err, doing, refuse, n = files.size()] {
+            return [this, root, name, doing, refuse, first = read ? p.steps.back() : RefactorStep(), files, all = count.files(), exclude = std::vector<std::string>(out.begin(), out.end())] {
                 status_.unnotify(doing);
-                if (path.empty()) return refuse("Nothing in the project says " + name);
-                if (!err.empty()) return status_.notify("Could not write " + path + ": " + err, 1);
-                docs_.open_file(path);
-                saved(path);
-                status_.notify_act("Wrote " + path.substr(root.size() + 1) + ": " + many(n, "file says ", "files say ") + name + ". Change its steps to the ones you want", 0, "Show the refactors", [this] { show(); });
+                if (files.empty()) return refuse("Nothing in the project says " + name);
+                auto next = [this, root, name, first, files, all, exclude] {
+                    status_.ask(many(files.size(), "file says ", "files say ") + name + ". The new name (none: only count what is left):", "", [this, root, name, first, files, all, exclude](const std::string& now) -> std::string {
+                        const std::string to(str_trim(now));
+                        if (std::string why = refactor_to_wrong(first, to); !why.empty()) return why;
+                        start_write(root, name, refactor_start(name, files, all, exclude, to.empty() ? std::nullopt : std::optional(to)), files.size());
+                        return {};
+                    }, AskKeep::kNever);
+                };
+                if (!status_.find_open()) return next();
+                // (Something else is being typed in the box: a message that waits, not the question over it.)
+                status_.notify_act(many(files.size(), "file says ", "files say ") + name, 0, "Write the plan\xE2\x80\xA6", next);
             };
         });
     }, AskKeep::kNever);
+}
+
+// The plan started, written in a file of its own and opened.
+void RefactorStepsFeature::start_write(const std::string& root, const std::string& name, const std::string& text, size_t files) {
+    const std::string base = root + "/" + std::string(kRefactorFolders[0]) + "/" + refactor_file_name(name);
+    std::string path = base + ".toml", err;
+    for (int n = 2; fs_kind(path); ++n) path = base + "-" + std::to_string(n) + ".toml";
+    if (fs_mkdirs(parent_of(path), &err)) (void)fs_write(path, text, &err);
+    if (!err.empty()) return status_.notify("Could not write " + path + ": " + err, 1);
+    docs_.open_file(path);
+    saved(path);
+    status_.notify_act("Wrote " + path.substr(root.size() + 1) + ": " + many(files, "file says ", "files say ") + name + ". Change its steps to the ones you want", 0, "Show the refactors", [this] { show(); });
 }
 
 // ---------------------------------------------------------------- the tab
@@ -470,6 +488,76 @@ void RefactorStepsFeature::list(size_t plan, size_t step) {
     panels_.quickfix(name + ": " + std::to_string(l.left) + " left", std::move(hits));
 }
 
+// What is left of a step replaced: its new text asked for and written in
+// the plan where that names none, then every change looked over first.
+void RefactorStepsFeature::replace(size_t plan, size_t step) {
+    const Looked& k = *ui().looked;
+    const RefactorStep& s = k.plans[plan].steps[step];
+    if (!s.replaces()) return status_.notify("\"" + s.name + "\" searches for no text to replace", 1);
+    if (!k.left[plan][step].left) return status_.notify("Nothing is left of \"" + s.name + "\"");
+    if (s.to) return replace_show(k.root, s, k.left[plan][step]);
+    status_.ask("Replace " + refactor_searched(s) + " with:", "", [this, root = k.root, path = k.plans[plan].path, s](const std::string& to) -> std::string {
+        if (to.empty()) return "The new text (to take the old away, write to = \"\" in the plan)";
+        if (std::string why = refactor_to_wrong(s, to); !why.empty()) return why;
+        // (Found again: it may have been counted since.)
+        const std::shared_ptr<const Looked> now = ui().looked;
+        if (ui().root != root || !now) return {};
+        for (size_t p = 0; p < now->plans.size(); ++p)
+            for (size_t i = 0; now->plans[p].path == path && i < now->plans[p].steps.size(); ++i) {
+                RefactorStep with = now->plans[p].steps[i];
+                if (with.name != s.name || with.key() != s.key()) continue;
+                with.to = to;
+                set(p, {{i, {{"to", refactor_quoted(to)}}}});
+                replace_show(root, with, now->left[p][i]);
+                return {};
+            }
+        status_.notify("The plan changed: its step \"" + s.name + "\" is another now", 1);
+        return {};
+    }, AskKeep::kNever);
+}
+
+void RefactorStepsFeature::replace_show(const std::string& root, const RefactorStep& step, const RefactorLeft& left) {
+    struct File {
+        std::string path;  // in full
+        std::shared_ptr<const std::string> text;  // (an open file's)
+    };
+    std::vector<File> files;
+    for (const RefactorPlace& x : left.places)
+        if (std::string full = root + "/" + x.path; files.empty() || files.back().path != full) files.push_back({std::move(full), nullptr});
+    for (const Doc* d : docs_.open_docs()) {
+        if (d->ed.path.empty() || !d->title.empty() || d->loading || !d->has_own_text()) continue;
+        if (const auto it = std::ranges::find(files, full_path(d->ed.path), &File::path); it != files.end()) it->text = std::make_shared<const std::string>(d->ed.buf.text(0, d->ed.buf.size()));
+    }
+    RefactorAsk ask;
+    ask.title = refactor_title(step);
+    ask.what = "the replace of \"" + step.name + "\"";
+    ask.done = "Replaced";
+    ask.then = [this](bool made) {  // (what is left counted at once, not when the disk is next heard of)
+        Ui& u = ui();
+        if (made && u.there) u.disk = true, u.ask(now_ns());
+    };
+    tasks_.job([this, root, step, files = std::move(files), ask = std::move(ask)](std::stop_token stop) -> std::function<void()> {
+        auto edit = std::make_shared<LspWorkspaceEdit>();
+        edit->utf16 = false;
+        for (const File& f : files) {
+            if (stop.stop_requested()) return {};
+            std::string text;
+            if (f.text) text = *f.text;
+            else if (!fs_read(f.path, &text, 64u << 20)) continue;
+            else (void)encoding_searched(&text);  // (its places are the text's, as the preview reads it)
+            std::vector<PlanEdit> edits;
+            for (RefactorReplace& r : refactor_replaced(step, text)) edits.push_back({r.start, r.end, std::move(r.text), edits.size()});
+            if (!edits.empty()) edit->files.push_back({f.path, plan_places(text, edits)});
+        }
+        return [this, root, edit, ask, name = step.name]() mutable {
+            if (ui().root != root) return;  // (another project's)
+            if (edit->files.empty()) return status_.notify("Nothing is left of \"" + name + "\"");
+            ask.edit = edit;
+            refactors_.refactor_show(std::move(ask));
+        };
+    });
+}
+
 bool RefactorStepsFeature::key(const SDL_KeyboardEvent& k) {
     if (!ui_ || !ui_->tab || !panels_.tab_in_front(ui_->tab) || !panels_.view_keys()) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT | SDL_KMOD_SHIFT)) return false;
@@ -496,6 +584,10 @@ bool RefactorStepsFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_L:
             panels_.key_taken();
             if (step) list(row.plan, row.step);
+            return true;
+        case SDLK_R:
+            panels_.key_taken();
+            if (step) replace(row.plan, row.step);
             return true;
         case SDLK_E:
             panels_.key_taken();

@@ -12,6 +12,7 @@
 #include <limits>
 #include <stop_token>
 #include <thread>
+#include <utility>
 
 #include "fsio.hpp"
 #include "picture.h"
@@ -26,6 +27,10 @@ void InspectTiles::drop(Renderer& gpu) {
     for (Tile& t : tiles)
         if (t.image) gpu.image_drop(t.image);
     tiles.clear();
+    for (Tile& t : bars) {
+        if (t.image) gpu.image_drop(t.image);
+        t = Tile{};
+    }
 }
 
 bool inspect_read(const std::string& path, TextureData* out, std::string* why) {
@@ -124,6 +129,10 @@ void Inspect::compare(std::string a, std::string b, std::string name_a, std::str
     changed();
 }
 
+void Inspect::beside() {
+    if (comparing()) show_ = kSide, changed();
+}
+
 void Inspect::failed(std::string why) {
     error_ = std::move(why);
     if (!a_.data) state_ = kFailed;
@@ -175,7 +184,7 @@ bool Inspect::sync() {
         if (!diff_->why.empty()) error_ = diff_->why;
     }
     if (any) changed();
-    return any;
+    return std::exchange(range_moved_, false) || any;
 }
 
 // B − A, each value (0 where they are the same, NaN or Inf included; NaN
@@ -286,7 +295,9 @@ int side_gap(int w) { return std::max(2, w / 40); }
 }  // namespace
 
 int Inspect::height() const {
-    return remote_ ? remote_->h : a_.data ? a_.data->h : 0;
+    if (remote_) return remote_->h;
+    if (!a_.data) return 0;
+    return show_ == kSide && b_.data ? std::max(a_.data->h, b_.data->h) : a_.data->h;
 }
 
 int Inspect::width() const {
@@ -516,7 +527,7 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
                         lo = std::min(lo, v), hi = std::max(hi, v);
                     }
         if (lo > hi) lo = hi = 0;
-        if (lo != shown_lo_ || hi != shown_hi_) shown_lo_ = lo, shown_hi_ = hi, changed();
+        if (lo != shown_lo_ || hi != shown_hi_) shown_lo_ = lo, shown_hi_ = hi, changed(), range_moved_ = true, post_wake(Wake::kPicture);
     }
     InspectTiles& ts = *tiles_;
     if (ts.device_gen != gpu.device_generation()) {  // (the GPU's device made again: the tiles made again on it)
@@ -625,6 +636,52 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
             if (ts.tiles[i].drawn != frame && ts.tiles[i].image) gpu.image_drop(ts.tiles[i].image), ts.tiles[i].image = 0;
         std::erase_if(ts.tiles, [&](const InspectTiles::Tile& tl) { return !tl.image && tl.drawn != frame; });
     }
+}
+
+std::vector<Inspect::Scale> Inspect::scales() const {
+    std::vector<Scale> out;
+    if (!a_.data) return out;
+    const int first = first_shown();
+    if (first == 3) return out;  // (A dimmed, and marked)
+    auto add = [&](int which) {
+        const TextureData* const t = shown_data(which);
+        if (!t || channel_of(*t) < 0) return;
+        const TextureView tv = view_of(which);
+        if (out.empty() || out[0].lo != tv.lo || out[0].hi != tv.hi) out.push_back({which, tv.lo, tv.hi});
+    };
+    add(first);
+    if ((show_ == kSwipe || show_ == kSide) && b_.data) add(1);
+    return out;
+}
+
+void Inspect::draw_scale(Renderer& gpu, FrameDesc& fd, const Scale& scale, size_t at, const int rect[4], u32 after) {
+    InspectTiles::Tile& bar = tiles_->bars[std::min<size_t>(at, 1)];
+    if (!bar.image || bar.gen != gen_ || bar.which != scale.which) {
+        // (The range from its most down to its least, through the view the picture is drawn by.)
+        constexpr int kSteps = 256;
+        TextureData ramp;
+        ramp.w = 1, ramp.h = kSteps, ramp.channels = 1;
+        for (int i = 0; i < kSteps; ++i) {
+            const float down = static_cast<float>(i) / (kSteps - 1);
+            ramp.px.push_back(scale.hi * (1 - down) + scale.lo * down);
+        }
+        TextureView tv = view_of(scale.which);
+        tv.channel = 0, tv.absolute = tv.auto_range = false;
+        tv.lo = scale.lo, tv.hi = scale.hi;
+        std::vector<u8> px;
+        texture_transform(ramp, tv, 0, 0, 1, kSteps, 1, &px);
+        if (!bar.image || !gpu.image_update(bar.image, 0, 0, 1, kSteps, px.data())) {
+            if (bar.image) gpu.image_drop(bar.image);
+            bar.image = gpu.image_add(px.data(), 1, kSteps, false);
+        }
+        bar.gen = gen_, bar.which = scale.which;
+    }
+    if (!bar.image || fd.picture_count >= std::size(fd.pictures)) return;
+    PictureDraw& d = fd.pictures[fd.picture_count++];
+    d = PictureDraw{};
+    d.image = bar.image;
+    for (size_t i = 0; i < 4; ++i) d.rect[i] = static_cast<float>(rect[i]), d.clip[i] = rect[i];
+    d.after = after;
 }
 
 namespace {

@@ -29,6 +29,7 @@ struct InspectTiles;
 struct InspectRemote;
 struct FrameDesc;
 struct ImageView;
+struct PictureInfo;
 
 // A picture to be put on the clipboard: a PNG's bytes, or why not.
 struct PictureCopy {
@@ -70,6 +71,7 @@ public:
     // compare_failed() why one cannot be had (git could not give it).
     std::shared_ptr<ImageView> open_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);
     static void compare(ImageView& v, const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);
+    static void beside(ImageView& v);  // (the two side by side from the start)
     static void compare_failed(ImageView& v, const std::string& why);
     // One picture where two were to be compared: there is no other (a file added, or taken away).
     static void alone(ImageView& v, const std::string& full);
@@ -79,7 +81,9 @@ public:
     bool sync();
     bool busy() const;
     void recheck();
-    // The mouse over a view (not held), for the value under it: true where that changed.
+    // The mouse over a view (not held), for the pixel under it (its place and
+    // values, on the bottom row; not in a view with a bottom row of its own):
+    // true where that changed.
     bool hover(ImageView& v, float px, float py);
     static const std::string& path(const ImageView& v);
     // The view shows another picture from now (a drawing made again: a
@@ -134,9 +138,14 @@ public:
     void mouse_motion(ImageView& v, float px, float py);
     static void mouse_up(ImageView& v);
 
-    std::string dump(const ImageView& v);  // (the tests: the tab as they see it)
+    std::string dump(ImageView& v, const std::string& what = {});  // (the tests: the tab as they see it; "under": the pixel under the mouse; "bar": its colour bars)
 
 private:
+    // The pixels of the ordinary picture the mouse is over (or was last):
+    // one picture's at a time, read on a thread the first time.
+    struct PixelRead;
+    std::string under(ImageView& v, const PictureInfo& p);
+    std::shared_ptr<PixelRead> pixels_;
     Host& host_;
     PictureStore& store_;
     Renderer& gpu_;

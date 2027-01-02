@@ -86,9 +86,47 @@ static void reading() {
     check("what is wrong with one", mistakes(plan_of("nam = 1\n[[step]]\nfiles = 3\nword = \"\"\nwas = -2\n[[step]]\nname = \"a\"\ngone = true\ndone = 3\n[[step]]\nname = \"a\"\nfind = \"x\"\n")),
           "1 No such setting: nam (name, why, exclude, [[step]])\n3 files is a string, or a list of them\n4 word has an empty string, which is everywhere\n"
           "5 was is how many there were at the start, a whole number\n2 A step has a name\n9 done is the day it was finished (done = \"2026-12-24\"), or true\n"
-          "6 gone needs the files that are to go\n12 No such setting: find (name, why, files, exclude, word, text, pattern, lacks, gone, was, done)\n10 Two steps are named \"a\"");
+          "6 gone needs the files that are to go\n12 No such setting: find (name, why, files, exclude, word, text, pattern, lacks, to, gone, was, done)\n10 Two steps are named \"a\"");
     check("one not finished being typed", mistakes(plan_of("[[step]]\nname = \"a\"\n[[step]]\nname = \n")).starts_with("4 "));
     check("where plans are", refactor_plan_path("refactors/a.toml") && refactor_plan_path(".blit/refactors/a.toml") && !refactor_plan_path("refactors/b/a.toml") && !refactor_plan_path("refactors/a.md") && !refactor_plan_path("a.toml"));
+}
+
+// The new text a step may name, and what replaces what it searches for.
+static void replacing() {
+    const RefactorLongPlan p = plan_of("[[step]]\nname = \"a\"\nword = \"Widget\"\nto = \"Panel\"\n[[step]]\nname = \"b\"\ntext = \"old()\"\nto = \"\"\n[[step]]\nname = \"c\"\nword = \"x\"\n");
+    check("no mistakes", mistakes(p), "");
+    check("the new text, one of none, and none", *p.steps[0].to + "|" + *p.steps[1].to + "|" + (p.steps[2].to ? "some" : "none"), "Panel||none");
+    check("what it counts is the same", p.steps[0].key(), plan_of("[[step]]\nname = \"a\"\nword = \"Widget\"\n").steps[0].key());
+    check("what is wrong with one", mistakes(plan_of("[[step]]\nname = \"a\"\nword = \"x\"\nto = 3\n[[step]]\nname = \"b\"\nfiles = \"old/\"\ngone = true\nto = \"y\"\n"
+                                                     "[[step]]\nname = \"c\"\ntext = \"call\"\nto = \"call_now\"\n")),
+          "4 to is a string\n9 to needs a word, text or pattern to replace\n13 \"call_now\" has \"call\" in it: the step would never be finished");
+    RefactorStep s;
+    s.words = {"Widget"};
+    check("a word in a longer one is another", refactor_to_wrong(s, "Widget2") + refactor_to_wrong(s, "my_Widget"), "");
+    check("a word beside another is not", refactor_to_wrong(s, "ui::Widget"), "\"ui::Widget\" has \"Widget\" in it: the step would never be finished");
+    auto made = [](const RefactorStep& step, const std::string& text) {
+        std::string out;
+        size_t from = 0;
+        for (const RefactorReplace& r : refactor_replaced(step, text)) out += text.substr(from, r.start - from) + r.text, from = r.end;
+        return out + text.substr(from);
+    };
+    s.to = "Panel";
+    check("whole words, in their case", made(s, "Widget *a; Widgets b;\nwidget c; Widget\n"), "Panel *a; Widgets b;\nwidget c; Panel\n");
+    s.to = "a&\\1";
+    check("as it is written", made(s, "Widget\n"), "a&\\1\n");
+    s.to = "", s.texts = {"get()", "Widget::get()"};
+    check("texts too, the longer of two at one place, each once", made(s, "Widget::get() + get() + Widget\n"), " +  + \n");
+    RefactorStep by;
+    by.patterns = {"w_\\(\\d\\+\\)"}, by.to = "panel[\\1]";
+    check("a pattern's groups", made(by, "w_12 = w_x;\r\n"), "panel[12] = w_x;\r\n");
+    by.to.reset();
+    s.to = "Panel";
+    check("its title", refactor_title(s) + "|" + refactor_title(p.steps[1]), "Replace Widget and 2 more with Panel: |Replace old() with nothing: b");
+    check("no new text: nothing", refactor_replaced(by, "w_12").empty());
+    const std::string text = refactor_start("Widget", {{"core/a.c", 3}, {"view/v.c", 1}}, {"core/a.c", "view/v.c"}, {}, "ui::\"P\"");
+    const RefactorLongPlan started = plan_of(text);
+    check("a plan started with it", mistakes(started) + std::to_string(started.steps.size()) + *started.steps[0].to + *started.steps[2].to, "3ui::\"P\"ui::\"P\"");
+    check("written in a step", *plan_of(refactor_set(kPlan, 0, "to", refactor_quoted("Panel"))).steps[0].to, "Panel");
 }
 
 static void setting() {
@@ -195,6 +233,7 @@ static void counting() {
 
 static void showing() {
     std::vector<RefactorLongPlan> plans = {plan_of(kPlan)};
+    plans[0].steps[0].to = "Panel";
     auto place = [](const char* path, u32 line, const char* text) { return RefactorPlace{path, line, 0, 6, 1, text, "Widget"}; };
     std::vector<std::vector<RefactorLeft>> left(1, std::vector<RefactorLeft>(5));
     left[0][0] = {3, 1, 2, {place("core/a.c", 0, "Widget *a;"), place("core/a.c", 6, "Widget *b;")}};
@@ -203,12 +242,13 @@ static void showing() {
     RefactorPage page = refactor_page(plans, left, {});
     check("the tab", page.text,
           "Panels, not widgets   refactors/x.toml\ntwo words for one thing\n1 of 5 steps finished, 3 places left in 2 files\n\n"
-          "▾   The core              █████░░░░░  2 left of 4, in 1 of 3 files\n      core/**: 3 files\n      core/a.c:1     2  Widget *a;\n"
+          "▾   The core              █████░░░░░  2 left of 4, in 1 of 3 files\n      core/**: 3 files, r: replace with \"Panel\"\n      core/a.c:1     2  Widget *a;\n"
           "▾ ! The views                         came back, 1 left in 1 of 5 files (finished 2026-12-20)\n      view/*.c: 5 files\n      view/v.c:3     1  widget_new(1);\n"
           "▸   The old folder                    nothing left, not noted as finished\n"
           "▸   Every header guarded              nothing left, not noted as finished\n"
           "▸ ✓ Tell the others                   finished\n\n"
           "Enter: open it, or fold a step   l: list a step's places   x: a step is finished, or is not\n"
+          "r: replace what is left of a step, each change shown first\n"
           "e: the step in its plan   w: write how many there are as the start   n: a new plan\n");
     check("a row for every line", page.rows.size() == static_cast<size_t>(std::ranges::count(page.text, '\n')));
     check("what a row is", page.rows[6].kind == RefactorLongRow::kPlace && page.rows[6].place == 0 && page.rows[7].kind == RefactorLongRow::kStep && page.rows[7].step == 1);
@@ -218,6 +258,7 @@ static void showing() {
 
 int main() {
     reading();
+    replacing();
     setting();
     starting();
     counting();

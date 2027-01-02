@@ -71,6 +71,7 @@
 #include "projenv.hpp"
 #include "pyarrays.hpp"
 #include "engine.hpp"
+#include "findbox.hpp"
 #include "install.hpp"
 #include "jsproject.hpp"
 #include "fsio.hpp"
@@ -674,7 +675,7 @@ struct LspFeature::Assist {
     bool source_quiet = false, resolving_quiet = false;
     u8 actions_only = 0;          // (lsp_actions_only: 1 the refactorings, 2 an #include added)
     bool rename_preview = false;  // (lsp_rename_preview: each edit shown first)
-    bool actions_preview = false;  // (lsp_actions_preview: the one chosen shown first, though it changes one file)
+    bool actions_preview = false;  // (lsp_actions_preview, or Option+Enter in the list: the one chosen shown first, though it changes one file)
     std::string action_title;     // (the last one chosen: what its command's edit is called, when the server does not say)
     std::string command_asked;  // the name of a command run for its answer (Run a language server command…), until it comes
     u32 command_server = 0;     // the server it was run by
@@ -1580,6 +1581,12 @@ void LspFeature::sync_lsp() {
                 }
                 some = std::move(ordered), seen = std::move(ordered_seen);
             }
+            // (And how to see its edit first, on those that have one: not
+            // those of blit's own.)
+            const std::string first = key_symbols(kPrimaryMod == SDL_KMOD_GUI ? "Option+Enter" : "Alt+Enter", frame_.font()) + ": its edit first";
+            why.resize(some.size());
+            for (size_t i = 0; i < some.size() && !a.actions_preview; ++i)
+                if (some[i].disabled.empty() && !some[i].command.starts_with(R"({"command":"blit.)")) why[i] = first + (why[i].empty() ? "" : " \xC2\xB7 ") + why[i];
             std::vector<std::string> items;
             bool fixes = false;
             for (const LspAction& x : some) {
@@ -1609,7 +1616,12 @@ void LspFeature::sync_lsp() {
                 run(0);  // (one header to include: included)
             } else {
                 status_.choose(only == 1 ? "Refactor" : only == 2 ? "Include" : "Actions", std::move(items), run);
-                if (!why.empty()) status_.find_reasons(std::move(why));
+                status_.find_reasons(std::move(why));
+                // (Enter's work too, from there: the row chosen, its edit shown first.)
+                input_.find_on_alt([this](u32 key) {
+                    if ((key == SDLK_RETURN || key == SDLK_KP_ENTER) && !input_.find_state().entries.empty()) assist_->actions_preview = true;
+                    return false;
+                });
             }
         }
         status_.redraw();
@@ -2618,7 +2630,7 @@ void LspFeature::lsp_source_action(const std::string& kind) {
     a.actions_pending = true;
     a.actions_doc = docs_.front_doc()->id;
     a.source_kind = kind;
-    a.source_quiet = a.resolving = a.resolving_quiet = false;
+    a.source_quiet = a.resolving = a.resolving_quiet = a.actions_preview = false;
     a.actions_only = 0;
     lsp_->code_actions(0, docs_.front_doc()->ed.buf.size(), ~0ull, 0, {kind});
 }

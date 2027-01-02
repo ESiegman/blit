@@ -358,11 +358,19 @@ std::vector<BuildCompilers> builds_seen(const std::string& root, const ToolRun& 
     return out;
 }
 
-ToolchainReport toolchain_report(const std::string& root, const ToolRun& run) {
+std::vector<ToolAbsent> tools_absent(const std::vector<ToolAsked>& asked, const std::vector<ToolSeen>& seen, const std::function<bool(const std::string& name)>& installs) {
+    std::vector<ToolAbsent> out;
+    for (const ToolAsked& a : asked)
+        if (!find_tool(seen, a.name)) out.push_back({a.name, installs && installs(a.name)});
+    return out;
+}
+
+ToolchainReport toolchain_report(const std::string& root, const ToolRun& run, const std::function<bool(const std::string& name)>& installs) {
     ToolchainReport r;
     const char* p = std::getenv("PATH");
     const std::string path = p ? p : "";
     r.tools = tools_seen(toolchain_tools(), path, run);
+    r.absent = tools_absent(toolchain_tools(), r.tools, installs);
     r.builds = builds_seen(root, run);
     r.mismatches = tool_mismatches(r.tools, r.builds);
     r.paths.push_back(path_seen(path));
@@ -394,7 +402,7 @@ ToolchainReport toolchain_report(const std::string& root, const ToolRun& run) {
     return r;
 }
 
-std::string toolchain_text(const ToolchainReport& r, size_t indent) {
+std::string toolchain_text(const ToolchainReport& r, size_t indent, std::vector<size_t>* absent_at) {
     std::string out;
     const std::string pad(indent, ' ');
     const auto heading = [&](const char* h) {
@@ -416,6 +424,16 @@ std::string toolchain_text(const ToolchainReport& r, size_t indent) {
         first = false;
     }
     if (first) out += heading("toolchains") + "none of the compilers, debuggers and build tools blit knows is on PATH\n";
+    width = 0, first = true;
+    for (const ToolAbsent& a : r.absent) width = std::max(width, a.name.size());
+    if (absent_at) absent_at->clear();
+    for (const ToolAbsent& a : r.absent) {
+        std::string name = a.name;
+        name.resize(width, ' ');
+        if (absent_at) absent_at->push_back(static_cast<size_t>(std::ranges::count(out, '\n')));
+        out += (first ? heading("absent") : pad) + name + (a.installs ? "  blit can install it\n" : "  not on PATH; blit knows no way to install it here\n");
+        first = false;
+    }
     for (const BuildCompilers& b : r.builds)
         out += heading("build") + b.dir + ": C " + (b.c.empty() ? std::string("(none)") : b.c) + (b.c_said.empty() ? "" : " (" + b.c_said + ")") + ", C++ " +
                (b.cxx.empty() ? std::string("(none)") : b.cxx) + (b.cxx_said.empty() ? "" : " (" + b.cxx_said + ")") + "\n";

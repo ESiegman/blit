@@ -86,9 +86,9 @@ def test_no_exporter(t):
     out = t.once("workdir:%s;term:%s;termlast:$;text:%s three.py;key:Return;termwait:all shown;plotswait:3;frame;plotsdump;key:cmd+alt+Right;frame;key:o;key:[;key:o;key:[;key:o" % (p, p, py), p + "/three.py", size="1400x800")
     said = [l[6:] for l in out if l.startswith("blit: ")]
     chrome = "Chrome, Chromium, Edge or Brave"
-    vl = "Altair's plots need vl-convert, which is not installed (pip install vl-convert-python)"
+    vl = "Altair's plots are drawn by vl-convert: vl-convert is not installed on %s" % t.machine
     t.check("shown all the same", [l for l in out if re.match(r"\d+ plots ", l)], ["3 plots Sales Load >Rain"])
-    t.check("each named, as it comes", [w in said for w in ("Plotly's pictures need %s, and none is installed (pip install kaleido, then plotly_get_chrome, fetches one)" % chrome, "Bokeh's pictures need %s, and none is installed" % chrome, vl)], [True] * 3)
+    t.check("each named, as it comes", [w in said for w in ("Plotly's pictures need %s, and none is installed (kaleido's plotly_get_chrome fetches one)" % chrome, "Bokeh's pictures need %s, and none is installed" % chrome, vl)], [True] * 3)
     t.check("o: Altair's has no page, said why", said.count(vl) >= 2, True)
     t.check("Bokeh's and Plotly's: live without a picture", ["data-root-id" in g or "js-plotly-plot" in g for g in opened(out)[1]], [True, True])
 

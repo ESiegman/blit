@@ -14,6 +14,7 @@
 #include "buildaccess.hpp"
 #include "deviceaccess.hpp"
 #include "panelhost.hpp"
+#include "pythonaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -25,7 +26,7 @@ struct PacketSequence;
 
 class PacketsFeature {
 public:
-    PacketsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices);
+    PacketsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices, PythonAccess& python);
     ~PacketsFeature();
     void show();           // "Build and send packets"
     void send_pick();      // "Send a packet…"
@@ -44,6 +45,7 @@ private:
     void offer();
     void send(const std::string& packet);
     void run(PacketSequence s, bool one);
+    void begin(PacketSequence s, bool one, std::shared_ptr<const HwGate> gate);
     bool open_link(const std::string& name);
     void close_links();
     void run_for(u32 number, const std::string& link, const std::vector<std::string>& argv);
@@ -59,6 +61,7 @@ private:
     Workspace& workspace_;
     BuildAccess& build_;
     DeviceAccess& devices_;
+    PythonAccess& python_;
     std::shared_ptr<Ui> ui_;
 };
 

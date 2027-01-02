@@ -25,6 +25,7 @@
 #include "fsio.hpp"
 #include "imagetabs.hpp"
 #include "look.hpp"
+#include "missing.hpp"
 #include "probes.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -78,7 +79,7 @@ void FlashWearFeature::save(const Board& b, u64 from, u32 n, const std::string& 
     if (m.command.empty()) return status_.notify("The flash cannot be read: " + m.why, 1);
     device_run(devices_, tasks_, status_, board_claim(b, workspace_.build_root(), "reading its flash"), workspace_.build_root(), m.command, "Read the board's flash", DeviceAfter::kAsWas,
                [this, out, from, name, tool = m.tool](int status) {
-                   if (status == 127) return status_.notify(tool + " is not installed", 1);
+                   if (status == 127) return status_.notify(not_installed_for(tool, workspace_.build_root()), 1);
                    if (status != 0) return status_.notify(tool + " could not read the flash: its output is in its tab", 1);
                    read(out, name, from, true);
                });

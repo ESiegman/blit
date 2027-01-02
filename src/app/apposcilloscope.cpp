@@ -33,8 +33,8 @@ struct OscilloscopeFeature::Job {
     std::string path, why;
 };
 
-OscilloscopeFeature::OscilloscopeFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices)
-    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices) {}
+OscilloscopeFeature::OscilloscopeFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices, PythonAccess& python)
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices), python_(python) {}
 
 OscilloscopeFeature::~OscilloscopeFeature() = default;
 
@@ -67,10 +67,22 @@ void OscilloscopeFeature::start(const std::string& typed) {
     last_ = typed;
     j->gate = status_.hardware_gate_here();
     if (const std::string root = workspace_.work_root(); !root.empty() && !folder_held_back(root)) j->root = root;
+    job_ = j;
+    if (j->address.kind != ScpiAddress::kVisa) return begin(j);
+    // (PyVISA is the project's Python's, where that one has it.)
+    const std::string* const root = workspace_.open_folder();
+    python_.python_exe_when(root ? *root : std::string(), [this, w = std::weak_ptr<Job>(j)](const std::string& python) {
+        const std::shared_ptr<Job> x = w.lock();
+        if (!x || x != job_) return;
+        x->address.python = python;
+        begin(x);
+    });
+}
+
+void OscilloscopeFeature::begin(const std::shared_ptr<Job>& j) {
     DeviceClaim want;
     want.device = scpi_device(j->address);
     want.what = "capturing its traces";
-    job_ = j;
     devices_.devices().borrow(want, [this, j](u64 loan, const std::string& no) {
         if (!loan) {
             job_.reset();

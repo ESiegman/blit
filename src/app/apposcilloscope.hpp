@@ -7,6 +7,7 @@
 
 #include "deviceaccess.hpp"
 #include "panelhost.hpp"
+#include "pythonaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -17,7 +18,7 @@ struct ScopeAsk;
 
 class OscilloscopeFeature {
 public:
-    OscilloscopeFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices);
+    OscilloscopeFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices, PythonAccess& python);
     ~OscilloscopeFeature();
     OscilloscopeFeature(const OscilloscopeFeature&) = delete;
     OscilloscopeFeature& operator=(const OscilloscopeFeature&) = delete;
@@ -29,12 +30,14 @@ public:
 private:
     struct Job;
     void start(const std::string& typed);
+    void begin(const std::shared_ptr<Job>& j);
     void ended(const std::shared_ptr<Job>& j);
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     DeviceAccess& devices_;
+    PythonAccess& python_;
     std::shared_ptr<Job> job_;
     std::string last_;
 };

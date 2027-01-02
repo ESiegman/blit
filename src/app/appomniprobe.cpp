@@ -10,6 +10,7 @@
 #include "buildscan.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
+#include "missing.hpp"
 #include "omniprobe.hpp"
 #include "toolreport.hpp"
 
@@ -38,7 +39,7 @@ OmniprobeFeature::~OmniprobeFeature() = default;
 
 void OmniprobeFeature::check() {
     if (Lsp::find_program("omniprobe").empty())
-        return status_.notify("Checking the GPU's memory accesses needs Omniprobe (github.com/AMDResearch/omniprobe, for AMD GPUs), which is not on the PATH", 1);
+        return status_.notify("Checking the GPU's memory accesses: " + not_installed("omniprobe", "") + " (github.com/AMDResearch/omniprobe, for AMD GPUs)", 1);
     tool_->start();
 }
 

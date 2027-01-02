@@ -8,6 +8,7 @@ written, and a plan started from the name at the cursor.
 import os
 import re
 import subprocess
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -33,7 +34,7 @@ def git(t, *args):
     e = dict(t.env)
     e.update({"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@example.invalid",
               "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@example.invalid"})
-    subprocess.run(["git", "-C", t.path("p")] + list(args), env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    subprocess.run(["git", "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-C", t.path("p")] + list(args), env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
 
 def project(t, plan=PLAN):
@@ -150,9 +151,77 @@ def test_a_plan_from_a_name(t):
     p = project(t, None)
     t.write("p/vendor/w.h", "Widget\n")
     b = t.blit(p + "/core/a.c", cwd=p)
-    b("workdir:%s;settle;command:Plan a refactor\u2026;frame;key:Return;settle;frame" % p)
+    b("workdir:%s;settle;command:Plan a refactor\u2026;frame;key:Return;settle;frame;key:Return;settle;frame" % p)
     text = plan(t, "widget")
     t.check("the name at the cursor, a step a folder", [l for l in text.split("\n") if l.startswith(("name", "files", "was", "exclude"))],
             ['name = "Replace Widget"', 'exclude = ["vendor/"]', 'name = "core"', 'files = ["core/**"]', "was = 2", 'name = "view"', 'files = ["view/**"]', "was = 1", 'name = "Nothing says Widget"', "was = 3"])
     got = rows(b(SHOW))
     t.check("and counted", "2 left of 2, in 2 of 2 files" in got[0] and "3 left of 3" in got[2], True)
+
+
+MAKE = "key:cmd+Return" if sys.platform == "darwin" else "key:ctrl+Return"
+
+
+def said(out):
+    return [l[6:] for l in out if l.startswith("blit: ")]
+
+
+def test_carried_out_step_by_step(t):
+    """A plan with the new name: each of its three steps replaced through the
+    preview, and what is left counts down."""
+    t.tool("git")
+    p = project(t, None)
+    t.write("p/core/b.c", "int b;\nWidget *b, *c = (Widget *)b;\n")
+    t.write("p/top.c", "Widget *top; Widgets *other;\n")
+    git(t, "init", "-q", "-b", "main")
+    git(t, "add", "-A")
+    git(t, "commit", "-q", "-m", "Start")
+    b = t.blit(p + "/core/a.c", cwd=p)
+    b("workdir:%s;settle;command:Plan a refactor\u2026;frame;key:Return;settle;frame;text:my Widget;key:Return;settle;frame" % p)
+    t.check("a new name with the old in it is refused", os.path.exists(p + "/refactors/widget.toml"), False)
+    b("key:cmd+A;text:Panel;key:Return;settle;frame")
+    text = plan(t, "widget")
+    t.check("each step has the new name", (text.count('word = "Widget"\nto = "Panel"\n'), [l for l in text.split("\n") if l.startswith("name")]),
+            (4, ['name = "Replace Widget"', 'name = "The top folder"', 'name = "core"', 'name = "view"', 'name = "Nothing says Widget"']))
+    # (Three steps: the top folder's is the last one's here.)
+    parts = text.split("\n[[step]]\n")
+    t.write("p/refactors/widget.toml", "\n[[step]]\n".join([parts[0]] + parts[2:]))
+    git(t, "add", "-A")
+    git(t, "commit", "-q", "-m", "Plan")
+    b = t.blit(p + "/core/a.c", cwd=p)
+    left = lambda got: [re.sub(r"^[^ ]* (.*?) [\u2588\u2591].*?(\d+) left of (\d+).*", r"\1 \2/\3", l) if " left of " in l else re.sub(r" [\u2588\u2591]+| \d{4}-.*", "", l)[2:] for l in rows(got)]
+    got = b("workdir:%s;settle;%s" % (p, SHOW))
+    t.check("what there is", left(got), ["core 3/3", "view 1/1", "Nothing says Widget 5/5"])
+    got = b("key:R;settle;frame;lsptext")
+    shown = got[-1].split(" / ")
+    t.check("the first step's files, all ticked, the changes first", (shown[0], shown[3:5]),
+            ("Replace Widget with Panel: core  \u00b7 2 changes in 2 files", ["[x] core/a.c  1 change", "[x] core/b.c  1 change"]))
+    t.check("nothing made yet", open(p + "/core/a.c").read(), "Widget *a;\n")
+    b(MAKE + ";settle")
+    t.check("made", (open(p + "/core/a.c").read(), open(p + "/core/b.c").read()), ("Panel *a;\n", "int b;\nPanel *b, *c = (Panel *)b;\n"))
+    got = wait(b, "2 left of 5")
+    t.check("back in the tab: the first is finished, the last has less left", left(got), ["\u2713 core finished", "view 1/1", "Nothing says Widget 2/5"])
+    # (The cursor stays at its step: down to the next one.)
+    b("command:Go to line\u2026;text:%d;key:Return;frame;key:R;settle;frame;%s;settle" % (line_of(got, "view"), MAKE))
+    got = wait(b, "1 left of 5")
+    t.check("the second", left(got), ["\u2713 core finished", "\u2713 view finished", "Nothing says Widget 1/5"])
+    b("command:Go to line\u2026;text:%d;key:Return;frame;key:R;settle;frame;%s;settle" % (line_of(got, "Nothing says"), MAKE))
+    got = wait(b, "Finished")
+    t.check("the third, and a longer word left alone", (left(got), open(p + "/top.c").read()), (["\u2713 core finished", "\u2713 view finished", "\u2713 Nothing says Widget finished"], "Panel *top; Widgets *other;\n"))
+    t.check("each noted in the plan", len(re.findall(r'done = "\d{4}-\d\d-\d\d"', plan(t, "widget"))), 3)
+
+
+def line_of(got, name):
+    """The tab's line with a step, from 1."""
+    lines = [l for l in got if re.search("[\u25b8\u25be]", l)][-1].split("|")
+    return 1 + next(i for i, l in enumerate(lines) if re.search("[\u25b8\u25be].*" + name, l))
+
+
+def test_a_step_without_the_new_text(t):
+    p = project(t, PLAN + 'why = "by post"\n')
+    b = t.blit(p + "/core/a.c", cwd=p)
+    b("workdir:%s;settle;%s;key:R;settle;frame;text:Panel;key:Return;settle;frame" % (p, SHOW))
+    t.check("asked for, and written in the plan", 'name = "The core"\nto = "Panel"\nfiles = "core/**"\n' in plan(t), True)
+    t.check("then its changes first", b("lsptext")[-1].split(" / ")[0], "Replace Widget with Panel: The core  \u00b7 2 changes in 2 files")
+    got = b("key:cmd+W;settle;frame;resultsdump")
+    t.check("put aside: as it was", (open(p + "/core/a.c").read(), "2 left of 4" in " ".join(rows(got))), ("Widget *a;\n", True))

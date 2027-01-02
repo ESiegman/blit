@@ -7,7 +7,7 @@ built for. The Instructions tab uses the objdump of the file's processor
 (LLVM's reads most of them) and names it when it is missing. The ABI tab
 uses [libabigail or abi-compliance-checker](#abi).
 
-On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [ABI](#abi) · [Debug info](#debug-info) · [Contents](#contents) · [Its files in the file tree](#its-files-in-the-file-tree) · [Checksums](#checksums) · [Parts](#parts) · [What it reads](#what-it-reads)
+On this page: [Opening one](#opening-one) · [Overview](#overview) · [Sections](#sections) · [Hex](#hex) · [Symbols](#symbols) · [Size](#size) · [Instructions](#instructions) · [Compare](#compare) · [ABI](#abi) · [An earlier build](#an-earlier-build) · [Debug info](#debug-info) · [Contents](#contents) · [Its files in the file tree](#its-files-in-the-file-tree) · [Checksums](#checksums) · [Parts](#parts) · [What it reads](#what-it-reads)
 
 ## Opening one
 
@@ -36,12 +36,12 @@ The commands there were before for each of these views lead to its tab:
 | **Inspect a binary…** (`\Ci`) | Overview |
 | **Open the file as hex** (`\fX`) | Hex, the whole file (a raw `.bin` opens in the [hex view](files.md#the-hex-view)) |
 | **Show where the bytes are** | Size, of the board's firmware |
-| **Compare the sizes with an earlier build…** | Size, against an earlier build |
-| **Compare two builds' sizes…** (`\CI`) | Compare |
-| **Compare the firmware image with another build…** | Compare |
+| **Compare the sizes with an earlier build…** | Size, against [an earlier build](#an-earlier-build) |
+| **Compare two builds' sizes…** (`\CI`) | Compare, against one |
+| **Compare the firmware image with another build…** | Compare, against one |
 | **Read the flash back and compare** | Compare, with what the board holds |
-| **Check the ABI against another build…** (`\CY`) | ABI |
-| **Check the ABI against an earlier commit…** (`\CE`) | ABI, with that commit built |
+| **Check the ABI against another build…** (`\CY`) | ABI, against one |
+| **Check the ABI against an earlier commit…** (`\CE`) | The same, the project built first |
 | **Look inside the file…** (`\CN`) | Contents |
 | **Work out checksums…** (`\CK`) | Checksums |
 | **List the parts (SBOM)…** (`\CW`) | Parts |
@@ -167,7 +167,7 @@ itself shows its tree here too.
 | **s** | by name, or the biggest first |
 
 | **b** | the bytes by region, section, source file, symbol or template, in turn |
-| **c** | against another build; again: by itself |
+| **c** | against [an earlier build](#an-earlier-build); again: by itself |
 | **T** | the tree as a table |
 
 **b** adds up the same bytes in other ways. Each counts every byte of the
@@ -185,7 +185,7 @@ things take in memory:
   (`std::vector<…>`), opened to its members and each copy of them. A C++
   template, or a Rust function or type with generic arguments.
 
-**c** chooses another build of it to set all of these against. Each line
+**c** chooses [an earlier build](#an-earlier-build) of it to set all of these against. Each line
 then has its change, the biggest first, and says what is new and what is
 gone. By section, source file, symbol or template, a symbol edited that
 kept its size says `other bytes`, ahead of those that are the same (see
@@ -214,8 +214,8 @@ that the open folder describes have their names, coloured.
 
 ## Compare
 
-**c** chooses another file, of any format blit reads: an earlier build, the
-Intel HEX made from an ELF. The page lists the sections, the symbols and
+**c** chooses what to compare with: [an earlier build](#an-earlier-build),
+or any file blit reads, such as the Intel HEX made from an ELF. The page lists the sections, the symbols and
 the libraries needed that differ, the biggest change first, with the size
 before and now, then the ranges of memory whose bytes differ and those
 only one of the two has. Two files with the same bytes in memory are said
@@ -245,13 +245,13 @@ other file, and **T** gives the list as a table.
 Whether a program built against an older build of a library still runs
 with this one: the functions, variables and types that came, went or
 changed, and what each does to such a program. The tab is there for an ELF
-shared library or object file; build both sides with `-g`, or only names
-can be compared.
+shared library, object file or program (one that loads plugins, a firmware
+whose functions another image calls); build both sides with `-g`, or only
+names can be compared.
 
 | Key | What it does |
 |---|---|
-| **c** | compare with a file: the older build |
-| **g** | compare with a commit: it is built, then compared |
+| **c** | compare with [an earlier build](#an-earlier-build) |
 | **m** | the checker |
 | Enter | the source line of the change; of something removed, where the older build had it |
 | **o** | its source line as it was |
@@ -285,23 +285,46 @@ changed and blit judges it, so the two can differ on a borderline one.
 Neither reads a macOS dylib, and neither takes a static library: open one
 of its objects as a file of its own.
 
-### Against a commit
+## An earlier build
 
-**Check the ABI against an earlier commit…** (`\CE`, or **g** in the tab)
-builds the project as it is, lists the last 300 commits (a tag, a branch or
-any commit can be typed), then asks for the command that builds it. blit
-proposes one:
+Size, Compare and ABI choose the build to compare with in the same way, from
+one list:
 
-- for a library in a CMake build folder, a build folder set up the same way
+- **the builds kept** of this program, the newest first, each with its
+  commit, when it was built, its branch and its size;
+- **Another file…**, for any other (a path typed in the list is one too);
+- **the project's commits**, branches and tags, or anything Git knows by what
+  is typed (`v1.0`, `HEAD~20`), with the message and files of each beside it.
+
+blit keeps the program each of its builds makes, with its symbols and debug
+information, the linker's map beside it, and the shared libraries made with
+it. It keeps one for each commit, the last one built, and the last ten built
+with changes that no commit has. Most builds come before their commit: when
+you commit just those changes, the build is listed as that commit's. A build
+outside Git is listed by its time. What a build in a terminal made is kept
+when **Show where the bytes are** shows it.
+
+The builds of a project take 1 GB at most (`blit.opt.build.kept_mb`; 0 keeps
+none). When more come, those of no commit go first, then the oldest commits'.
+They are in [the folder blit keeps for the project](install.md#where-blit-keeps-things),
+on this machine only; on a disk that can share a file's blocks (APFS, Btrfs,
+XFS), a copy takes room only once the program is built again.
+
+A commit that was kept is compared at once. Any other is built first, with
+the command under the list:
+
+- for a file in a CMake build folder, a build folder set up the same way
   (its `CMakeCache.txt`, with the paths changed);
 - in a Meson one, `meson setup` with the same options;
 - else the project's own build command.
 
-A command you change is remembered for the repository. The commit is
-checked out in a clone kept in blit's cache folder, which borrows the
-repository's objects: your files, branches and index are not touched, and
-the next commit builds only what differs. The build runs in a terminal tab,
-where it can be watched or stopped.
+The commit is checked out in a clone kept in blit's cache folder, which
+borrows the repository's objects: your files, branches and index are not
+touched, and the next commit builds only what differs. The build runs in a
+terminal tab, where it can be watched or stopped. What it makes is kept, so
+the same commit is not built again. If it does not build, **Change the
+command** in the message asks for another command, which is remembered for the
+repository.
 
 ## Debug info
 

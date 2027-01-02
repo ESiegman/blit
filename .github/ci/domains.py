@@ -91,7 +91,7 @@ DOMAINS = {
     # HTML as they are drawn, numbers compared, a regular expression tried.
     "data": """httpask tcpclient tlsline sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw queuemodel queuesim queuepage queuemeasure treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mdparse mdcontents mathdraw htmldoc matfile datafile arraystore arrayvalue arrowtable arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable blocktable pyvalue pysite viewtext selpipe pipechain pipereads pipepage aligntext threadcalls colourvalue symbolnames numbercol numformat valuedecode floatscope bytevalues datagen filterquant filterread filterwrite mdtable rowtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages protowire calcpage calcparts calcsyntax units
+        markdown mdparse mdcontents mathdraw htmldoc matfile datafile arraystore arrayvalue arrowtable arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturepixels picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable blocktable pyvalue pysite viewtext selpipe pipechain pipereads pipepage aligntext threadcalls colourvalue symbolnames numbercol numformat valuedecode floatscope bytevalues datagen filterquant filterread filterwrite mdtable rowtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages protowire calcpage calcparts calcsyntax units
         logread logtable logrows""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
     "traces": "gpuuse gputimeline gpuplace gpucopies tracecalls gpulinks traceindex queuetrace rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
@@ -113,7 +113,7 @@ DOMAINS = {
         binbreak bindebug debuginfo debugshare debugsplit dwarfwords
         objcode coroframe vtables excost cxxobject appcxxlayout
         bindiff binmoved elfdiff hexdiff bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts fwtree
-        checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
+        checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinearlier appbinsize""",
     "fpga": """hdllint axicompose appaxicompose vivadoproj hdlblocks hdlexpr hdlgen hdlgenamaranth hdlgenspinal hdlgenveryl hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
@@ -164,7 +164,7 @@ DOMAINS = {
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
     "tests": "tests testresults testrows testtally cargotests gotests bazeltests jstests checkfail littests dejagnutests testmatch unittests testpick mutation hwtests goldenfiles stressrun comparerun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
-    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail revisions rangediff sourcestate disposable gitpanel patchfiles syntaxdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
+    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone gitremotes gitmail revisions rangediff sourcegit sourcestate keptbuilds disposable gitpanel patchfiles syntaxdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
         appgit appgithunk appgitmore appgitabsorb appgitclone appgitremotes appgitmail apprevision apprangediff appcomparerun apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets secretlook
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
     "forge": "forgeread forgetab giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",

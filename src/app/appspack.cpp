@@ -12,6 +12,7 @@
 #include "cmakeproj.hpp"
 #include "config.hpp"
 #include "fsio.hpp"
+#include "missing.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -58,7 +59,7 @@ void SpackFeature::choose() {
     tasks_.host_run(host, {"sh", "-c", "s=\"${SHELL:-/bin/sh}\"; case \"${s##*/}\" in bash|zsh|sh|dash|ksh) ;; *) s=/bin/sh ;; esac; exec \"$s\" -lc " + sh_word(list)}, remote ? std::string() : root,
                     [this, root, host](int, const std::string& out, const std::string&) {
         status_.unnotify("Asking Spack for its environments\xE2\x80\xA6");
-        if (out.find("blit-no-spack") != std::string::npos) return status_.notify("Spack was not found" + (host.empty() ? std::string() : " on " + host) + ": not on the PATH, by SPACK_ROOT, or in ~/spack", 1);
+        if (out.find("blit-no-spack") != std::string::npos) return status_.notify(not_installed("spack", host) + ": not on the PATH, by SPACK_ROOT, or in ~/spack", 1);
         const std::string now = cmake_choice(root, kChoice);
         const bool own = fs_kind(root + "/spack.yaml") == 1;
         std::vector<std::pair<std::string, std::string>> rows;  // (shown, chosen)
@@ -83,7 +84,8 @@ void SpackFeature::env_came() {
     const std::string root = workspace_.build_root();
     if (root.empty()) return;
     for (const std::string& words : project_env(root).said)
-        if (said_.insert(root + "\n" + words).second) status_.notify(words, 1);
+        if (said_.insert(root + "\n" + words).second)
+            status_.notify(words.starts_with(kSpackMissing) ? not_installed_for("spack", root) + ": " + words.substr(kSpackMissing.size()) : words, 1);
 }
 
 void SpackFeature::built(const std::string& cmd) {

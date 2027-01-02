@@ -5,9 +5,10 @@ Size tab as a tree, memory region, output section, object or archive
 member, input section, symbol, with a treemap of the open node's children
 beside it; Enter opens a node (a leaf:
 its source), Backspace shows the treemap's parent, s sorts by name, /
-filters. Each showing keeps the map in the sizes/<configuration>/ blit
+filters. Each showing keeps the firmware and its map in the builds/ blit
 keeps for the project (in its state folder, not the project's .blit), and
-"Compare the sizes with an earlier build..." shows each node's growth.
+"Compare the sizes with an earlier build..." shows each node's growth
+(earlierbuilds.py has the choosing of one).
 
 Against a Cortex-M firmware built here by arm-none-eabi-gcc with newlib
 nano and a map (skipped, saying so, where there is none); what the
@@ -147,8 +148,8 @@ def test_the_tree_and_treemap(t):
         t.check("Enter on it: its source", b.last("views"), "views: [main.c#1 8:0 void Reset_Handler(void) { main(); }]<")
     finally:
         b.close()
-    kept = sorted(os.listdir(t.state(t.path("fw"), "sizes", "fw")))
-    t.check("the map kept", len(kept) == 1 and kept[0].endswith(".map"), True)
+    at = t.state(t.path("fw"), "builds")
+    t.check("the build kept, its map with it", [sorted(os.listdir(os.path.join(at, k))) for k in os.listdir(at)], [["build.json", "fw.elf", "fw.map"]])
 
 
 def test_compared_with_an_earlier_build(t):
@@ -157,19 +158,21 @@ def test_compared_with_an_earlier_build(t):
     b = t.blit(p + "/main.c", size="1600x900", cwd=p)
     try:
         b("workdir:" + p + ";buildsettle")
-        t.check("none kept: said", "No earlier build's sizes kept yet" in "\n".join(b("command:Compare the sizes with an earlier build…;settle;frame")), True)
-        b("command:Show where the bytes are;settle;frame")
-        t.check("this build's alone: none to compare it with", "No earlier build's sizes kept yet" in "\n".join(b("command:Compare the sizes with an earlier build…;settle;frame")), True)
+        b("command:Compare the sizes with an earlier build…;settle;frame")
+        t.check("none kept, and no repository: a file asked for", b.one("findprompt"), "Compare the sizes of fw.elf with")
+        b("key:Escape;frame;command:Show where the bytes are;settle;frame;command:Compare the sizes with an earlier build…;settle;frame")
+        t.check("this build's alone: none to compare it with", "kept" in b.one("finddump"), False)
+        b("key:Escape;frame")
         build(table=True)
         # (Built again, its sizes not shown: the one kept is an earlier one.)
         b("command:Compare the sizes with an earlier build…;settle;frame;key:Return;settle;frame")
         lines = sizes(b)
-        t.check("one build kept, another built since: compared with it", "compared with the build of " in lines[1], True)
-        t.check("two kept", len(os.listdir(t.state(t.path("fw"), "sizes", "fw"))), 2)
+        t.check("one build kept, another built since: compared with it", "compared with fw.elf of 20" in lines[1], True)
         b("command:Show where the bytes are;settle;frame")
+        t.check("shown: two kept", len(os.listdir(t.state(t.path("fw"), "builds"))), 2)
         b("command:Compare the sizes with an earlier build…;settle;frame;key:Return;settle;frame")
         lines = sizes(b)
-        t.check("compared", "compared with the build of " in lines[1], True)
+        t.check("compared", "compared with fw.elf of 20" in lines[1], True)
         t.check("FLASH grown by the table", re.fullmatch(r"▾ FLASH  [0-9.]+ (B|KB)  \+(10[0-9][0-9] B|1\.0 KB)", lines[2]) is not None, True)
         b(TOP + "key:Down;" * 6 + "key:Return;settle;frame")
         lines = sizes(b)

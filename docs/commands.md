@@ -596,7 +596,7 @@ are show.
 | Show the CSV or TSV file as a table, or as text | `\fV` |  |  | Switches a CSV or TSV file between a table and its text. |
 | Copy the picture | `\f;` |  |  | Copies the picture in front to the clipboard as a PNG. |
 | Compare the picture with another… | `\fI` |  |  | Shows two pictures side by side with their differences. |
-| Compare the firmware image with another build… | `\fM` |  |  | Shows what grew, shrank or moved between this firmware and another build of it. |
+| Compare the firmware image with another build… | `\fM` |  |  | Shows what grew, shrank or moved between this firmware or program and an earlier build, a commit or a file. |
 | Put the blit command on the PATH | `\fB` |  |  | Makes `blit` a command in the terminal, by a link to this program. |
 | Save a copy on this machine… | `\fk` |  |  | Copies the file in front, from another machine, to this one. |
 | Save a copy on another machine… | `\fK` |  |  | Copies the file in front to another machine. |
@@ -996,9 +996,9 @@ are show.
 | Look inside the file… | `\CN` |  |  | Lists what a file holds inside it: images, archives, file systems, compressed parts. |
 | Browse the files inside an image… | `\CQ` |  |  | Opens what a disk, flash or filesystem image or an archive holds as a folder beside the project. |
 | List the parts (SBOM)… | `\CW` |  |  | Lists the third-party parts found in a binary, with their versions (an SBOM). |
-| Compare two builds' sizes… | `\CI` |  |  | Compares two built programs and lists each section whose size changed and each symbol that changed, in size or in its bytes. |
-| Check the ABI against an earlier commit… | `\CE` |  |  | Builds an earlier commit in a copy and says what changed in the library's binary interface since. |
-| Check the ABI against another build… | `\CY` |  |  | Says what changed in a library's binary interface against another build of it. |
+| Compare two builds' sizes… | `\CI` |  |  | Compares a program with an earlier build, a commit or a file, and lists each section whose size changed and each symbol that changed, in size or in its bytes. |
+| Check the ABI against an earlier commit… | `\CE` |  |  | Builds the project, then says what changed in a library's or program's binary interface since an earlier build or commit. |
+| Check the ABI against another build… | `\CY` |  |  | Says what changed in a library's or program's binary interface since an earlier build, a commit or a file. |
 | Show CMake's cache | `\Ck` |  |  | Shows the active configuration's CMake cache as a table, where a value can be changed. |
 | Show the CMake variable's value | `\Cv` |  |  | Shows the value CMake's cache holds for the variable at the cursor. |
 | Work out the generator expression | `\Cg` |  |  | Works out the CMake `$<...>` expression at the cursor for the active configuration. |
@@ -1013,7 +1013,7 @@ are show.
 | Show the assembly's names mangled or demangled | `\Cz` |  |  | Switches the assembly tab between mangled and demangled C++ names. |
 | Show the IR's debug information (on or off) | `\CZ` |  |  | Shows or hides the debug information in the compiler's IR. |
 | Run the static analyzer on the project | `\CS` |  |  | Runs the compiler's static analyzer on every file of the compile database. |
-| Compare the sizes with an earlier build… | `\CC` |  |  | Shows which functions and objects grew or shrank against an earlier build of the program. |
+| Compare the sizes with an earlier build… | `\CC` |  |  | Shows which functions and objects grew or shrank against an earlier build of the program, a commit or a file. |
 | Show vcpkg's state | `\CV` |  |  | Lists the packages `vcpkg.json` asks for beside what each build folder has installed. |
 | Show the C++ module graph | `\CU` |  |  | Draws which C++20 modules import which. |
 | Go to the imported module | `\CO` |  |  | Opens the interface unit of the C++20 module imported at the cursor. |

@@ -15,6 +15,7 @@
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
+#include "viewaccess.hpp"
 
 namespace blit {
 
@@ -30,8 +31,8 @@ struct HexDiffTab;
 
 class HexDiffFeature {
 public:
-    HexDiffFeature(BufferAccess& docs, PanelHost& panels, Status& status, GitAccess& repo, LayoutAccess& layout, TaskRunner& tasks)
-        : docs_(docs), panels_(panels), status_(status), repo_(repo), layout_(layout), tasks_(tasks) {}
+    HexDiffFeature(BufferAccess& docs, PanelHost& panels, Status& status, GitAccess& repo, LayoutAccess& layout, TaskRunner& tasks, ViewAccess& views)
+        : docs_(docs), panels_(panels), status_(status), repo_(repo), layout_(layout), tasks_(tasks), views_(views) {}
     void pick(bool bytes);
     u64 files(const std::string& a, const std::string& b, std::string name_a = {}, std::string name_b = {});
     Doc& tab_for(const std::string& title);  // (the one open of that title, made again)
@@ -44,6 +45,10 @@ public:
     bool git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& rel, const std::string& root);
 
 private:
+    // Two files compared in a tab of their own, its document: as suits them,
+    // or as their bytes; two pictures, in the picture compare.
+    u64 compare(const std::string& a, const std::string& b, std::string name_a, std::string name_b, bool bytes);
+    u64 pictures(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);
     // The tab, if it still shows the comparison that `of` was made for (null:
     // closed since, or another was asked for in it).
     Doc* showing(u64 doc, const std::weak_ptr<HexDiffTab>& of);
@@ -54,6 +59,7 @@ private:
     GitAccess& repo_;
     LayoutAccess& layout_;
     TaskRunner& tasks_;
+    ViewAccess& views_;
     u32 working_ = 0;
 };
 

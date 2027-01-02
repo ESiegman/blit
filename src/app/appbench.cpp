@@ -2011,6 +2011,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             const size_t at = arg.find('@');
             installs().offer(arg.substr(0, at), at == std::string::npos ? std::string() : arg.substr(at + 1));
         } else if (verb == "installwait") {  // what install asked of the machine, or ran there, has come back (60 s at most)
+            installs().sync();  // (found missing just now: its offer)
             if (!settle_until([&] { return installs().idle(); }, 60'000)) std::fprintf(stderr, "installwait: still at it\n");
         } else if (verb == "comparewait") {  // "Compare with a workload…": its listing, or rocprof-compute's comparison, come back and taken (60 s at most)
             if (!settle_until([&] { return tables().compare_idle(); }, 60'000)) std::fprintf(stderr, "comparewait: still at it\n");
@@ -2649,8 +2650,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             nd->image = images().compare_view(a, b, a.substr(a.find_last_of('/') + 1), b.substr(b.find_last_of('/') + 1));
             tab_show(pane_->tab + 1);
             dirty_ = true;
-        } else if (verb == "imagedump") {  // the image tab in front: what it shows, and how
-            std::fprintf(stderr, "%s\n", images().dump().c_str());
+        } else if (verb == "imagedump") {  // the image tab in front: what it shows, and how (:under, the pixel under the mouse; :bar, its colour bars)
+            std::fprintf(stderr, "%s\n", images().dump(arg).c_str());
         } else if (verb == "imageframes") {  // imageframes:MS, MS milliseconds of the main loop: how many frames it drew (an animation's)
             std::fprintf(stderr, "%s\n", picture_frames(std::atoi(arg.c_str())).c_str());
         } else if (verb == "pdfwait") {  // the PDFs read, and their pages on show drawn (20 s at most)

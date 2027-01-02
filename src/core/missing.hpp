@@ -60,6 +60,40 @@ inline std::string not_installed(std::string_view program, std::string_view host
     return not_installed_quiet(program, host);
 }
 
+// A Python package a feature needs in the Python it runs ("cython in
+// /p/.venv/bin/python"): installed into that one's environment (install.hpp).
+// `python` is the interpreter, or its name on PATH; "" where it is not known.
+inline constexpr std::string_view kPythonNeedIn = " in ";
+inline std::string python_need(std::string_view package, std::string_view python) {
+    std::string key(package);
+    if (!python.empty()) key.append(kPythonNeedIn).append(python);
+    return key;
+}
+// (Not there: offered, as not_installed offers a program.)
+inline std::string python_not_installed(std::string_view package, std::string_view python, std::string_view host) {
+    missing_note(python_need(package, python), host);
+    return not_installed_quiet(package, host);
+}
+// The same for the machine a path is on ("ssh://lab/p": lab).
+std::string not_installed_for(std::string_view program, const std::string& path);
+// What a program of blit's said last is not there ("yosys is not installed",
+// "mutmut is not installed in /p/.venv/bin/python": its key, for
+// missing_note), "" where it said no such thing.
+std::string said_not_installed(std::string_view text);
+// Whether what Python printed says that it has no such module.
+inline bool python_lacks(std::string_view said, std::string_view module) {
+    const size_t at = said.rfind("No module named ");
+    if (at == std::string_view::npos) return false;
+    std::string_view name = said.substr(at + 16);
+    if (!name.empty() && name.front() == '\'') name.remove_prefix(1);
+    return name.starts_with(module) && (name.size() == module.size() || std::string_view("'\n\r.;)").find(name[module.size()]) != std::string_view::npos);
+}
+
+// What runs `argv` (python3 and what it is given), a program of blit's that
+// needs `module`, with `python`, the project's own, where that one has the
+// module; else with the PATH's python3, which may have it.
+std::vector<std::string> python_argv(std::vector<std::string> argv, const std::string& python, std::string_view module);
+
 // The program a shell (or env, or uv run) said it could not find, in what
 // it printed: zsh's "zsh:1: command not found: cmake", bash's "bash: line
 // 1: cmake: command not found", sh's "sh: 1: exec: cmake: not found",

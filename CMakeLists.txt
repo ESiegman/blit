@@ -339,6 +339,10 @@ if(BLIT_DEV)
   add_executable(blit_gfxframe_test tests/gfxframe_test.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_gfxframe_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
   add_test(NAME gfxframe COMMAND blit_gfxframe_test ${CMAKE_SOURCE_DIR}/tests/graphics)
+  # A picture's own pixels, for the one under the mouse (tests/picturepixels_test.cpp).
+  add_executable(blit_picturepixels_test tests/picturepixels_test.cpp src/editor/picturepixels.cpp src/editor/texdata.cpp)
+  target_link_libraries(blit_picturepixels_test PRIVATE blit_gpu blit_archive blit_lsp blit_core blit_openexr ZLIB::ZLIB)
+  add_test(NAME picturepixels COMMAND blit_picturepixels_test)
   # GPU graphs as CUDA, HIP and SYCL print them, and a frame's command buffers, drawn through one format (tests/gpugraph_test.cpp).
   add_executable(blit_gpugraph_test tests/gpugraph_test.cpp src/editor/gpugraph.cpp src/editor/gpugraphdot.cpp src/editor/graphfold.cpp src/editor/gfxcommands.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_gpugraph_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
@@ -853,6 +857,10 @@ if(BLIT_DEV)
   add_executable(blit_disposable_test tests/disposable_test.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp src/editor/engine.cpp)
   target_link_libraries(blit_disposable_test PRIVATE blit_core)
   add_test(NAME disposable COMMAND blit_disposable_test)
+  # The builds kept of a program by commit, and the maps kept before them (tests/keptbuilds_test.cpp).
+  add_executable(blit_keptbuilds_test tests/keptbuilds_test.cpp src/editor/keptbuilds.cpp src/editor/sourcegit.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_keptbuilds_test PRIVATE blit_core)
+  add_test(NAME keptbuilds COMMAND blit_keptbuilds_test)
   add_executable(blit_comparerun_test tests/comparerun_test.cpp src/editor/comparerun.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/engine.cpp
     src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
   target_link_libraries(blit_comparerun_test PRIVATE blit_core)
@@ -1854,6 +1862,10 @@ if(BLIT_DEV)
   add_executable(blit_toolchains_test tests/toolchains_test.cpp src/editor/toolchains.cpp)
   target_link_libraries(blit_toolchains_test PRIVATE blit_core)
   add_test(NAME toolchains COMMAND blit_toolchains_test)
+  # The install recipes: one row a program, the ways of each (tests/install_test.cpp).
+  add_executable(blit_install_test tests/install_test.cpp src/editor/install.cpp src/editor/toolchains.cpp src/editor/espidf.cpp src/editor/mltbx.cpp)
+  target_link_libraries(blit_install_test PRIVATE blit_core)
+  add_test(NAME installrecipes COMMAND blit_install_test)
   # What the forges answer, read: gh's and glab's JSON, runners' paths, a job's log (tests/forgeread_test.cpp).
   add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp src/editor/logtable.cpp src/editor/logread.cpp)
   target_link_libraries(blit_forgeread_test PRIVATE blit_core)
@@ -2912,6 +2924,8 @@ if(BLIT_DEV)
     blit_drive_test(graphics)
     # A library against an older build of it, by stand-ins for two ABI checkers (appbinabi.cpp).
     blit_drive_test(abi)
+    # An earlier build for Size, Compare and ABI, chosen in one way, and the builds kept for it (appbinearlier.cpp).
+    blit_drive_test(earlierbuilds)
     # What is inside a firmware image down to its files, taken out; checksums; the parts list exported (appbinary.cpp).
     blit_drive_test(unpacking)
     # Commits and firmware images browsed as folders (git://, fw://): in the file tree, Go to file, Search in files and compared.
