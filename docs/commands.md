@@ -1055,8 +1055,7 @@ are show.
 | Run the tests the change touches | `\rg` |  |  | Runs the tests that the changes since the last commit can affect. |
 | Run mutation testing (mutmut, mull) | `\rm` |  |  | Changes the code in small ways and shows which changes no test notices. |
 | Show a mutation report (Stryker, mull) | `\rM` |  |  | Shows which mutations of the code no test noticed, from a report. |
-| Run the test until it fails | `\ru` |  |  | Runs one test again and again until it fails. |
-| Stress the test… | `\rU` |  |  | Runs one test many times at once, to find a failure that comes and goes. |
+| Run the test many times… | `\ru` |  |  | Runs one test, or the program F5 debugs, again and again: one at a time, many at once or under `rr`. What fails is kept to run again, debug or replay. |
 | Go to the line where the test failed | `\rO` |  |  | Opens the file at the line where the failed test stopped. |
 | Show the test's failure | `\rF` |  |  | Shows what a failed test expected beside what it got. |
 | Review the changed expected files | `\rEe` |  |  | Shows how the tests' output differs from their expected files, to accept or reject each change. |
@@ -1301,8 +1300,6 @@ are show.
 | Where did this value come from? | `\dRw` |  |  | Goes back to the line that last wrote the variable at the cursor. |
 | Run the logpoint over the whole recording | `\dRl` |  |  | Reads the logpoint's expressions at each of its hits in the whole recording. |
 | Open the logpoint's hits as a table | `\dRt` |  |  | Shows what the logpoint read at each hit as a table that can be plotted. |
-| Record the program until it fails (rr chaos mode) | `\dRf` |  |  | Runs the program under `rr` until it fails, and keeps that run to replay. |
-| Record the test until it fails (rr chaos mode) | `\dRF` |  |  | Runs the test under `rr` until it fails, and keeps that run to replay. |
 | Attach debugpy to a Python process… | `\dy` |  |  | Attaches the debugger to a running Python process. |
 | Attach to debugpy listening… | `\dY` |  |  | Connects to a Python program that waits for a debugger on a port. |
 | Attach the native debugger to the Python program | `\dP` |  |  | Attaches a native debugger to the Python process being debugged, for its C and C++ code. |
@@ -1736,6 +1733,7 @@ are show.
 | Show the valid/ready throughput of the handshakes in the waves | `\huy` |  |  | Measures how often each valid/ready handshake in the waves moved data, waited or stood idle. |
 | Show the pipeline diagram from the waves | `\hui` |  |  | Shows which instruction was in which pipeline stage in each cycle. |
 | Show the custom instructions | `\huI` |  |  | Shows the project's custom RISC-V instructions and where each is used. |
+| Step through RISC-V assembly on a model core | `\huE` |  |  | Runs the assembly in front an instruction at a time on a small simulated processor, with its registers, stack, memory and pipeline. |
 | Show the interrupt latency | `\huq` |  |  | Shows how many cycles pass from an interrupt to its handler, in the waves. |
 | Explain the failed assertion in the waves | `\hue` |  |  | Marks the signal values that made the assertion fail. |
 | Rerun the simulation on each save (on or off) | `\hus` |  |  | Runs the simulation again each time one of its sources is saved. |
@@ -2074,7 +2072,8 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
-| Connect to a server… | `\Rc` |  |  | Opens a folder on another machine over SSH, in a container or in a pod. |
+| Connect to a server… | `\Rc` |  |  | Lists the machines you can open, SSH's hosts first, and opens a folder on the one you pick or type. |
+| Open a machine… | `\Re` |  |  | Lists every machine you can open: servers, containers, pods, jobs' nodes and WSL. |
 | Reconnect to the servers that dropped | `\Rr` |  |  | Connects again to every machine whose connection failed. |
 | Show the remote log | `\Rl` |  |  | Shows what each connection to another machine did and said since blit started. |
 | Stop the agent on the server | `\Rs` |  |  | Ends blit's agent on the server, and all it runs there, after asking. |
@@ -2087,6 +2086,7 @@ are show.
 | Who holds a port or device… | `\Rh` |  |  | Says which processes use a network port or a serial device. |
 | Show the disk use | `\Rz` |  |  | Shows which folders and files take up the most room on the disk. |
 | Show the containers | `\Rk` |  |  | Lists Docker's containers, compose projects and images on the file's machine. |
+| Open a container… | `\RK` |  |  | Lists the machines you can open, the running containers first. |
 | Open a throwaway container… | `\Rw` |  |  | Starts a container of the image you pick with a copy of the folder, gone once closed. |
 | Close the throwaway container | `\RW` |  |  | Deletes the container with all that is in it, and opens the folder it was a copy of again. |
 | Show the ports | `\Ro` |  |  | Lists the ports that programs listen on and those forwarded from other machines. |
@@ -2094,8 +2094,8 @@ are show.
 | Fetch the build's files from the project's machine | `\Rf` |  |  | Copies the remote build's files that changed to this machine. |
 | Choose which files a remote build sends back | `\RF` |  |  | Opens the file that says what a remote build copies here, and when. |
 | Slurm: An interactive allocation… | `\Ra` |  |  | Asks Slurm for an interactive allocation and opens a terminal in it. |
-| Open a job's node… | `\Rn` |  |  | Lists your running batch jobs, and opens the folder on the node of the one you pick. |
-| Open a WSL distribution… | `\RL` |  |  | Lists a Windows machine's Linux distributions, and opens a folder in the one you pick. |
+| Open a job's node… | `\Rn` |  |  | Lists the machines you can open, the nodes of your running batch jobs first. |
+| Open a WSL distribution… | `\RL` |  |  | Lists the machines you can open, a Windows machine's Linux distributions first. |
 | Keep a token in the keychain… | `\Rt` |  |  | Keeps a server's token in the system's keychain, for the tools that need it. |
 | Forget a token kept in the keychain… | `\RT` |  |  | Deletes a token that blit keeps in the system's keychain. |
 | Show or hide the secrets on screen | `\Rv` |  |  | Shows the passwords and tokens that blit hides in files, or hides them again. |

@@ -434,12 +434,12 @@
 
 ---------------------------------------------------------------- tests
 -- blit.opt.test.jobs = 0                 -- CTest's tests run at once: 0, as many as the machine has cores; 1, one at a time (tests that share state)
--- blit.opt.test.max_runs = 100           -- the most runs "Run the test until it fails" makes
+-- blit.opt.test.max_runs = 100           -- "Run the test many times": how many runs it offers one at a time, and under rr
 -- blit.opt.test.golden_update = ""       -- how the tests are told to write their expected files, where "Review the changed expected files" does not find it: variables ("UPDATE_GOLDEN=1"), or an option ("--update-golden")
 -- blit.opt.test.golden_files = {}        -- more files that are tests' expected ones, as globs: { "tests/data/*.txt" }
--- blit.opt.test.stress_runs = 1000       -- "Stress the test": how many runs it offers to make
--- blit.opt.test.stress_jobs = 0          -- and how many of them at once: 0, as many as the machine has cores
--- blit.opt.test.stress_seconds = 60      -- a run still going after so long is stopped, and has failed (a deadlock)
+-- blit.opt.test.stress_runs = 1000       -- and how many, many at once
+-- blit.opt.test.stress_jobs = 0          -- how many of those at once: 0, as many as the machine has cores
+-- blit.opt.test.stress_seconds = 60      -- a run still going after so long is stopped, and has failed (a deadlock); or ten times what the test last took, where that is more
 -- blit.opt.test.hypothesis_stats = true  -- pytest runs with Hypothesis's observability on: each property's cases counted
 
 ---------------------------------------------------------------- the hardware on the desk

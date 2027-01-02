@@ -65,7 +65,7 @@ std::string RunsFeature::root() {
 }
 
 void RunsFeature::over(const BuildRunOver& o, const std::vector<std::string>& env, const std::string& whose) {
-    if (o.dir.empty()) return;
+    if (o.dir.empty() || finished_runs().has_terminal(o.doc)) return;  // (kept by who ran it)
     const std::string proj = feed_root(o.dir, workspace_.open_folder());
     FeedRun r;
     r.kind = feed_kind(o.kind, o.name, o.cmd);
@@ -88,7 +88,7 @@ void RunsFeature::over(const BuildRunOver& o, const std::vector<std::string>& en
     r.started = o.started_at > 0 ? o.started_at : r.ended - static_cast<i64>(o.seconds);
     // (A build that went well: the program it made, its size kept with its numbers.)
     const std::string program = r.kind == "build" && o.status == 0 && !o.stopped ? program_made() : std::string();
-    keep(std::move(r), proj, program, o.doc, {}, false);
+    keep(std::move(r), proj, program, o.doc, {}, false, {});
 }
 
 std::string RunsFeature::program_made() {
@@ -115,24 +115,31 @@ void RunsFeature::began(const RunHandle& r) {
 
 void RunsFeature::ended(const RunHandle& r) {
     const std::string proj = feed_root(r->dir, workspace_.open_folder());
-    if (proj.empty()) return;
+    if (proj.empty()) {
+        if (r->kept) r->kept({});
+        return;
+    }
     FeedRun run = r->run;
     if (run.cmd.size() > kMostCommand) run.cmd.clear(), run.ask.clear();
-    keep(std::move(run), proj, {}, 0, std::move(r->results), r->head_read);
+    keep(std::move(run), proj, {}, 0, std::move(r->results), r->head_read, std::move(r->kept));
 }
 
-void RunsFeature::keep(FeedRun run, const std::string& proj, const std::string& program, u64 doc, std::vector<RunResult> results, bool head_read) {
+void RunsFeature::keep(FeedRun run, const std::string& proj, const std::string& program, u64 doc, std::vector<RunResult> results, bool head_read, std::function<void(const std::vector<RunFile>&)> told) {
     ++pending_;
-    const bool taken = tasks_.job_at(is_remote(proj), [this, r = std::move(run), proj, program, doc, results = std::move(results), head_read, most = limit()](std::stop_token stop) mutable -> std::function<void()> {
+    const bool taken = tasks_.job_at(is_remote(proj), [this, r = std::move(run), proj, program, doc, results = std::move(results), head_read, told, most = limit()](std::stop_token stop) mutable -> std::function<void()> {
         if (!head_read) {
             const GitHead h = git_head_read(proj);
             r.commit = h.commit, r.branch = h.branch;
         }
         const std::shared_ptr<StateDb> db = project_runs_db(proj);
-        if (!db) return [this] { --pending_; };
-        std::string why;
-        if (!feed_add(*db, r, &why)) return [this, why, name = r.name] {
+        if (!db) return [this, told] {
             --pending_;
+            if (told) told({});
+        };
+        std::string why;
+        if (!feed_add(*db, r, &why)) return [this, why, name = r.name, told] {
+            --pending_;
+            if (told) told({});
             status_.notify("The run of " + name + " could not be kept: " + why, 1);
         };
         struct stat st{};
@@ -146,15 +153,18 @@ void RunsFeature::keep(FeedRun run, const std::string& proj, const std::string& 
         if (r.kind == "build" && !is_remote(proj))
             for (const std::string& build : ninja_build_dirs(proj, r.started)) compile_times_keep(proj, build);
         const i64 id = r.id;
-        return [this, id, doc, proj, whole, why, name = r.name] {
+        return [this, id, doc, proj, whole, why, name = r.name, told, files = told ? results_of(*db, id) : std::vector<RunFile>()] {
             --pending_;
+            if (told) told(files);
             if (!whole) status_.notify_act("The files of " + name + " were not kept with its run: " + why, 1, "Clean up\xE2\x80\xA6", [this] { clean_pick(); });
             std::erase_if(tabs_, [this](const auto& t) { return !docs_.find_doc(t.second); });  // (the tabs closed since)
             if (doc) tabs_[id] = doc;
             if (proj == root()) refresh();
         };
     });
-    if (!taken) --pending_;
+    if (taken) return;
+    --pending_;
+    if (told) told({});
 }
 
 void RunsFeature::refresh() {
@@ -317,8 +327,10 @@ void RunsFeature::open_results(size_t i) {
 }
 
 void RunsFeature::show_result(const FeedRun& r, const RunFile& f) {
-    if (fs_kind(f.path) != 1) return status_.notify(f.name + " of " + r.name + " is no longer where it was kept: " + f.path, 1);
-    if (const RunMaker* const m = finished_runs().maker(r.maker); m && m->open) return m->open(r, f);
+    const RunMaker* const m = finished_runs().maker(r.maker);
+    const int kind = fs_kind(f.path);
+    if (kind != 1 && !(kind == 2 && m && m->open)) return status_.notify(f.name + " of " + r.name + " is no longer where it was kept: " + f.path, 1);
+    if (m && m->open) return m->open(r, f);
     if (docs_.open_file(f.path) && docs_.front_doc()) docs_.front_doc()->read_only = true;  // (what the run made, as it made it)
 }
 

@@ -43,6 +43,11 @@ struct RailTable {
 };
 bool rails_read(std::string_view csv, RailTable* out, std::string* why);
 extern const char* const kRailsExample;  // what a new .blit/rails.csv has
+// That for a supply at `address`, its rows on it; and a row for one put after
+// a table's, in the columns it has: a comment, as no volts are known to be
+// right for what hangs on it (`line`: its line in the text, from 0).
+std::string rails_example(const std::string& address);
+std::string rails_with(std::string csv, const std::string& address, u64* line);
 // "3.3", "3.3 V", "500 mA": all of it a number and its unit (`unit` 'V' or 'A').
 bool rail_value(std::string_view text, char unit, double* out);
 

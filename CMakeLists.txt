@@ -1253,6 +1253,10 @@ if(BLIT_DEV)
   add_executable(blit_custominsn_test tests/custominsn_test.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/insnheader.cpp src/editor/insnuse.cpp)
   target_link_libraries(blit_custominsn_test PRIVATE blit_core)
   add_test(NAME custominsn COMMAND blit_custominsn_test ${CMAKE_SOURCE_DIR}/tests/custominsn)
+  # The teaching core: its assembler, its steps, its pipeline, its page (tests/rvcore_test.cpp).
+  add_executable(blit_rvcore_test tests/rvcore_test.cpp src/editor/rvinsn.cpp src/editor/rvasm.cpp src/editor/rvcore.cpp src/editor/rvtiming.cpp src/editor/rvpage.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/bitfields.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_rvcore_test PRIVATE blit_core)
+  add_test(NAME rvcore COMMAND blit_rvcore_test ${CMAKE_SOURCE_DIR}/tests/rvcore)
   # A core's instructions and its interrupts' latency in a simulation's dump (tests/coretrace_test.cpp).
   add_executable(blit_coretrace_test tests/coretrace_test.cpp src/editor/coretrace.cpp src/editor/irqlatency.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/insnuse.cpp src/editor/wavedump.cpp src/editor/waveflow.cpp src/editor/hdlexpr.cpp src/editor/wavevirtual.cpp)
   target_link_libraries(blit_coretrace_test PRIVATE blit_core)
@@ -1819,6 +1823,10 @@ if(BLIT_DEV)
   add_executable(blit_hops_test tests/hops_test.cpp src/editor/jobnodes.cpp)
   target_link_libraries(blit_hops_test PRIVATE blit_core)
   add_test(NAME hops COMMAND blit_hops_test)
+  # The one list of machines: what each kind's own program lists, read, and the words where there are none (tests/machines_test.cpp).
+  add_executable(blit_machines_test tests/machines_test.cpp src/editor/machines.cpp src/editor/containers.cpp src/editor/jobnodes.cpp src/editor/localenvs.cpp)
+  target_link_libraries(blit_machines_test PRIVATE blit_core)
+  add_test(NAME machines COMMAND blit_machines_test)
   # A Windows machine worked on from here: its paths, its compiler's errors, wsl.exe's list, the agent's start (tests/windowshost_test.cpp).
   add_executable(blit_windowshost_test tests/windowshost_test.cpp)
   target_link_libraries(blit_windowshost_test PRIVATE blit_core)
@@ -2622,6 +2630,8 @@ if(BLIT_DEV)
     blit_drive_test(localenv)
     # Two hops away: a container and a batch job's node reached through an ssh machine, their terminals, language server and debugger, the middle machine lost and back.
     blit_drive_test(chained)
+    # The one list of machines: hosts, containers, pods, jobs' nodes and WSL by their stand-ins, and the machine of a tab on each.
+    blit_drive_test(machinelist)
     # A Windows machine over ssh, a stand-in for one: its files, PowerShell, a build's errors, and a distribution in its WSL.
     blit_drive_test(windowsmachine)
     # The status bar's parts and clicks, a language with no colours, the window's title.
@@ -2743,6 +2753,7 @@ if(BLIT_DEV)
   blit_drive_test(agree)
   blit_drive_test(triggers)
   blit_drive_test(custominsns)
+  blit_drive_test(rvplay)
   blit_drive_test(designgraph)
   # RTL debugged line by line in blit: the Debug tab, the steps, the waves' cursor.
   blit_drive_test(simdebug)

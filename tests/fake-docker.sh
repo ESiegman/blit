@@ -47,6 +47,13 @@ case "$what" in
         echo "$1" >>"$images" ;;
     rmi) grep -vx "$1" "$images" >"$images.new"; mv "$images.new" "$images" ;;
     cp) tar -xf - -C "${2#*:}" ;;
+    ps)
+        for f in "$state"/*; do
+            n=${f##*/}
+            case "$n" in *.*) continue ;; esac  # (a pod of fake-kubectl.sh's)
+            [ "$(cat "$f" 2>/dev/null)" = true ] && printf '{"ID":"0123456789abcdef","Names":"%s","Image":"ubuntu:24.04","State":"running","Status":"Up 2 hours"}\n' "$n"
+        done
+        true ;;
     info) echo 27.0.0 ;;
     inspect)
         while [ $# -gt 1 ]; do shift; done

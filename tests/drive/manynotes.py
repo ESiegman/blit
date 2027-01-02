@@ -128,6 +128,27 @@ def test_found(t):
     t.check("and the tags", dumped(b, "tags"), "#mine 1 | #theirs 1")
 
 
+def test_parts_completed(t):
+    # The headings and blocks of a note in another folder of notes, after
+    # [[FOLDER:NAME#; none where the note may not link there.
+    mine, shared = setup(t)
+    kept(t, (shared, "Papers", "beside"))
+    with open(os.path.join(shared, "Proof.md"), "w") as f:
+        f.write("# Proof\n\n## By induction\n\nThe base case. ^base\n")
+    diary = os.path.join(mine, "Diary.md")
+    b = window(t, mine, diary, size="1600x1000")
+    b("notesdump:start;noteswait")
+    out = b("key:cmd+A;text:[;text:[;text:Papers:Proof;noteswait;compwait:Proof;text:#;compwait:By induction;compdump")[-1]
+    t.check("its headings", ("By induction" in out, "base" in out), (True, False))
+    out = b("text:^;compwait:base;compdump")[-1]
+    t.check("its blocks", ("^base" in out, "By induction" in out), (True, False))
+    b("key:Return;save;settle")
+    t.check("taken", read(diary).rstrip("\n"), "[[Papers:Proof#^base]]")
+    b("open:%s;frame" % os.path.join(shared, "Proof.md"))
+    out = b("key:cmd+A;text:[[Notes:Diary#;noteswait;frame;compdump")[-1]
+    t.check("of a folder it may not link to: none", out, "no completions")
+
+
 def test_cannot_see(t):
     # A note of a folder that may not link out: no name of another folder's
     # is offered, nor followed, shown or listed; then it is let.

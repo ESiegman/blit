@@ -17,12 +17,14 @@
 #include "mainqueue.hpp"
 #include "notefiles.hpp"
 #include "notelinks.hpp"
+#include "notemd.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
 #include "paths.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -298,15 +300,44 @@ void NotesFeature::unnamed(std::vector<std::string> words, std::function<void(co
 void NotesFeature::link() {
     if (!note_file(docs_.front_path()) && docs_.front_language() != "markdown") return status_.notify("A link to a note goes in a note: open one first", 1);
     if (!index()) return;
-    choose_note("Link to which note?", "A name none has: a note to come", {}, [this, id = docs_.front_id()](const std::string&, const std::string& link) {
+    choose_note("Link to which note?", "A name none has: a note to come", {}, [this, id = docs_.front_id()](const std::string& place, const std::string& link) { link_part(id, place, link); }, inside(docs_.front_path()));
+}
+
+// The note chosen: what of it the link goes to, where that is a question
+// (it has a heading that is not its name, or a block), then the link put in.
+void NotesFeature::link_part(u64 id, const std::string& place, const std::string& link) {
+    const auto put_in = [this, id](const std::string& to) {
         Doc* d = docs_.front_doc();
         if (!d || d->id != id) return;
         const std::vector<std::pair<u64, u64>> chosen = docs_.front_chosen();
-        if (chosen.empty() || chosen[0].first == chosen[0].second) return docs_.paste(note_link(link, {}));
-        const auto [from, to] = chosen[0];
-        const std::string text = note_link(link, to - from > 1000 ? std::string() : d->ed.buf.text(from, to - from));
-        (void)docs_.front_changes({{from, to, text}}, {from + text.size()});
-    }, inside(docs_.front_path()));
+        if (chosen.empty() || chosen[0].first == chosen[0].second) return docs_.paste(note_link(to, {}));
+        const auto [from, end] = chosen[0];
+        const std::string text = note_link(to, end - from > 1000 ? std::string() : d->ed.buf.text(from, end - from));
+        (void)docs_.front_changes({{from, end, text}}, {from + text.size()});
+    };
+    std::string text;
+    std::vector<NotePart> parts;
+    if (note_sayable(link.substr(0, link.find('|'))) && text_now(place, &text).empty()) parts = note_parts(note_read(text));
+    const std::string title = str_lower(note_title(folders().inner(place)));
+    if (!parts.empty() && !parts[0].block() && str_lower(parts[0].text) == title) parts.erase(parts.begin());
+    if (parts.empty()) return put_in(link);
+    // (Once the notes' list has shut: this one opens in its place.)
+    tasks_.main_queue().post([this, id, link, put_in, name = folders().shown(place), parts = std::move(parts)] {
+        if (docs_.front_id() != id) return;
+        std::vector<std::string> rows{"The whole note"}, notes{{}};
+        size_t wide = 0;  // (the blocks' names', what they say in a column after them)
+        for (const NotePart& p : parts)
+            if (p.block()) wide = std::max(wide, std::min<size_t>(utf8_count(p.said), 24));
+        for (const NotePart& p : parts) {
+            const size_t own = p.block() ? utf8_count(p.said) : 0;
+            rows.push_back(p.block() ? p.said + std::string(wide > own ? wide - own : 0, ' ') + "   " + p.text : p.text), notes.emplace_back(p.level, '#');
+        }
+        status_.choose("Link to what in " + name + "?", std::move(rows), [link, put_in, parts](int i) {
+            if (i == 0) put_in(link);
+            else if (i > 0 && static_cast<size_t>(i) <= parts.size()) put_in(note_link_part(link, parts[static_cast<size_t>(i) - 1].said));
+        });
+        status_.find_notes(std::move(notes));
+    });
 }
 
 void NotesFeature::choose_note(const std::string& prompt, const std::string& footer, const std::string& first, std::function<void(const std::string& place, const std::string& link)> then, const std::string& in) {

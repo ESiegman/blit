@@ -182,7 +182,7 @@ Compile this file -- Compiles the file in front with its own command and lists i
 Configure the project (Kconfig) -- Shows an ESP-IDF project's Kconfig options in a tab, to change them.
 Confirm the device's running image -- Keeps the image the device runs, so that it does not go back at the next reset.
 Connect the instance's ports to same-named signals -- Connects the ports the instance leaves out to signals of the same name.
-Connect to a server… -- Opens a folder on another machine over SSH, in a container or in a pod.
+Connect to a server… -- Lists the machines you can open, SSH's hosts first, and opens a folder on the one you pick or type.
 Connect to an instrument (SCPI)… -- Opens a console to a bench instrument on the network, USB or a serial port.
 Continue backwards (rr) -- Runs backwards to the last breakpoint before this point.
 Continue every MPI rank -- Lets every MPI rank being debugged go on.
@@ -681,7 +681,8 @@ Open TensorBoard's logs… -- Plots the training runs in a folder of TensorBoard
 Open a CAN log… -- Shows a log of CAN frames, decoded by the project's database.
 Open a Coz profile… -- Shows a profile that Coz made before.
 Open a GPU dump… -- Opens a dump of GPU waves, grouped by kernel and place.
-Open a WSL distribution… -- Lists a Windows machine's Linux distributions, and opens a folder in the one you pick.
+Open a WSL distribution… -- Lists the machines you can open, a Windows machine's Linux distributions first.
+Open a container… -- Lists the machines you can open, the running containers first.
 Open a crash… -- Lists the system's crash reports and opens one with its stack in the Problems tab.
 Open a current recording… -- Opens a power tool's recording of a board's current, a CSV or VCD file, as waves.
 Open a debug bundle… -- Opens a debug state somebody saved: its threads, frames, variables and source.
@@ -693,7 +694,8 @@ Open a folder of assertion results… -- Shows the assertions of runs from elsew
 Open a folder on this machine… -- Opens a folder of this machine, whichever machine the project is on.
 Open a folder… -- Opens a folder as the project to work in.
 Open a graphics capture… -- Opens a RenderDoc or Radeon GPU Profiler capture, with a frame's draws, state and pictures.
-Open a job's node… -- Lists your running batch jobs, and opens the folder on the node of the one you pick.
+Open a job's node… -- Lists the machines you can open, the nodes of your running batch jobs first.
+Open a machine… -- Lists every machine you can open: servers, containers, pods, jobs' nodes and WSL.
 Open a man page… -- Opens a man page by its name.
 Open a packet capture… -- Opens a network capture as a list of packets.
 Open a profile… -- Opens a profile recorded by `perf`, Instruments or another profiler.
@@ -837,10 +839,8 @@ Record an instruction trace (or end it) -- Starts the chip's instruction trace, 
 Record the board's current with a PPK2… -- Records the board's current with Nordic's Power Profiler Kit II.
 Record the firmware under QEMU -- Runs the firmware in QEMU and records the run, to debug it later.
 Record the order threads take locks (on or off) -- Notes each lock the program's threads take and release while it is debugged.
-Record the program until it fails (rr chaos mode) -- Runs the program under `rr` until it fails, and keeps that run to replay.
 Record the program with rr -- Records a run of the program with `rr`, to debug it forwards and backwards later.
 Record the run from here, to step back (on or off) -- Has the debugger record from here on, so that you can step back to this point.
-Record the test until it fails (rr chaos mode) -- Runs the test under `rr` until it fails, and keeps that run to replay.
 Record where the MPI ranks wait… -- Runs an MPI program and records how long each rank waits for the others, then names the slow one.
 Redo -- Does again what was undone last.
 Redo the last change to files -- Does again the change to files on disk that was taken back last.
@@ -947,7 +947,7 @@ Run the state machine -- Steps through a Mermaid state diagram, event by event.
 Run the static analyzer on the file -- Runs the compiler's static analyzer on the file in front.
 Run the static analyzer on the project -- Runs the compiler's static analyzer on every file of the compile database.
 Run the test at the cursor -- Runs the test the cursor is in.
-Run the test until it fails -- Runs one test again and again until it fails.
+Run the test many times… -- Runs one test, or the program F5 debugs, again and again: one at a time, many at once or under `rr`. What fails is kept to run again, debug or replay.
 Run the tests -- Runs all of the project's tests.
 Run the tests in this class -- Runs the tests of the class the cursor is in: a Python class, a C++ suite or fixture, a Rust module, a testify suite, a describe.
 Run the tests in this file -- Runs every test of the file in front.
@@ -1347,6 +1347,7 @@ Step back out of the function (rr) -- Goes back to where the function was called
 Step into -- Goes into the function called on this line.
 Step out -- Runs until this function returns.
 Step over -- Runs this line and stops at the next one.
+Step through RISC-V assembly on a model core -- Runs the assembly in front an instruction at a time on a small simulated processor, with its registers, stack, memory and pipeline.
 Step through the compiler's passes… -- Shows the compiler's IR after each of its passes, one step at a time.
 Step to the next clock edge -- Runs the simulation to the next clock edge of the process it is stopped in.
 Stop a background job… -- Lists the work running in the background and stops one.
@@ -1386,7 +1387,6 @@ Stop trusting this folder -- No longer lets this folder's own settings, scripts 
 Stop watching the CAN bus -- Ends the CAN recording.
 Stop watching the serial port for a pattern -- Stops colouring and saying the lines that match a pattern.
 Stop when a HIP or CUDA call fails (on or off) -- Stops the GPU debugger at a HIP or CUDA call that returns an error, from the next session on.
-Stress the test… -- Runs one test many times at once, to find a failure that comes and goes.
 Strip notebook outputs in commits -- Has git leave notebooks' outputs out of commits.
 Structural replace… -- Rewrites every piece of code that matches a pattern, after showing the matches.
 Structural search… -- Finds code by its structure, with `ast-grep` patterns such as `foo($A, $B)`.

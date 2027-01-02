@@ -50,6 +50,8 @@ public:
     // The folders on this machine opened lately that are still there, the
     // last first; the code windows' in the Notes window too.
     virtual std::vector<std::string> recent_folders() = 0;
+    // Those on other machines ("ssh://box/work"), the last first.
+    virtual std::vector<std::string> recent_remote_folders() = 0;
     // Whether blit has a window (false: a test run's, which starts nothing
     // apart).
     virtual bool windowed() = 0;

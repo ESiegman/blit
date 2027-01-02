@@ -1,8 +1,9 @@
 #pragma once
-// The compute nodes of the user's running batch jobs, for "Open a job's
-// node…" (appremotemore.cpp): what each batch system's own program lists,
-// read into one form, and how each node is written as a path (hops.hpp's
-// kinds that are jobs'). Another batch system is one more row of kQueues.
+// The compute nodes of the user's running batch jobs, for the list of
+// machines (machines.hpp): what each batch system's own program lists, read
+// into one form, and how each node is written as a path (hops.hpp's kinds
+// that are jobs', whose rows have how they are listed). Another batch system
+// is one more row there, and of kQueues.
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,14 +19,13 @@ struct JobNode {
 };
 
 struct JobNodes {
-    std::vector<JobNode> nodes;       // a job's together, as listed
-    std::vector<std::string> asked;   // the batch systems that are on the machine
-    std::string why;                  // what the first that failed said
+    std::vector<JobNode> nodes;  // a job's together, as listed
+    bool missing = false;        // the batch system is not on the machine
+    std::string why;             // why they could not be listed
 };
 
-// What sh runs on the machine to list them: every batch system there is on it asked.
-std::string job_nodes_script();
-JobNodes job_nodes_read(std::string_view out);
+// What hop_list's command said for a batch system ("slurm"), read.
+JobNodes job_nodes_read(std::string_view scheme, int code, std::string_view out, std::string_view err);
 // The batch systems known, for words: "Slurm, HTCondor".
 std::string job_systems();
 

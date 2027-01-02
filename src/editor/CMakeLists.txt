@@ -393,6 +393,7 @@ target_sources(blit PRIVATE
   j1939.cpp
   jobnodes.cpp
   localenvs.cpp
+  machines.cpp
   throwaway.cpp
   keptbuilds.cpp
   kernel.cpp
@@ -676,6 +677,11 @@ target_sources(blit PRIVATE
   rawdisasm.cpp
   custominsn.cpp
   custominsnsets.cpp
+  rvinsn.cpp
+  rvasm.cpp
+  rvcore.cpp
+  rvtiming.cpp
+  rvpage.cpp
   insnheader.cpp
   insnuse.cpp
   regexengines.cpp

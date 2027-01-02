@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
@@ -19,12 +20,16 @@
 #include "jstests.hpp"
 #include "look.hpp"
 #include "panelhost.hpp"
+#include "paths.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "runresults.hpp"
 #include "shell.hpp"
 #include "status.hpp"
+#include "strutil.hpp"
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
+#include "testresults.hpp"
 #include "unittests.hpp"
 #include "workspace.hpp"
 
@@ -50,31 +55,61 @@ std::string env_words(const std::vector<std::string>& env) {
     return out.empty() ? out : "env" + out + " ";
 }
 
-// Why a test cannot be run beside itself ("": it can).
-std::string why_not(const TestCase& t) {
-    switch (t.runner) {
+// Why these can only be run one at a time, by their own runner ("": any way).
+std::string why_alone(const std::vector<TestCase>& tests) {
+    if (tests.empty()) return {};
+    const TestCase& a = tests[0];
+    if (std::ranges::any_of(tests, [&](const TestCase& t) { return t.runner != a.runner || t.dir != a.dir || t.group != a.group || t.framework != a.framework || (t.runner == TestCase::kFramework && !t.command.empty() && !a.command.empty() && t.command[0] != a.command[0]); }) || (tests.size() > 1 && a.adapter))
+        return "these tests are not one program's: one at a time alone";
+    switch (a.runner) {
         case TestCase::kCTest:
-        case TestCase::kFramework: return t.command.empty() ? t.name + " has no program to run" : "";
+        case TestCase::kFramework:
+            if (!a.command.empty()) return {};
+            break;
         case TestCase::kPytest:
-        case TestCase::kSuite: return "";
-        case TestCase::kHardware: return t.name + " has one board, which one run at a time can use: Run the test until it fails runs it again and again";
-        case TestCase::kOutput: return t.name + " is a task's: blit cannot run it by itself";
-        case TestCase::kFormal:
-        case TestCase::kHdl: break;
+        case TestCase::kSuite: return {};
+        default: break;
     }
-    if (t.adapter && !t.adapter->suite) return t.adapter->build(t).empty() ? t.name + " has no program of its own to run (a documentation test)" : "";
-    return t.name + "'s runner builds and runs in one folder, so two runs at once would spoil each other's: Run the test until it fails runs it again and again";
+    if (a.adapter && !a.adapter->suite && !a.adapter->build(a).empty()) return {};
+    return "its runner builds and runs in one folder: one at a time alone";
 }
+
+// Why rr cannot record them ("": nothing known against it; whether it is let to is found out as they start).
+std::string why_no_rr(const StressOf& of) {
+    for (const TestCase& t : of.tests)
+        if (t.runner != TestCase::kFramework && t.runner != TestCase::kCTest) return "rr records a program's own tests or CTest's (C and C++)";
+    if (is_remote(of.root)) return "rr records on this machine, and the tests are on another";
+    if (!program_on_path("rr").empty()) return {};
+#if defined(__APPLE__)
+    return "rr records on Linux alone";
+#else
+    return "rr is not installed";
+#endif
+}
+
+// A name as one word of a file's.
+std::string file_word(const std::string& name) {
+    std::string out = name.substr(0, 60);
+    for (char& c : out)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
+    return out.empty() ? "test" : out;
+}
+
+constexpr const char* kWays[] = {"One at a time", "Many at once", "Under rr"};
+constexpr const char* kKeptFile = "stress.json";
 
 }  // namespace
 
 std::string test_tmp(const std::string& root) { return private_tmp_on(root); }
 
 TestStress::TestStress(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, TermAccess& terms, StressHooks hooks)
-    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), terms_(terms), hooks_(std::move(hooks)) {}
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), terms_(terms), hooks_(std::move(hooks)) {
+    finished_runs().maker("stress", {.again = [this](const FeedRun& r) { again(r); }, .open = [this](const FeedRun& r, const RunFile& f) { open_kept(r, f); }});
+}
 
 std::string TestStress::name() const {
-    if (of_.tests.empty()) return {};
+    if (!of_.program.empty()) return std::string(path_base(of_.program[0]));
+    if (of_.tests.empty()) return state_.name;
     const std::string& n = of_.tests[0].name;
     if (of_.tests.size() == 1) return n;
     return n.substr(0, n.find('[')) + " (" + std::to_string(of_.tests.size()) + " tests)";
@@ -93,44 +128,78 @@ void TestStress::work(std::function<std::function<void()>(std::stop_token)> job)
 // ---------------------------------------------------------------- asked for
 
 void TestStress::ask(StressOf of) {
-    if (of.tests.empty()) return;
+    if (of.empty()) return;
     for (const TestCase& t : of.tests)
-        if (const std::string why = why_not(t); !why.empty()) return status_.notify(why, 1);
-    const TestCase& a = of.tests[0];
-    if (std::ranges::any_of(of.tests, [&](const TestCase& t) { return t.runner != a.runner || t.dir != a.dir || t.group != a.group || t.framework != a.framework || (t.runner == TestCase::kFramework && t.command[0] != a.command[0]); }))
-        return status_.notify("Stress one test (the cursor on it, or it chosen in the Tests tab)");
-    if (of.tests.size() > 1 && a.adapter) return status_.notify("Stress one test (the cursor on it, or it chosen in the Tests tab)");
+        if (t.runner == TestCase::kOutput) return status_.notify(t.name + " is a task's: blit cannot run it by itself", 1);
     asked_ = std::move(of);
-    StressAsk offered = ask_;
-    if (!has_ask_) {
-        const Config& c = workspace_.config();
-        offered.runs = static_cast<u32>(c.test_stress_runs);
-        offered.per_core = c.test_stress_jobs == 0;
-        offered.at_once = static_cast<u32>(std::max(1, c.test_stress_jobs));
-        offered.seconds = static_cast<u32>(c.test_stress_seconds);
+    alone_ = why_alone(asked_.tests), no_rr_ = why_no_rr(asked_);
+    const Config& c = workspace_.config();
+    // (How long one may take: ten times what it last took where that is more; an hour where its runner builds it too.)
+    double took = 0;
+    for (const TestCase& t : asked_.tests) took += t.seconds;
+    const u32 seconds = std::max({static_cast<u32>(std::max(1, c.test_stress_seconds)), static_cast<u32>(std::min(took * 10, 86'400.0)), alone_.empty() ? 1u : 3600u});
+    // (A test that CTest keeps from running beside others: one at a time first.)
+    std::string serial;
+    for (const TestCase& t : asked_.tests)
+        for (const auto& [prop, value] : t.ctest_shared)
+            if (prop == "RESOURCE_LOCK" || (prop == "RUN_SERIAL" && value != std::vector<std::string>{"FALSE"})) serial = prop;
+    std::vector<StressWay> ways = {StressWay::kOne, StressWay::kMany, StressWay::kRr};
+    if (const auto last = std::ranges::find(ways, last_); serial.empty() && !(last_ == StressWay::kMany ? alone_ : last_ == StressWay::kRr ? no_rr_ : std::string()).size()) std::rotate(ways.begin(), last, last + 1);
+    std::vector<StressAsk> offered;
+    std::vector<std::string> items, notes;
+    for (const StressWay w : ways) {
+        StressAsk a;
+        const bool many = w == StressWay::kMany;
+        a.runs = static_cast<u32>(std::max(1, many ? c.test_stress_runs : c.test_repeat));
+        a.per_core = many && c.test_stress_jobs == 0;
+        a.at_once = static_cast<u32>(many ? std::max(1, c.test_stress_jobs) : 1);
+        a.seconds = seconds;
+        a.rr = w == StressWay::kRr;
+        // (One set to run one at a time is no second way: two, then.)
+        if (many && !a.per_core && a.at_once == 1) a.at_once = 2;
+        if (const auto had = answers_.find(w); had != answers_.end()) a = had->second, a.seconds = std::max(a.seconds, seconds);
+        const std::string& why = many ? alone_ : w == StressWay::kRr ? no_rr_ : std::string();
+        offered.push_back(a);
+        items.emplace_back(kWays[static_cast<size_t>(w)]);
+        std::string note = why.empty() ? stress_ask_text(a) : why;
+        // (What the row's own name says is not said again beside it.)
+        for (const std::string_view named : {", one at a time", ", under rr"})
+            if (const size_t at = note.find(named); why.empty() && !many && at != std::string::npos) note.erase(at, named.size());
+        notes.push_back(std::move(note));
     }
-    // (A test that CTest keeps from running beside others: offered one at a time.)
-    std::string alone;
-    for (const auto& [prop, value] : asked_.tests[0].ctest_shared)
-        if (prop == "RESOURCE_LOCK" || (prop == "RUN_SERIAL" && value != std::vector<std::string>{"FALSE"})) alone = prop;
-    if (!alone.empty()) offered.per_core = false, offered.at_once = 1;
-    question(stress_ask_text(offered));
-    if (!alone.empty()) status_.find_ask_footer("one at a time, as it has " + alone);
+    if (!asked_.other.empty()) items.push_back("The program " + std::string(path_base(asked_.other[0])) + ", as F5 runs it"), notes.emplace_back();
+    const std::string of_what = asked_.tests.empty() ? std::string(path_base(asked_.program[0])) : asked_.tests.size() == 1 ? asked_.tests[0].name : std::to_string(asked_.tests.size()) + " tests";
+    status_.choose("Run " + of_what + " many times", std::move(items), [this, offered](int i) {
+        if (i < 0) return;
+        if (static_cast<size_t>(i) >= offered.size()) {
+            StressOf program;
+            program.root = is_remote(asked_.other[0]) == is_remote(asked_.root) ? asked_.root : asked_.other_cwd;
+            program.program = asked_.other, program.cwd = asked_.other_cwd;
+            return ask(std::move(program));
+        }
+        if (const std::string why = start(offered[static_cast<size_t>(i)]); !why.empty()) status_.notify(why, 1);
+    });
+    status_.find_notes(std::move(notes));
+    status_.choose_typed([this, offered](const std::string& answer) -> std::string {
+        StressAsk a;
+        std::string why;
+        return stress_answer_read(answer, offered, &a, &why) ? start(a) : why;
+    });
+    status_.find_ask_footer(serial.empty() ? "or type how: 20 runs, 8 at once, 4 busy, count every failure" : "one at a time first, as it has " + serial);
 }
 
-void TestStress::question(const std::string& typed) {
-    status_.ask("Stress " + asked_.tests[0].name, typed, [this](const std::string& answer) -> std::string {
-        StressAsk a = has_ask_ ? ask_ : StressAsk{};
-        std::string why;
-        if (!stress_ask_read(answer, &a, &why)) return why;
-        ask_ = a;
-        has_ask_ = true;
-        if (readying_ || reading_ || ending_ || !hooks_.may_run()) return {};
-        of_ = asked_;
-        begin(a, std::random_device{}() % kStressSeeds + 1, false);
-        return {};
-    });
-    status_.find_ask_footer("or: 8 at once, 4 busy, count every failure");
+std::string TestStress::start(const StressAsk& a) {
+    const StressWay way = stress_way(a);
+    if ((way == StressWay::kMany || a.at_once > 1 || a.per_core) && !alone_.empty()) return alone_;
+    if (a.rr && !no_rr_.empty()) return no_rr_;
+    answers_[way] = a;
+    last_ = way;
+    if (busy()) return "the last runs are still being read: ask again in a moment";
+    if (running() || !hooks_.may_run()) return {};
+    of_ = asked_;
+    from_file_ = false;
+    begin(a, std::random_device{}() % kStressSeeds + 1, false);
+    return {};
 }
 
 // Run: what it needs built first, then its files written, then the terminal.
@@ -142,12 +211,20 @@ void TestStress::begin(StressAsk ask, u32 seed, bool same, int again) {
     g.plan.same = same;
     g.plan.show = again >= 0;
     g.plan.before = of_.before, g.plan.after = of_.after;
+    if (ask.rr) g.plan.rr_dir = cache_dir() + "/rr", g.plan.rr_name = file_word(name());
     g.plan.mark = "blit-" + std::to_string(::getpid()) + "-" + std::to_string(++made_);
     const std::string in = tmp();
     if (in.empty()) return status_.notify("The runs were not started: no folder for what they write (not connected?)", 1);
     g.dir = in + "/blit-stress-" + std::to_string(::getpid()) + "-" + std::to_string(made_);
     g.plan.dir = on_host(g.dir);
     g.again = again;
+    if (!of_.program.empty()) return build_.build_first("the program", [this, g] { write(g, {}, {}); });
+    if (!why_alone(of_.tests).empty())
+        return hooks_.command(of_, [this, g](std::string command) {
+            Going theirs = g;
+            theirs.given = std::move(command);
+            write(std::move(theirs), {}, {});
+        });
     const TestCase& t = of_.tests[0];
     // (Vitest and Jest compile what they run; an HDL design's folder's build
     // is its bitstream's, which no pytest test waits for.)
@@ -175,6 +252,13 @@ void TestStress::make(Going g) {
 
 // One run's command, as sh takes it.
 std::string TestStress::command(const Going& g, const std::string& program, const std::vector<std::string>& env) const {
+    if (!g.given.empty()) return g.given;
+    const std::string rr = g.plan.ask.rr ? std::string(kRrRecord) : std::string();
+    if (!of_.program.empty()) {
+        std::string out = "cd " + here(of_.cwd) + " && " + rr + here(of_.program[0]);
+        for (size_t i = 1; i < of_.program.size(); ++i) out += " " + sh_word(of_.program[i]);
+        return out;
+    }
     const TestCase& t = of_.tests[0];
     const BuildTask* const config = build_.run_config();
     const std::string given = config ? env_words(config->env) : std::string();
@@ -210,20 +294,21 @@ std::string TestStress::command(const Going& g, const std::string& program, cons
     if (t.runner == TestCase::kFramework) {
         std::vector<std::string> ids;
         for (const TestCase& one : of_.tests) ids.push_back(one.id);
-        std::string out = cd(t.cwd.empty() ? t.dir : t.cwd) + given + ctest_env_words(t, config ? config->env : std::vector<std::string>{}) + here(t.command[0]);
+        std::string out = cd(t.cwd.empty() ? t.dir : t.cwd) + given + ctest_env_words(t, config ? config->env : std::vector<std::string>{}) + rr + here(t.command[0]);
         for (const std::string& a : framework_args(t.framework, ids, {})) out += " " + sh_word(a);
         return out + seed;
     }
     const std::string own = std::string(kRunFolder) + "/ctest";
-    return "mkdir -p " + own + " && cp " + sh_word(g.plan.dir + "/CTestTestfile.cmake") + " " + own + "/ && " + given + "ctest --test-dir " + own + " --output-on-failure";
+    return "mkdir -p " + own + " && cp " + sh_word(g.plan.dir + "/CTestTestfile.cmake") + " " + own + "/ && " + given + rr + "ctest --test-dir " + own + " --output-on-failure";
 }
 
 void TestStress::write(Going g, std::string program, std::vector<std::string> env) {
     readying_ = true;
-    const bool ctest = of_.tests[0].runner == TestCase::kCTest;
+    const TestCase::Runner runner = of_.tests.empty() ? TestCase::kOutput : of_.tests[0].runner;  // (kOutput: no test)
+    const bool ctest = g.given.empty() && runner == TestCase::kCTest;
     g.plan.command = command(g, program, env);
     const std::string plugin = seed_plugin();
-    work([this, g = std::move(g), of = of_, ctest, plugin](std::stop_token) -> std::function<void()> {
+    work([this, g = std::move(g), of = of_, ctest, python = g.given.empty() && runner == TestCase::kPytest, plugin](std::stop_token) -> std::function<void()> {
         std::string err, framework = of.framework;
         std::vector<std::pair<std::string, std::string>> files = stress_files(g.plan);
         if (ctest) {
@@ -250,24 +335,170 @@ void TestStress::write(Going g, std::string program, std::vector<std::string> en
         bool ok = is_remote(g.dir) ? fs_mkdirs(g.dir, &err) : ::mkdir(g.dir.c_str(), 0700) == 0;
         if (!ok && err.empty()) err = std::strerror(errno);
         for (const auto& [file, text] : files) ok = ok && fs_write(g.dir + "/" + file, text, &err);
-        if (ok && of.tests[0].runner == TestCase::kPytest) ok = fs_mkdirs(plugin, &err) && fs_write(plugin + "/blit_seed.py", kStressPytest, &err) && fs_write(plugin + "/blit_unittest.py", kUnittestModule, &err);
+        if (ok && !g.plan.rr_dir.empty()) ok = fs_mkdirs(g.plan.rr_dir, &err);
+        if (ok && python) ok = fs_mkdirs(plugin, &err) && fs_write(plugin + "/blit_seed.py", kStressPytest, &err) && fs_write(plugin + "/blit_unittest.py", kUnittestModule, &err);
         return [this, g, ok, err, framework] {
             readying_ = false;
             if (!ok) return status_.notify("Cannot write the runs' folder " + g.dir + ": " + err, 1);
             of_.framework = framework;
             going_ = g;
             if (g.again < 0) {
-                state_ = {};
-                state_.name = name();
+                const std::string called = name();  // (read before what its tab shows goes)
+                kept_ = {};
+                state_.name = called;
                 state_.ask = g.plan.ask;
                 state_.seed = g.plan.same ? g.plan.seed : 0;
+                kept_.seed = g.plan.seed, kept_.same = g.plan.same, kept_.framework = framework;
+                for (const TestCase& t : of_.tests) kept_.tests.push_back(test_result_key(t));
+                kept_.program = of_.program, kept_.cwd = of_.cwd;
+                recordings_.clear();
                 open();
             }
             term_ = terms_.term_run(of_.root, "sh " + here(g.dir + "/run.sh"), "Stress: " + name());
-            if (!term_) return;
+            if (!term_) return status_.notify("The runs were not started: no terminal could be opened", 1);
+            finished_runs().in_terminal(term_);
+            if (g.again < 0) began();
             hooks_.began(term_);
         };
     });
+}
+
+// ---------------------------------------------------------------- a finished run
+
+// (What it is run again from, and read of it: no variable's value is in it.)
+void TestStress::began() {
+    FeedRun r;
+    r.kind = "test", r.name = state_.name, r.maker = "stress";
+    r.cmd = (kept_.program.empty() ? state_.name : sh_join(kept_.program)) + ": " + stress_ask_text(state_.ask) + (kept_.same ? ", seed " : ", first seed ") + std::to_string(kept_.seed);
+    r.ask = stress_kept_json(kept_, false);
+    run_ = finished_runs().begin(of_.root, std::move(r));
+}
+
+// Over: its failures, their seeds, output and recordings go with it.
+void TestStress::keep() {
+    const RunHandle r = std::exchange(run_, nullptr);
+    if (!r) return;
+    const StressCount& c = state_.count;
+    r->run.status = c.failed || c.how == 'b' || c.how == 'n' ? 1 : 0;
+    r->run.stopped = c.how == 's';
+    r->run.summary = c.how == 'n' ? "rr cannot record here" : c.how == 'b' ? "what it needs set up first failed" : stress_sum(c) + (c.how == 's' ? ", then stopped" : "");
+    r->run.log = stress_log(state_);
+    r->results.push_back({.name = kKeptFile, .text = stress_kept_json(kept_, true)});
+    for (const StressFailure& f : state_.failures)
+        if (!f.recording.empty()) {
+            recordings_[f.recording] = cache_dir() + "/rr/" + f.recording;
+            r->results.push_back({.name = f.recording, .from = recordings_[f.recording], .moved = true});
+        }
+    ++keeping_;
+    r->kept = [this](const std::vector<RunFile>& files) {
+        --keeping_;
+        for (const RunFile& f : files)
+            if (const auto at = recordings_.find(f.name); at != recordings_.end() && f.state == RunFile::kKept) at->second = f.path;
+    };
+    finished_runs().end(r);
+}
+
+// The same runs once more, with the same seeds.
+void TestStress::again(const FeedRun& r) {
+    StressKept k;
+    std::string why;
+    if (!stress_kept_read(r.ask, &k, &why)) return status_.notify(r.name + " cannot be run again: " + why, 1);
+    if (busy() || running() || !hooks_.may_run()) return;
+    const auto go = [this, k](StressOf of) {
+        if (busy() || running()) return;
+        asked_ = std::move(of);
+        alone_ = why_alone(asked_.tests), no_rr_ = why_no_rr(asked_);
+        if (k.state.ask.rr && !no_rr_.empty()) return status_.notify(no_rr_, 1);
+        if (stress_way(k.state.ask) == StressWay::kMany && !alone_.empty()) return status_.notify(alone_, 1);
+        of_ = asked_;
+        if (of_.framework.empty()) of_.framework = k.framework;
+        from_file_ = false;
+        begin(k.state.ask, k.seed, k.same);
+    };
+    if (k.program.empty()) return hooks_.find(k.tests, go);
+    StressOf of;
+    of.root = r.dir, of.program = k.program, of.cwd = k.cwd;
+    if (!trusted(of)) return;
+    go(std::move(of));
+}
+
+// A program named in a state.db that is among the project's own files (anyone's, then): asked about first.
+bool TestStress::trusted(const StressOf& of) {
+    const std::string root = workspace_.open_folder() ? *workspace_.open_folder() : std::string();
+    if (root.empty() || is_remote(root) || !project_state(root, "state.db").starts_with(root + "/")) return true;
+    return build_.trusted_to_run(root, std::string(path_base(of.program[0])), sh_join(of.program));
+}
+
+// Opened from Recent runs: its tab as it was, each failure to be run again,
+// debugged or replayed; or one of its recordings.
+void TestStress::open_kept(const FeedRun& r, const RunFile& f) {
+    if (f.name != kKeptFile) return fs_kind(f.path) == 2 ? hooks_.replay(f.path) : status_.notify(f.name + " is no recording", 1);
+    if (busy() || running()) return status_.notify("Tests are running many times: their tab is in use until they end", 1);
+    ending_ = true;
+    tasks_.job([this, f, root = r.dir](std::stop_token) -> std::function<void()> {
+        StressKept k;
+        std::string text, why;
+        const bool ok = fs_read(f.path, &text, kReportMost) && stress_kept_read(text, &k, &why);
+        // (Each recording: beside it, or where it was left for want of room.)
+        std::map<std::string, std::string> there;
+        for (StressFailure& x : k.state.failures) {
+            if (x.recording.empty()) continue;
+            for (const std::string& dir : {std::string(path_dir(f.path)), cache_dir() + "/rr"})
+                if (!there.contains(x.recording) && fs_kind(dir + "/" + x.recording) == 2) there[x.recording] = dir + "/" + x.recording;
+            if (!there.contains(x.recording)) x.recording.clear();
+        }
+        return [this, ok, why, name = f.name, root, k = std::move(k), there = std::move(there)]() mutable {
+            ending_ = false;
+            if (!ok) return status_.notify("Cannot read the runs kept: " + (why.empty() ? name + " could not be read" : why), 1);
+            if (running()) return;
+            kept_ = std::move(k);
+            recordings_ = std::move(there);
+            of_ = {};
+            of_.root = root, of_.framework = kept_.framework, of_.program = kept_.program, of_.cwd = kept_.cwd;
+            going_ = {};
+            from_file_ = true;
+            open();
+        };
+    });
+}
+
+void TestStress::with_tests(std::function<void()> go) {
+    if (from_file_ && !of_.program.empty()) {
+        if (!trusted(of_)) return;
+        from_file_ = false;
+    }
+    if (!of_.empty()) return go();
+    if (kept_.tests.empty()) return status_.notify("Nothing has been run yet");
+    hooks_.find(kept_.tests, [this, go = std::move(go), keys = kept_.tests](StressOf of) {
+        if (kept_.tests != keys) return;  // (another run's tab by now)
+        of_ = std::move(of);
+        if (of_.framework.empty() || of_.tests[0].runner == TestCase::kCTest) of_.framework = kept_.framework;  // (found in a CTest test's program as it ran)
+        from_file_ = false;
+        go();
+    });
+}
+
+void TestStress::replay(const StressFailure& f) {
+    if (keeping_) return status_.notify("The recording is being put with its finished run: ask again in a moment");
+    const auto at = recordings_.find(f.recording);
+    if (f.recording.empty() || at == recordings_.end())
+        return status_.notify("Run " + std::to_string(f.run) + (state_.ask.rr ? " has no recording: the first " + std::to_string(kRrMost) + " failures' are kept" : std::string(" was not recorded: e asks how to run it, and \"Under rr\" records it")));
+    hooks_.replay(at->second);
+}
+
+// What a failing run said: a test's failure, or (a program's, a finished run's) a tab of its own.
+void TestStress::show(const StressFailure& f) {
+    if (!of_.tests.empty()) return hooks_.show(one_of(f), f);
+    Doc* const d = panels_.view_open(&said_, "Run's output");
+    if (!d) return;
+    d->title = "Run " + std::to_string(f.run) + ": " + state_.name;
+    panels_.view_fill(said_, "Run " + std::to_string(f.run) + ", seed " + std::to_string(f.seed) + ": " + f.message + "\n\n" + f.output + "\n", {}, {}, 0, 0);
+}
+
+// Of several tests run together, the one a failure names.
+const TestCase& TestStress::one_of(const StressFailure& f) const {
+    const auto t = std::ranges::find_if(of_.tests, [&](const TestCase& x) { return f.output.find(x.id) != std::string::npos; });
+    return t == of_.tests.end() ? of_.tests[0] : *t;
 }
 
 // ---------------------------------------------------------------- as it goes
@@ -304,13 +535,14 @@ void TestStress::ended() {
     term_ = 0;
     ending_ = true;
     work([this, dir = going_.dir, root = of_.root](std::stop_token) -> std::function<void()> {
-        std::string sum, report, out;
+        std::string sum, report, out, said;
         fs_run(root, "sh " + here(dir + "/sweep.sh"), &out, 30'000);
         fs_read(dir + "/sum", &sum, 4096);
         fs_read(dir + "/report", &report, kReportMost);
+        fs_read(dir + "/why", &said, 4096);
         fs_run(root, "d=" + here(dir) + "; chmod -R u+rwx \"$d\"; rm -rf \"$d\"", &out, 60'000);
         std::vector<StressFailure> found = stress_report_read(report);
-        return [this, sum, found = std::move(found)]() mutable {
+        return [this, sum, found = std::move(found), said = runner_said_line(said)]() mutable {
             ending_ = false;
             StressCount c = going_.again >= 0 ? StressCount{} : state_.count;
             if (!stress_count_read(sum, &c)) c.how = 's';  // (killed: as far as it had said)
@@ -324,8 +556,11 @@ void TestStress::ended() {
             }
             state_.count = c;
             state_.failures = std::move(found);
+            state_.why = said;
+            keep();
             hooks_.took(of_, state_);
-            status_.notify(c.how == 'b' ? "What " + name() + " needs set up first failed: it was not run" : name() + ": " + stress_sum(c) + (c.how == 's' ? ", then stopped" : ""), c.failed ? 1 : 0);
+            if (c.how == 'n') status_.notify("rr cannot record here, so " + name() + " was not run" + (said.empty() ? std::string() : ": " + said), 1);
+            else status_.notify(c.how == 'b' ? "What " + name() + " needs set up first failed: it was not run" : name() + ": " + stress_sum(c) + (c.how == 's' ? ", then stopped" : ""), c.failed ? 1 : 0);
             fill();
         };
     });
@@ -363,31 +598,34 @@ bool TestStress::key(const SDL_KeyboardEvent& k) {
     if (!page_ || !panels_.tab_in_front(page_)) return false;
     if (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT) || !panels_.view_keys()) return false;
     const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
-    if (!enter && k.key != SDLK_X && k.key != SDLK_D && k.key != SDLK_V && k.key != SDLK_S && k.key != SDLK_A && k.key != SDLK_E) return false;
+    if (!enter && k.key != SDLK_X && k.key != SDLK_D && k.key != SDLK_V && k.key != SDLK_S && k.key != SDLK_A && k.key != SDLK_E && k.key != SDLK_R) return false;
     panels_.key_taken();
     if (k.key == SDLK_S) {
         if (running()) hooks_.stop();
         else status_.notify("No runs are going on");
         return true;
     }
-    if (k.key == SDLK_E) return ask(of_), true;
-    if (k.key == SDLK_A) return begin(state_.ask, state_.seed ? state_.seed : std::random_device{}() % kStressSeeds + 1, state_.seed != 0), true;
+    if (k.key == SDLK_E) return with_tests([this] { ask(of_); }), true;
+    if (k.key == SDLK_A) return with_tests([this] { begin(state_.ask, state_.seed ? state_.seed : std::random_device{}() % kStressSeeds + 1, state_.seed != 0); }), true;
     const i64 at = panels_.tab_cursor_line(page_);
     const int which = at >= 0 && static_cast<size_t>(at) < rows_.size() ? rows_[static_cast<size_t>(at)].failure : -1;
     if (which < 0 || static_cast<size_t>(which) >= state_.failures.size()) return status_.notify(state_.failures.empty() ? "No run has failed" : "Put the cursor on a failure's line"), true;
-    const StressFailure& f = state_.failures[static_cast<size_t>(which)];
-    if (k.key == SDLK_V) {
-        hooks_.show(of_.tests[0], f);
-    } else if (k.key == SDLK_D) {
-        const std::string seed = std::to_string(f.seed);
-        hooks_.debug(of_.tests[0], {stress_seed_args(of_.framework, seed), stress_seed_env(seed), seed_plugin()});
-    } else if (enter) {
-        StressAsk one = state_.ask;
-        one.runs = one.at_once = 1, one.per_core = false, one.busy = 0;
-        begin(one, f.seed, true, static_cast<int>(f.run));
-    } else {
-        begin(state_.ask, f.seed, true);
-    }
+    const StressFailure f = state_.failures[static_cast<size_t>(which)];
+    if (k.key == SDLK_R) return replay(f), true;
+    if (k.key == SDLK_V) return show(f), true;
+    with_tests([this, f, key = k.key, enter] {
+        if (key == SDLK_D) {
+            const std::string seed = std::to_string(f.seed);
+            if (of_.tests.empty()) hooks_.debug_program(of_, stress_seed_env(seed));
+            else hooks_.debug(one_of(f), {stress_seed_args(of_.framework, seed), stress_seed_env(seed), seed_plugin()});
+        } else if (enter) {
+            StressAsk one = state_.ask;
+            one.runs = one.at_once = 1, one.per_core = one.rr = false, one.busy = 0;
+            begin(one, f.seed, true, static_cast<int>(f.run));
+        } else {
+            begin(state_.ask, f.seed, true);
+        }
+    });
     return true;
 }
 

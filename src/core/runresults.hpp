@@ -25,10 +25,14 @@ class StateDb;
 
 // A file a run made, to be kept: `from` copied (wherever it is), or `text`,
 // or what `make` makes there (on the worker that keeps it: a large one).
+// `moved`: `from` is a file or a whole folder of this machine's (a recording)
+// that goes there in place of a copy. It stays where it is if the run's files
+// are not kept, or if there is no room with it: the others are kept then.
 struct RunResult {
     std::string name;  // ("sweep.csv": what it is called where it is kept)
     std::string from = {}, text = {};
     std::function<std::string()> make = {};
+    bool moved = false;
 };
 
 // One that was kept with a run, or was to be.
@@ -59,6 +63,7 @@ std::string results_folder(const StateDb& db);
 // A run's files kept, then the oldest of others' let go where that is more
 // than `limit`. False, and why: they were not kept (there is no room, one
 // could not be read or written, it was stopped), which the run then says.
+// (One `moved` left out for room: false too, and the others are kept.)
 // Nothing else is let go for a run whose own files are not kept.
 bool results_keep(StateDb& db, i64 run, std::vector<RunResult> files, u64 limit, const std::stop_token& stop, std::string* why);
 // A run's, in the order it gave them.

@@ -5,7 +5,7 @@ The Build tab runs the folder's tasks and reads what they print into problems. R
 On this page:
 
 - [Building](#building): [Where a file came from](#where-a-file-came-from) · [Builds in the Tcl console's Vivado](#builds-in-the-tcl-consoles-vivado) · [Bazel](#bazel) · [Spack environments](#spack-environments) · [Patterns of your own](#patterns-of-your-own) · [Problems from a file](#problems-from-a-file) · [The folder's own tasks](#the-folders-own-tasks) · [Tasks that need others, and services](#tasks-that-need-others-and-services) · [Run a task again when files change](#run-a-task-again-when-files-change) · [Build in a clean environment](#build-in-a-clean-environment) · [just and pixi](#just-and-pixi) · [Run configurations](#run-configurations) · [Another editor's tasks and launch configurations](#another-editors-tasks-and-launch-configurations)
-- [Tests](#tests): [Go's tests](#gos-tests) · [A file's tests, and a class's](#a-files-tests-and-a-classs) · [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Until it fails](#until-it-fails) · [Stress a test](#stress-a-test) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
+- [Tests](#tests): [Go's tests](#gos-tests) · [A file's tests, and a class's](#a-files-tests-and-a-classs) · [A failure as a diff](#a-failure-as-a-diff) · [Expected files](#expected-files) · [In the tab](#in-the-tab) · [Run a test many times](#run-a-test-many-times) · [Locate the fault](#locate-the-fault) · [The lines only one test runs](#the-lines-only-one-test-runs) · [Property-based tests](#property-based-tests) · [Reduce a failure](#reduce-a-failure) · [Mutation testing](#mutation-testing) · [Fuzzing](#fuzzing)
 - [New projects](#new-projects): [Verilog without a board](#verilog-without-a-board) · [The boards' kinds](#the-boards-kinds) · [Libraries are looked up, not ticked from a list of a few](#libraries-are-looked-up-not-ticked-from-a-list-of-a-few) · [vcpkg in a project](#vcpkg-in-a-project)
 
 ## Building
@@ -123,7 +123,8 @@ it depends on is something blit does not see. `blit.opt.build.provenance
 Every run from blit is kept as it ends in the project's state folder,
 whether it went well, failed or was stopped: builds, flashes, simulations,
 benchmarks, tests and other tasks, and also sweeps, MPI runs, regressions of
-a simulation, hardware tests, checks (of precision, in each number format,
+a simulation, hardware tests, a test
+[run many times](#run-a-test-many-times), checks (of precision, in each number format,
 for the first step whose result changes, and against a specification), and
 the Profile tab's recordings and counts (`perf stat`, top-down, energy, the
 counters' views). A project on another machine has its
@@ -1246,7 +1247,7 @@ replayed properties, `blit.opt.python.pytest_args`) needs pytest.
 
 Enter, or a double click, runs the test chosen (on a file of the coverage, it opens the file), **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **o** opens the file at the line it failed at, **u** runs
-it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
+it many times, until it fails ([below](#run-a-test-many-times)),
 **r** replays a property-based test's
 [failing case](#replay-a-propertys-failing-case),
 **e** reviews the [expected files](#expected-files) the failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
@@ -1417,7 +1418,7 @@ Up and Down go through the tests and their headings
 under it, Left shuts it and Right opens it again. / shows only the
 tests whose name has what is typed, Shift+F only those that failed,
 Shift+N only those not run, Shift+P only those that passed, Shift+L only the
-[flaky](#until-it-fails) ones (again: all). Shift+S lists the slowest first,
+[flaky](#run-a-test-many-times) ones (again: all). Shift+S lists the slowest first,
 in one list with each test's time before it and its file after (again: under
 their files). That order, one of those filters and what is typed go together:
 the slowest flaky tests with "sync" in their name. Esc shows them all again. s stops a run
@@ -1431,38 +1432,41 @@ in its `ENVIRONMENT` (and `ENVIRONMENT_MODIFICATION`), past a launcher
 
 ![tests run from the Tests tab, the failure in Problems, and Enter going to the line where it failed](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/shots/testrun.webp)
 
-### Until it fails
+### Run a test many times
 
-**u**, or "Run the test until it fails" (`\` r u),
-runs the test at the cursor (or the one chosen in the tab) again and
-again, at most `blit.opt.test.max_runs` times (100), stopping at the first
-run that fails; then it says which run that was ("test_x failed on run
-37 of 100"), or that all passed. A test that fails after passing the runs
-before it is marked *flaky* in the tab, as is one that passed after
-failing with nothing saved in between.
+A test that fails once in a while (a race, a deadlock, a test that depends
+on its order) is found by running it again and again. **u** in the Tests
+tab, or "Run the test many times…" (`\` r u), does that to the test at the
+cursor (or the one chosen in the tab). One question asks how:
 
-### Stress a test
+| Way | What it is for |
+|---|---|
+| One at a time | the test as it runs alone |
+| Many at once | sooner: the runs take turns on the cores, and wait for each other |
+| Under rr | each run recorded, its threads scheduled at random (rr's chaos mode), and the failing one's recording kept to replay. A C or C++ program's own tests or CTest's, on Linux, on this machine |
 
-**Shift+U** in the Tests tab, or "Stress the test…" (`\` r U), runs the
-test at the cursor (or the one chosen in the tab) many times at once. That
-finds a race, a deadlock or a test that depends on its order sooner than
-running it alone does. blit asks how first, in one line to edit:
-
-```
-1000 runs, 1 a core, 60 s each, stop at first failure
-```
+The way used last is the first in the list, and each says beside it what it
+would do. To change that, type it instead of choosing a row, for example
+`20 runs, 8 at once, count every failure`:
 
 | Part | What it sets |
 |---|---|
 | `1000 runs` | how many times the test is run |
-| `1 a core`, or `8 at once` | how many run beside each other; more than one a core makes them wait for each other |
+| `one at a time`, `1 a core`, or `8 at once` | how many run beside each other; more than one a core makes them wait for each other |
+| `under rr` | each run is recorded |
 | `4 busy` | processes that only load the machine while the tests run |
 | `60 s each`, or `2 min each` | a run still going after so long is stopped, and has failed (a deadlock) |
 | `stop at first failure`, or `count every failure` | when to stop |
 
-Parts left out stay as they were (but for the busy processes: none, unless the line has them). `blit.opt.test.stress_runs` (1000),
-`stress_jobs` (0: one a core) and `stress_seconds` (60) are what it offers
-the first time.
+A part left out is as the list has it for that way (but for the busy
+processes: none, unless the line has them). Before any answer,
+`blit.opt.test.max_runs` (100) is how many runs one at a time and under rr
+make, and `blit.opt.test.stress_runs` (1000) and `stress_jobs` (0: one a
+core) are for many at once. `stress_seconds` (60) is the longest any run may
+take, or ten times what the test last took where that is more.
+
+With no test there, the same question is asked of the program F5 debugs; with
+both, the program is the list's last row.
 
 Each run has a seed, the next number after the run before it. GoogleTest,
 Catch2, doctest, Vitest and Jest are given it as their own argument,
@@ -1477,12 +1481,20 @@ ends. A CTest test is run by ctest on a copy of its entry, so its
 properties (`WILL_FAIL`, `PASS_REGULAR_EXPRESSION`, `ENVIRONMENT`…) judge
 it as always. Its fixtures are set up once before all the runs and
 cleared up after them. One that CTest runs alone (`RUN_SERIAL`,
-`RESOURCE_LOCK`) is offered one at a time.
+`RESOURCE_LOCK`) is offered one at a time first.
+
+Some tests only their own runner can run, in one folder: an HDL runner's, a
+formal run, a compiler's suite, tests of several programs chosen together.
+Those are run one at a time alone, without a seed of their own, and the
+list says why. A test on a board has nothing to ask: it is run
+`max_runs` times, one after another, until it fails.
 
 The runs are counted in a tab as they end: how many failed, that as a
 rate, and the range the true rate is in with 95% certainty. Under it are
-the failures, those that say the same thing together, each with its seed
-and its run. On a failure's line:
+the failures, one group for each cause, each with its seed and its run. Two
+are of one cause if they name the same line and say the same but for paths,
+hexadecimal numbers, times and other numbers, the rule that
+[regressions](hdl.md#regressions) group by too. On a failure's line:
 
 | Key | |
 |---|---|
@@ -1490,16 +1502,26 @@ and its run. On a failure's line:
 | x | run that seed as many times as before: how often it alone fails |
 | d | debug the test with that seed |
 | v | show what that run said |
+| r | replay its recording in the debugger (a run under rr; the first five failures' are kept) |
 
 **s** stops the runs, **a** runs it all again, and **e** asks how first. A seed
 fixes what the test draws, not what the threads do, so a race may need
 several runs of its seed: that is what **x** is for.
 
+All of it is one of the [recent runs](#recent-runs), with every failure's
+seed and output and rr's recordings, and stays there after blit is closed.
+There, **o** opens this tab again as it was, with its keys, and Shift+R makes
+the same runs again with the same seeds. The recordings count toward
+`blit.opt.build.results_mb`; one there is no room for stays in blit's cache,
+where "Replay an rr recording" lists it. (A recording holds all that the
+program had in memory, its environment with it.) A test that failed in some of its
+runs and passed in others is marked *flaky* in the Tests tab, as is one that
+passed after failing with nothing saved in between.
+
 Stopping, by **s**, by the first failure or by closing blit, ends every
 process the runs started, those in a session of their own included. On
 another machine the runs, their folders and their processes are there. A
-test on a board, one an HDL runner builds in its own folder, and one only
-a task can run are not stressed: blit says why.
+test only a task can run is not run many times: blit says why.
 
 #### On-target tests and other reports
 

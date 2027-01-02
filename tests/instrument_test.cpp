@@ -100,6 +100,21 @@ int main() {
     check("as commands write them", instrument_number_text(3.3) + " " + instrument_number_text(0) + " " + instrument_number_text(-5) + " " + instrument_number_text(0.0005) + " " + instrument_number_text(1e-9), "3.3 0 -5 0.0005 0");
     check("filled in", instrument_fill("OUTP CH{ch},{on}", {{"ch", "2"}}), "OUTP CH2,{on}");
 
+    // A table for an instrument of the desk: its address filled in, in the
+    // columns the table has; a comment, until its rail and volts are given.
+    const std::string visa = "USB0::0x1AB1::0x0E11::DP8C1::INSTR";
+    const std::string made = rails_example(visa);
+    check("a new table, on that supply", std::to_string(made.find("192.168.1.50") == std::string::npos) + (made.find("# 3V3," + visa + ",1,3.3,0.5,\n") != std::string::npos ? " yes" : " no"), "1 yes");
+    auto with = [&](const std::string& text, const std::string& address) {  // (the text, then the row's line)
+        u64 line_at = 0;
+        const std::string got = rails_with(text, address, &line_at);
+        return got + std::to_string(line_at);
+    };
+    check("a row in its columns", with("rail,volts,supply\nA,5,10.0.0.1", visa), "rail,volts,supply\nA,5,10.0.0.1\n# NAME,3.3," + visa + "\n2");
+    check("after comments and a mark", with("\xEF\xBB\xBF# mine\nRail, Instrument ,Volts\n", "a,b"), "\xEF\xBB\xBF# mine\nRail, Instrument ,Volts\n# NAME,\"a,b\",3.3\n2");
+    check("an empty one", with("", visa), "rail,instrument,channel,volts,amps,wait ms\n# NAME," + visa + ",1,3.3,0.5,\n1");
+    check("its comment taken away, it is a table", read(("rail,instrument,channel,volts,amps,wait ms\nNAME," + visa + ",1,3.3,0.5,\n").c_str()), "NAME=" + visa + "/1 | NAME 3.3,0.5 +0");
+
     // A project's own.
     std::string why;
     std::vector<InstrumentDesc> all = instruments_known();

@@ -35,8 +35,10 @@ public:
     void tick();
     int wait_ms() const;  // (until the next look, -1 none)
 
-    // A machine's devices, and the programs that have them open (a worker's call).
-    static DeviceHost look_at(const std::string& host);
+    // A machine's devices, the programs that have them open, and which are
+    // not this user's to open (a worker's call; `ms`: how long the last two
+    // may take, left out after).
+    static DeviceHost look_at(const std::string& host, int ms = 15'000);
 
 private:
     struct DevicesUi;

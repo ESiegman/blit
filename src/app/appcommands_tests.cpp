@@ -40,7 +40,6 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Choose a log, trace or waves to check against the specification\xE2\x80\xA6", {}, [this] { spec_runs().check(true); });
     cmds.own("Write a steps file for this specification", {}, [this] { spec_runs().write_steps(); });
     cmds.own("Test on each save", {}, [this] { testing().on_save_toggle(); });
-    cmds.own("Record the test until it fails (rr chaos mode)", {}, [this] { testing().until_fails_recorded(); });
     cmds.own("Run the tests", {}, [this] { testing().run({}); });
     cmds.own("Run the failed tests again", {}, [this] { testing().run_failed(); });
     cmds.own("Run the tests the change touches", {}, [this] { testing().run_touched(); });
@@ -58,8 +57,8 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Run the test at the cursor", {}, [this] { testing().run_here(); });
     cmds.own("Run the tests in this file", {}, [this] { testing().run_around(false); });
     cmds.own("Run the tests in this class", {}, [this] { testing().run_around(true); });
-    cmds.own("Run the test until it fails", {}, [this] { testing().until_fails(); });
-    cmds.own("Stress the test\xE2\x80\xA6", {}, [this] { testing().stress(); });
+    cmds.own("Run the test many times\xE2\x80\xA6", {}, [this] { testing().many_times(); });
+    for (const char* was : {"Run the test until it fails", "Stress the test\xE2\x80\xA6", "Record the test until it fails (rr chaos mode)", "Record the program until it fails (rr chaos mode)"}) cmds.renamed(was, "Run the test many times\xE2\x80\xA6");
     cmds.own("Go to the line where the test failed", {}, [this] { testing().failure_line(); });
     cmds.own("Show the test's failure", {}, [this] { testing().failure_chosen(); });
     cmds.own("Review the changed expected files", {}, [this] { testing().golden_review(); });
