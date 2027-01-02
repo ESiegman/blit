@@ -1278,6 +1278,8 @@ private:
     void settings_change(const std::string& key);
     bool setting_pick(const std::string& key, std::function<void(const ConfigValue&)> take);
     void settings_write(const std::string& key, const ConfigValue* v);
+    void settings_take_out(const std::string& key);  // (asked first) its line out of overrides.conf, or of the profile's section there
+    u64 file_front_ = 0;  // the file last in front with the keyboard, whose .editorconfig the settings screen names
     std::string settings_key_here() const;
     std::string settings_dump();
     // overrides.conf beside init.lua (overrides.hpp): what the settings
@@ -1287,6 +1289,8 @@ private:
     void overrides_load();    // read again (settings, profiles); its errors said
     bool overrides_check();   // changed on disk since: read again and put into effect (true if it had)
     void open_override(const std::string& key);  // the file opened at the key's line
+    bool overrides_edit(const std::string& what, const std::function<std::string(const std::string&)>& change);  // its text changed and put into effect (false: not yet, or not at all, and said why)
+    void open_overrides_line(u32 line);
     std::vector<ConfigSetting> override_settings_;
     std::vector<SettingsProfile> override_profiles_;
     i64 overrides_stamp_ = 0;
@@ -1308,6 +1312,10 @@ private:
     int profiles_wait_ms() const;
     void profiles_show();                       // "Show active profiles": in a tab
     std::string profile_add(SettingsProfile p);         // blit.profile: "" or what is wrong
+    std::optional<SettingsProfile> profile_making(const std::string& key);  // the profile whose value `key` has now, where a change can go into it (not a project's)
+    void profile_open(const SettingsProfile& p);        // the line that declares it, in its file
+    void profile_save_ask();                            // "Save this look as a profile": its name, then when it applies
+    void profile_save(const SettingsProfile& p);        // the theme and font as they are now, written as that
     // The workspace (appworkspaces.cpp, workspacefile.hpp): named, with its
     // folders, its own settings (over overrides.conf's) and its
     // perspectives, kept in blit's state folder; with no name, the root
@@ -3391,7 +3399,12 @@ private:
     // Choose a theme: every one tried as the choice comes to it, Esc puts
     // the one there was back, Enter writes it into overrides.conf (as the
     // settings screen does) for the system's appearance, light or dark.
-    void theme_choose();
+    void theme_choose(int slot = -1);  // (1: theme.dark, 0: theme.light, whatever the system's appearance; -1: the one in use)
+    int theme_slot_tried_ = -1;        // the slot whose themes are being tried: shown as if the system were in that mode
+    // Choose a font, the same way: every monospace family installed.
+    void font_choose();
+    void font_try(std::optional<std::string> family);  // the text set in it, until none is being tried
+    std::optional<std::string> font_tried_;
     // 0 information, 1 a warning, 2 an error; `detail` (a traceback) goes to :messages and the standard error, not the box.
     void notify(const std::string& text, int level = 0, const std::string& detail = {});
     void notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act);  // (a message with a button)

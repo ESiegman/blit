@@ -188,6 +188,7 @@ std::vector<Leaf> leader_tree() {
     group("fY", "settings' overrides / profiles");
     cmd("fYo", "overrides.conf", "Open the settings screen's overrides (overrides.conf)");
     cmd("fYp", "active profiles", "Show active profiles");
+    cmd("fYs", "save look as profile\xE2\x80\xA6", "Save this look as a profile\xE2\x80\xA6");
     cmd("fYm", "this machine's settings", "Open this machine's own settings (machines/NAME.lua)");
     cmd("fYt", "start temporary session", "Start a temporary session");
     cmd("fYe", "end temporary session", "End the temporary session");
@@ -1778,6 +1779,7 @@ std::vector<Leaf> leader_tree() {
     cmd("up", "presentation", "Presentation mode (on or off)");
     cmd("ub", "blame", "Show or hide who changed each line (git blame)");
     cmd("ut", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
+    cmd("uY", "font\xE2\x80\xA6", "Choose a font\xE2\x80\xA6");
     cmd("ue", "side panel", "Show or hide the side panel");
     cmd("uv", "preview", "Preview beside the file (Markdown, a notebook, or an SVG's picture)");
     cmd("uV", "preview in place", "Preview in place of the file (on or off)");

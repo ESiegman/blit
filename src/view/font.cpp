@@ -8,8 +8,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <mutex>
+#include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -29,6 +34,7 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_ADVANCES_H
 #include FT_MULTIPLE_MASTERS_H
 #include FT_SYNTHESIS_H
 
@@ -501,7 +507,106 @@ std::vector<std::string> installed_files() {
 }
 #endif
 
+// Whether code can be set in a face: it has the letters, as outlines, and
+// each is as wide as the next.
+bool mono_face(FT_Face f) {
+    if (!FT_IS_SCALABLE(f) || (f->charmap && f->charmap->encoding == FT_ENCODING_MS_SYMBOL)) return false;
+    FT_Fixed wide = 0;
+    for (FT_ULong c = ' '; c <= '~'; ++c) {
+        const FT_UInt g = FT_Get_Char_Index(f, c);
+        FT_Fixed w = 0;
+        if (!g || FT_Get_Advance(f, g, FT_LOAD_NO_SCALE, &w) || w <= 0 || (wide && w != wide)) return false;
+        wide = w;
+    }
+    return true;
+}
+
 }  // namespace
+
+bool same_family(std::string_view a, std::string_view b) { return squash(a) == squash(b); }
+
+std::vector<std::string> mono_families() {
+    // Each family by its plainest face: the one its name alone finds.
+    struct Plainest {
+        std::string name, path;
+        int index = 0, rank = 0;
+        bool mono = false;
+    };
+    std::map<std::string, Plainest> families;
+    FT_Library lib = nullptr;
+    if (FT_Init_FreeType(&lib)) return {};
+    bool listed = false;
+#if BLIT_FONTCONFIG
+    // (fontconfig's list, from its cache: one file opened a family.)
+    fc_ready();
+    FcPattern* any = FcPatternCreate();
+    FcObjectSet* os = FcObjectSetBuild(FC_FAMILY, FC_FILE, FC_INDEX, FC_WEIGHT, FC_SLANT, FC_WIDTH, FC_SCALABLE, FC_COLOR, nullptr);
+    if (FcFontSet* fs = any && os ? FcFontList(nullptr, any, os) : nullptr) {
+        listed = fs->nfont > 0;
+        for (int i = 0; i < fs->nfont; ++i) {
+            FcPattern* p = fs->fonts[i];
+            FcBool yes = FcFalse;
+            if (FcPatternGetBool(p, FC_COLOR, 0, &yes) == FcResultMatch && yes) continue;
+            if (FcPatternGetBool(p, FC_SCALABLE, 0, &yes) == FcResultMatch && !yes) continue;
+            FcChar8 *file = nullptr, *name = nullptr;
+            if (FcPatternGetString(p, FC_FILE, 0, &file) != FcResultMatch || !file) continue;
+            // (A family has a name in each of several languages: the one in ASCII, where there is one.)
+            std::string family;
+            for (int k = 0; FcPatternGetString(p, FC_FAMILY, k, &name) == FcResultMatch && name; ++k) {
+                const std::string n = reinterpret_cast<const char*>(name);
+                const bool ascii = std::ranges::all_of(n, [](char ch) { return static_cast<unsigned char>(ch) < 0x80; });
+                if (k == 0 || ascii) family = n;
+                if (ascii) break;
+            }
+            int weight = FC_WEIGHT_REGULAR, slant = FC_SLANT_ROMAN, width = FC_WIDTH_NORMAL, index = 0;  // (a variable font's are ranges, and it has the regular)
+            FcPatternGetInteger(p, FC_WEIGHT, 0, &weight);
+            FcPatternGetInteger(p, FC_SLANT, 0, &slant);
+            FcPatternGetInteger(p, FC_WIDTH, 0, &width);
+            FcPatternGetInteger(p, FC_INDEX, 0, &index);
+            const int rank = std::abs(weight - FC_WEIGHT_REGULAR) + std::abs(slant) + std::abs(width - FC_WIDTH_NORMAL);
+            const std::string key = squash(family);
+            if (key.empty() || family.starts_with('.')) continue;
+            const auto [at, fresh] = families.try_emplace(key);
+            if (fresh || rank < at->second.rank) at->second = {family, reinterpret_cast<const char*>(file), index & 0xFFFF, rank, false};
+        }
+        FcFontSetDestroy(fs);
+    }
+    if (os) FcObjectSetDestroy(os);
+    if (any) FcPatternDestroy(any);
+    for (auto& [key, family] : families) {
+        FT_Face f = nullptr;
+        if (FT_New_Face(lib, family.path.c_str(), family.index, &f)) continue;
+        family.mono = mono_face(f);
+        FT_Done_Face(f);
+    }
+#endif
+    if (!listed)
+        for (const std::string& dir : font_dirs())
+            walk_files(dir, [&](const std::string& full, const std::string& file) {
+                const size_t dot = file.rfind('.');
+                if (dot == std::string::npos) return;
+                const std::string ext = squash(file.substr(dot));
+                if (ext != "ttf" && ext != "otf" && ext != "ttc" && ext != "otc") return;
+                int faces = 1;
+                for (int i = 0; i < faces; ++i) {
+                    FT_Face f = nullptr;
+                    if (FT_New_Face(lib, full.c_str(), i, &f)) break;
+                    faces = static_cast<int>(f->num_faces);
+                    const std::string name = f->family_name ? f->family_name : "", style = squash(f->style_name ? f->style_name : ""), key = squash(name);
+                    const int rank = style.empty() || style == "regular" ? 0 : style == "book" || style == "roman" || style == "normal" ? 1 : 2;
+                    if (!key.empty() && !name.starts_with('.')) {  // (a name with a dot first is the system's own, not to be asked for)
+                        const auto [at, fresh] = families.try_emplace(key);
+                        if (fresh || rank < at->second.rank) at->second = {name, full, i, rank, mono_face(f)};
+                    }
+                    FT_Done_Face(f);
+                }
+            });
+    FT_Done_FreeType(lib);
+    std::vector<std::string> out;
+    for (const auto& [key, family] : families)  // (by their names, their case and spaces left out)
+        if (family.mono) out.push_back(family.name);
+    return out;
+}
 
 PrintFaces print_faces(const std::string& family) {
     PrintFaces out;

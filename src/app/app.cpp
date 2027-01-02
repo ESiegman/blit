@@ -159,6 +159,7 @@
 #include "appnetpad.hpp"
 #include "appsql.hpp"
 #include "appeditorconfig.hpp"
+#include "editorconfig.hpp"
 #include "appdevdocs.hpp"
 #include "appblitcrash.hpp"
 #include "appheapmap.hpp"
@@ -802,7 +803,7 @@ void App::apply_present_mode() {
 // on the command line win over the config file.
 FontSpec App::font_spec(float scale) const {
     FontSpec s;
-    s.family = opt_.font ? opt_.font : cfg_.font_family;
+    s.family = font_tried_ ? *font_tried_ : opt_.font ? opt_.font : cfg_.font_family;
     s.style = cfg_.font_style;
     s.px = pt_ * scale;
     s.line_height = cfg_.line_height;
@@ -1233,7 +1234,7 @@ void App::apply_config(Config next) {
     forwards().ports_watch();  // (remote.ports_detect)
     editing_settings();
     for (const std::unique_ptr<Pane>& p : panes_) {
-        for (const std::shared_ptr<Doc>& d : p->docs) d->ed.tab_width = cfg_.tab_width;
+        for (const std::shared_ptr<Doc>& d : p->docs) d->ed.tab_width = d->ec && d->ec->tab_width > 0 ? static_cast<u32>(d->ec->tab_width) : cfg_.tab_width;  // (.editorconfig's still wins)
         p->cache_rev = ~0ull;  // columns depend on the tab width
     }
     if (syntax_changed)
@@ -1576,6 +1577,7 @@ bool App::open_path(const char* p, bool must_exist) {
 // it with BLIT_APPEARANCE=dark or light, so that what they see does not
 // depend on the machine's setting.
 bool App::dark() const {
+    if (theme_slot_tried_ >= 0) return theme_slot_tried_ == 1;  // (a theme for the other mode being tried: theme_choose)
 #if BLIT_DEV
     if (const char* a = std::getenv("BLIT_APPEARANCE"); a && *a) return std::strcmp(a, "light") != 0;
 #endif
@@ -2811,6 +2813,7 @@ bool App::masked_at(u64 off) const {
 void App::layout_pane(FrameDesc& fd, bool focused) {
     Pane& p = *pane_;
     if (p.doc->settings) settings_fit(p);  // (laid out again for the split's width, as it changes)
+    else if (focused && !p.doc->ed.path.empty()) file_front_ = p.doc->id;
     TextView& v = fd.views[fd.view_count++];
     const int tw = std::max(1, p.x1 - p.text_x), th = std::max(1, p.y1 - p.text_y);
     refresh_cursor_cache();

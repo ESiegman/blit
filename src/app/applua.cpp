@@ -1380,7 +1380,7 @@ std::string App::setting_from(const std::string& key) const {
     const std::vector<const std::vector<ConfigSetting>*> layers = ScriptApi::settings_layers(*this);
     for (auto list = layers.rbegin(); list != layers.rend(); ++list)
         for (auto it = (*list)->rbegin(); it != (*list)->rend(); ++it)
-            if (it->key == key) {
+            if (it->key == key || (it->key == "theme" && (key == "theme.dark" || key == "theme.light"))) {  // (theme is both modes')
                 std::string where = it->from;
                 if (const size_t b = where.rfind("/.blit/"); b != std::string::npos) where = where.substr(b + 1);
                 // (The layers: the system's file by its path, "system" before it;
@@ -2772,9 +2772,10 @@ bool App::set_complete(int by) {
 // Every theme in a list, the one in use chosen. Each is put on as the
 // choice comes to it; Esc puts the one there was back, Enter writes the one
 // chosen into overrides.conf (settings_write), for the system's appearance
-// as it is now.
-void App::theme_choose() {
-    const bool dark = App::dark();
+// as it is now, or for the slot asked for (a theme row of the settings
+// screen): then blit is shown as in that mode until the list goes.
+void App::theme_choose(int slot) {
+    const bool dark = slot < 0 ? App::dark() : slot == 1;
     const std::string was = dark ? cfg_.theme_dark : cfg_.theme_light;
     std::vector<std::string> names;
     size_t at = 0;
@@ -2784,19 +2785,26 @@ void App::theme_choose() {
     }
     auto put_on = [this, dark](const std::string& name) {
         (dark ? cfg_.theme_dark : cfg_.theme_light) = name;
+        theme_slot_tried_ = dark;
+        pick_theme();
+    };
+    auto put_back = [this, dark, was] {
+        (dark ? cfg_.theme_dark : cfg_.theme_light) = was;
+        theme_slot_tried_ = -1;
         pick_theme();
     };
     find_preview_item(dark ? "Theme in dark mode" : "Theme in light mode", names, at, [names, put_on](int i) { put_on(names[static_cast<size_t>(i)]); },
-                      [this, names, dark, was, put_on](int i) {
+                      [this, names, dark, put_back](int i) {
+                          put_back();  // (then made a setting: what it was is what goes back if that is not one)
                           if (i < 0) return;
-                          put_on(was);  // (then made a setting: what it was is what goes back if that is not one)
                           const std::string& name = names[static_cast<size_t>(i)];
                           ConfigValue v;
                           v.kind = ConfigValue::kText;
                           v.text = name;
                           settings_write(dark ? "theme.dark" : "theme.light", &v);  // (into overrides.conf, as the settings screen's)
                       },
-                      [put_on, was] { put_on(was); });
+                      put_back);
+    if (dark != App::dark()) put_on(was);  // (the other mode's own, from the start)
     // Each says whether it is light or dark (by its background), and the
     // one in use says so.
     std::vector<std::string> notes;
