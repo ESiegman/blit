@@ -52,7 +52,7 @@ Board actions… -- Lists what can be done to the board: reset, erase, read, pro
 Bookmark this line… -- Keeps the cursor's line as a bookmark, with a note if you like.
 Bookmarks in the drawer -- Lists the bookmarks in the drawer, over the text.
 Break at a function… -- Stops each time the function you name is called.
-Bring back discarded text… -- Lists the recovered text discarded in the last 30 days, to look over again.
+Bring back discarded text… -- Lists the recovered text discarded in the last 30 days, each shown against its file, to look over again.
 Bring edits back to the note -- Puts what was edited in the source files a note writes back in the note's code blocks.
 Broadcast typing to every terminal -- Sends what you type to all open terminals at once.
 Broadcast typing to this terminal (on or off) -- Adds this terminal to those that get what you type in any of them.
@@ -1167,7 +1167,7 @@ Show the fault report -- Explains a chip's crash from its fault registers, and t
 Show the file preprocessed beside it -- Shows what the preprocessor makes of the file, linked to its lines.
 Show the file's call graph -- Draws which of the file's functions call which.
 Show the file's include tree -- Shows the headers the file in front includes, as a tree.
-Show the file's local history -- Lists the earlier versions blit kept of the file, to compare or restore one.
+Show the file's local history -- Lists the file's past by time (saved versions, undo states, discarded text), to compare or restore one.
 Show the file's outline -- Lists the file's functions, types and headings, to go to one.
 Show the files that change together -- Lists the files that are often committed together, those with no dependency between them first.
 Show the files the language servers could not read -- Lists the files a language server gave up on, and why.

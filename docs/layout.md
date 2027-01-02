@@ -130,6 +130,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
+- `filepast.cpp, filepast.hpp`: A file's past as one list by time
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in
 - `filewrite.cpp, filewrite.hpp`: One file written for the user

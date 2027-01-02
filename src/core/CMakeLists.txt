@@ -104,6 +104,7 @@ target_link_libraries(blit_core PUBLIC blit_agentcore blit_base Threads::Threads
 if(NOT WIN32)
   target_sources(blit_core PRIVATE
     discarded.cpp
+    filepast.cpp
     filetx.cpp
     filewrite.cpp
     fsio.cpp
