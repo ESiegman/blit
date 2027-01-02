@@ -5,15 +5,18 @@
 // state.db (blitstate.hpp's feed table) with its commit and branch, its
 // times, how it ended and the end of its output; the numbers measured at
 // each commit (telemetry: a build's time and warnings, the program's size,
-// a firmware's regions, an FPGA's resources and timing, benchmarks); and
+// a firmware's regions, an FPGA's resources and timing, benchmarks, energy,
+// line coverage), each with its spread where its runs say one; and
 // "what changed": one commit's numbers and runs set against another's, as a
-// pure function. The commit is read from git's own files, no git run.
+// pure function, by the rule every comparison by commit has
+// (numberchange.hpp). The commit is read from git's own files, no git run.
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common.hpp"
+#include "numberchange.hpp"
 
 namespace blit {
 
@@ -38,12 +41,16 @@ struct FeedRun {
     u64 bytes = 0;
 };
 
-// A number measured at a commit: "build time: app" 12.5 "s".
+// A number measured at a commit: "build time: app" 12.5 "s". Its name stays
+// the same from one commit to the next, and says what number_rule tells it by.
 struct FeedMetric {
     std::string name;
     double value = 0;
     std::string unit;
+    double error = -1;                 // (Measured's: its standard error, -1 not known)
+    std::vector<double> samples = {};  // (its runs', where it is of several: samples_kept's are kept)
 };
+inline Measured measured(const FeedMetric& m) { return {m.value, m.error, m.samples}; }
 
 // The commit checked out in the repository `dir` is in (its full hash) and
 // the branch (empty: detached), read from git's files: a worktree's .git
@@ -97,8 +104,11 @@ std::string feed_root(const std::string& dir, const std::string* folder);
 
 // Numbers kept at the commit checked out in `root` (a worker's call, one
 // that may wait for another machine where `root` is on one: its HEAD is
-// read there, and this machine's state.db of the project is written).
+// read there, and this machine's state.db of the project is written); `at`:
+// the commit they were measured at, where that was read before (whether they
+// were kept: not at no commit).
 void feed_keep_metrics(const std::string& root, const std::vector<FeedMetric>& m);
+bool feed_keep_metrics(const std::string& root, const GitHead& at, const std::vector<FeedMetric>& m);
 
 // The command of a run kept, to be run again now. What it names in the
 // folder a blit had for its own temporary files (`tmp`'s neighbour, gone
@@ -147,6 +157,7 @@ struct FeedDelta {
     std::string name, unit;
     double before = 0, now = 0;
     bool had = false, has = false;  // measured at the base, at the commit
+    NumberVerdict verdict = NumberVerdict::kSame;  // (of one measured at both)
 };
 struct FeedStatusChange {
     std::string kind, name;
@@ -155,7 +166,7 @@ struct FeedStatusChange {
 };
 struct FeedDigest {
     std::string commit, base;
-    std::vector<FeedDelta> metrics;        // each name measured at either, by name
+    std::vector<FeedDelta> metrics;        // each name measured at either, by name (in two units: each its own)
     std::vector<FeedStatusChange> runs;    // each task run at either whose outcome changed, or that is new or gone
     u32 runs_now = 0, runs_before = 0, failed_now = 0, failed_before = 0;
 };

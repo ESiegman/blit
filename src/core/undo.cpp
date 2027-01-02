@@ -134,6 +134,114 @@ bool Editor::undo_to(u64 id) {
     return true;
 }
 
+namespace {
+
+// [off, off + len) of a text in pieces made `put` (its pieces last to first:
+// `reversed`), as an undo or a redo would. False: that is past its end.
+bool splice_pieces(std::vector<Piece>& text, u64 off, u64 len, const std::vector<Piece>& put, bool reversed) {
+    size_t i = 0;
+    u64 at = 0;  // (where piece i starts)
+    while (i < text.size() && at + text[i].len <= off) at += text[i++].len;
+    if (i == text.size() && at != off) return false;
+    std::vector<Piece> mid;
+    auto add = [&](const char* p, u64 n) {
+        if (!n) return;
+        // (What was cut apart by an edit since taken out is one piece again.)
+        if (!mid.empty() && mid.back().p + mid.back().len == p && mid.back().len + n <= 0x7FFFFFFF) mid.back().len += static_cast<u32>(n);
+        else mid.push_back({p, static_cast<u32>(n), 0});
+    };
+    size_t from = i;
+    if (off == at && from > 0) --from, add(text[from].p, text[from].len);
+    else if (i < text.size()) add(text[i].p, off - at);
+    if (reversed)
+        for (size_t k = put.size(); k-- > 0;) add(put[k].p, put[k].len);
+    else
+        for (const Piece& p : put) add(p.p, p.len);
+    const u64 end = off + len;
+    while (i < text.size() && at + text[i].len <= end) at += text[i++].len;
+    if (i == text.size() && at < end) return false;
+    if (i < text.size()) add(text[i].p + (end - at), text[i].len - (end - at)), ++i;
+    text.erase(text.begin() + static_cast<std::ptrdiff_t>(from), text.begin() + static_cast<std::ptrdiff_t>(i));
+    text.insert(text.begin() + static_cast<std::ptrdiff_t>(from), mid.begin(), mid.end());
+    return true;
+}
+
+}  // namespace
+
+Editor::UndoTexts Editor::undo_texts() const {
+    UndoTexts t;
+    buf.snapshot(&t.now_);
+    t.undo_ = undo_, t.redo_ = redo_, t.branches_ = branches_, t.base_ = base_id_;
+    return t;
+}
+
+void Editor::UndoTexts::each(const std::function<bool(u64 id, std::span<const Piece> text)>& see) const {
+    // Where each branch starts: the text at its fork, kept as the path it
+    // leaves is gone along. (A fork at or before the one its path itself
+    // starts from is on the path that one leaves.)
+    std::vector<std::pair<i64, size_t>> leaves(branches_.size());
+    std::vector<std::vector<Piece>> start(branches_.size());
+    std::vector<char> ready(branches_.size(), 0);
+    for (size_t b = 0; b < branches_.size(); ++b) {
+        i64 on = branches_[b].parent;
+        const size_t depth = branches_[b].depth;
+        for (size_t turn = 0; turn < branches_.size() && on >= 0 && depth <= branches_[static_cast<size_t>(on)].depth; ++turn) on = branches_[static_cast<size_t>(on)].parent;
+        leaves[b] = {on, depth};
+    }
+    std::vector<Piece> text = now_;
+    auto forks = [&](i64 path, size_t depth) {
+        for (size_t b = 0; b < leaves.size(); ++b)
+            if (!ready[b] && leaves[b] == std::pair(path, depth)) start[b] = text, ready[b] = 1;
+    };
+    auto put = [&](const Edit& e) { return splice_pieces(text, e.off, e.cur_len, e.stash, e.reversed); };
+    // (A group of edits is one step: no state between two of them.)
+    auto within = [](const Edit& e, const Edit* next) { return next && e.group && e.group == next->group; };
+
+    forks(-1, undo_.size());
+    const Edit* next = redo_.empty() ? nullptr : &redo_.back();
+    for (size_t d = undo_.size(); d-- > 0;) {
+        const Edit& e = undo_[d];
+        if (!within(e, next) && !see(e.id, text)) return;
+        if (!put(e)) return;  // (a history read from a file that is not this text's)
+        forks(-1, d);
+        next = &e;
+    }
+    if (!see(base_, text)) return;
+    text = now_;
+    for (size_t i = redo_.size(); i-- > 0;) {
+        if (!put(redo_[i])) return;
+        forks(-1, undo_.size() + redo_.size() - i);
+        if (!within(redo_[i], i ? &redo_[i - 1] : nullptr) && !see(redo_[i].id, text)) return;
+    }
+    std::vector<char> gone(branches_.size(), 0);
+    for (bool more = true; more;) {
+        more = false;
+        for (size_t b = 0; b < branches_.size(); ++b) {
+            if (!ready[b] || gone[b]) continue;
+            gone[b] = 1, more = true;
+            text = std::move(start[b]);
+            const std::vector<Edit>& redo = branches_[b].redo;
+            for (size_t i = redo.size(); i-- > 0;) {
+                if (!put(redo[i])) break;
+                forks(static_cast<i64>(b), branches_[b].depth + redo.size() - i);
+                if (!within(redo[i], i ? &redo[i - 1] : nullptr) && !see(redo[i].id, text)) return;
+            }
+        }
+    }
+}
+
+bool Editor::undo_text(u64 id, std::string* text) const {
+    bool found = false;
+    undo_texts().each([&](u64 state, std::span<const Piece> pieces) {
+        if (state != id) return true;
+        text->clear();
+        for (const Piece& p : pieces) text->append(p.p, p.len);
+        found = true;
+        return false;
+    });
+    return found;
+}
+
 bool Editor::undo_time(i64 n, char unit) {
     if (n == 0) return false;
     std::vector<UndoState> all = undo_states();

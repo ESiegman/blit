@@ -185,11 +185,17 @@ StateSchema project_state_schema(const std::string& old_runs) {
                             "CREATE TABLE run_files(id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, bytes INTEGER NOT NULL, state INTEGER NOT NULL);"
                             "CREATE INDEX run_files_run ON run_files(run_id);",
                             {}});
+    // (How far each number kept at a commit may be off, and its runs as
+    // doubles' bytes, where they are known: numberchange.hpp tells by them.)
+    s.migrations.push_back({6,
+                            "ALTER TABLE telemetry ADD COLUMN error REAL NOT NULL DEFAULT -1;"
+                            "ALTER TABLE telemetry ADD COLUMN samples BLOB NOT NULL DEFAULT x'';",
+                            {}});
     // (The configuration chosen of each of the project's files of them: namedconfigs.hpp.)
     s.migrations.push_back({7, "CREATE TABLE chosen(file TEXT PRIMARY KEY, name TEXT NOT NULL);", {}});
     s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
     s.caps.push_back({"feed", "id", "length(log) + length(cmd) + length(ask)", 2000, 32u << 20, "pinned"});
-    s.caps.push_back({"telemetry", "id", "", 50000, 0});
+    s.caps.push_back({"telemetry", "id", "length(samples)", 50000, 16u << 20});
     s.caps.push_back({"compile_times", "at", "", 200000, 0});
     s.caps.push_back({"fpga_runs", "id", "length(modules) + length(sources)", 1000, 32u << 20});
     s.file_bytes = 128u << 20;

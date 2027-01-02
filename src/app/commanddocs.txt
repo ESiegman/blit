@@ -52,7 +52,7 @@ Board actions… -- Lists what can be done to the board: reset, erase, read, pro
 Bookmark this line… -- Keeps the cursor's line as a bookmark, with a note if you like.
 Bookmarks in the drawer -- Lists the bookmarks in the drawer, over the text.
 Break at a function… -- Stops each time the function you name is called.
-Bring back discarded text… -- Lists the recovered text discarded in the last 30 days, to look over again.
+Bring back discarded text… -- Lists the recovered text discarded in the last 30 days, each shown against its file, to look over again.
 Bring edits back to the note -- Puts what was edited in the source files a note writes back in the note's code blocks.
 Broadcast typing to every terminal -- Sends what you type to all open terminals at once.
 Broadcast typing to this terminal (on or off) -- Adds this terminal to those that get what you type in any of them.
@@ -97,7 +97,7 @@ Check the GPU kernels' memory accesses (Omniprobe)… -- Runs the program under 
 Check the MATLAB file (checkcode) -- Puts what MATLAB's own checker says of the file in the Problems tab, and keeps it current.
 Check the Python environment -- Lists what cannot work in the project's Python packages, with the command that fixes each.
 Check the TrustZone images (secure and non-secure)… -- Checks that an Armv8-M project's secure and non-secure images fit together.
-Check the architecture against its sketch -- Checks that the project's dependencies follow the diagram in its architecture document.
+Check the architecture against its sketch -- Checks that the project's dependencies follow its layers.toml, or the diagram in its architecture document.
 Check the code against CERT C and C++ -- Checks the project against the CERT C and C++ rules.
 Check the code against MISRA C (cppcheck) -- Checks the project against the MISRA C rules with `cppcheck`.
 Check the code against its rules (semgrep, ast-grep) -- Checks the project with the rules it keeps for `semgrep` or `ast-grep`.
@@ -1155,7 +1155,7 @@ Show the coroutine's frame -- Shows what the coroutine at the cursor keeps in it
 Show the custom instructions -- Shows the project's custom RISC-V instructions and where each is used.
 Show the debug console -- Opens the console that shows the program's output and takes the debugger's commands.
 Show the debugger's log -- Shows the messages between blit and the debug adapter.
-Show the dependency structure matrix -- Shows how many dependencies each folder has on each other one, as a table.
+Show the dependency structure matrix -- Shows how many dependencies each layer (or folder) has on each other one, as a table.
 Show the design hierarchy -- Shows the design's modules as a tree of instances.
 Show the devices -- Lists the probes, boards, cables and instruments plugged in.
 Show the devicetree -- Shows the final devicetree, each property with the file that set it.
@@ -1169,7 +1169,7 @@ Show the fault report -- Explains a chip's crash from its fault registers, and t
 Show the file preprocessed beside it -- Shows what the preprocessor makes of the file, linked to its lines.
 Show the file's call graph -- Draws which of the file's functions call which.
 Show the file's include tree -- Shows the headers the file in front includes, as a tree.
-Show the file's local history -- Lists the earlier versions blit kept of the file, to compare or restore one.
+Show the file's local history -- Lists the file's past by time (saved versions, undo states, discarded text), to compare or restore one.
 Show the file's outline -- Lists the file's functions, types and headings, to go to one.
 Show the files that change together -- Lists the files that are often committed together, those with no dependency between them first.
 Show the files the language servers could not read -- Lists the files a language server gave up on, and why.

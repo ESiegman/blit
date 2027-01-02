@@ -4,7 +4,7 @@
 // turns so that a machine that slows down slows them all. A run far from the
 // others is marked an outlier, a command whose runs differ too much is
 // marked noisy, and the commands are put in order by their medians, one said
-// to be slower only beyond the noise (benchres.hpp's Mann-Whitney U test).
+// to be slower only beyond the noise (numberchange.hpp's rule).
 // The results are written as hyperfine writes its own, so whatever reads
 // those reads these, and hyperfine's are read here too. Those kept at
 // earlier commits are set against a new run, so that a slowdown shows.
@@ -19,6 +19,8 @@
 #include "common.hpp"
 
 namespace blit {
+
+struct FeedMetric;  // (runfeed.hpp)
 
 // What a benchmark is asked to do.
 struct CmdBenchPlan {
@@ -67,11 +69,13 @@ CmdStats cmdbench_stats(const std::vector<double>& times);
 struct CmdAgainst {
     double ratio = 1;  // its median over the other's
     double p = 1;      // how likely the two are the same (1: too few runs to say)
-    bool few = false;  // too few runs to say
+    bool few = false;  // too few runs to be sure
     int verdict = 0;   // 1 slower, -1 faster, 0 not told apart
 };
-// (together: timed in turn, in one benchmark; else at two times, and the
-// difference has to be more than twice what either's runs usually vary by.)
+// (together: timed in turn, in one benchmark, and too few runs tell nothing;
+// else at two times, by numberchange.hpp's rule: the difference has to be
+// more than twice what either's runs usually vary by, and that of too few
+// runs more than their means may be off by.)
 CmdAgainst cmdbench_against(const CmdTimes& a, const CmdTimes& other, bool together);
 
 // The commands, fastest first, each against the fastest.
@@ -81,6 +85,10 @@ struct CmdRank {
     CmdAgainst against;
 };
 std::vector<CmdRank> cmdbench_rank(const CmdBench& b);
+
+// The commands' medians as numbers kept at a commit ("bench: make"), each
+// with its runs, for "What changed" to tell them by as the page does.
+std::vector<FeedMetric> cmdbench_metrics(const CmdBench& b);
 
 // Results as hyperfine writes them (--export-json), and read back; false:
 // they are not such results.

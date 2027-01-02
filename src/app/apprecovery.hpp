@@ -35,6 +35,7 @@ class SessionAccess;
 class Status;
 class ViewAccess;
 class Workspace;
+struct DiscardedText;
 struct Doc;
 
 class RecoveryFeature {
@@ -62,7 +63,7 @@ public:
     std::vector<Held> held() const;
 
     void review();                         // the commands: the tab,
-    void bring_back();                     // the discarded texts to choose from,
+    void bring_back();                     // the discarded texts to choose from, each shown as the choice comes to it,
     void decide_here(bool accept);         // the change the cursor is on, or its file's
     void decide(i32 file, i32 change, bool accept);  // (change -1: all of the file's; file -1: all of them)
     void undo();
@@ -99,6 +100,7 @@ private:
     i64 stamp_of(const Doc& d) const;
     u64 tab_line(const PickRow& at) const;
     void compare(size_t i);
+    void try_discarded(const DiscardedText& t, u64* tab);
     void go_to(const PickRow& at);
 
     BufferAccess& docs_;

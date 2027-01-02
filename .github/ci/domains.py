@@ -214,7 +214,7 @@ DOMAINS = {
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices ir", "embedded": "data build devices",
-    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "build", "debug": "data git build devices gpu python traces", "specs": "data debug traces",
+    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "git build", "debug": "data git build devices gpu python traces", "specs": "data debug traces",
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git rules",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
     "pages": "data docs notes notebook", "views": "data gpu", "setup": "build matlab devices embedded fpga rules git traces", "runs": "build devices fpga terminal",

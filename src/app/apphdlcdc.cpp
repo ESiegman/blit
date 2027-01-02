@@ -49,8 +49,8 @@ struct SignalNote {
     std::string name, text;
 };
 
-// A problem as the accepted findings name it.
-AcceptedFinding cdc_finding(bool reset, const std::string& from, const std::string& to) { return {reset ? Accepted::kReset : Accepted::kCrossing, from, to, {}, 0}; }
+// The entry that accepts a problem the sources have.
+const Accepted* accepted_by(const AcceptedStore& store, const CdcFound& f) { return f.flagged ? cdc_accepted_by(store, f.reset, CdcNames{{f.from, f.to}}) : nullptr; }
 
 }  // namespace
 
@@ -211,7 +211,7 @@ void HdlFeature::cdc_problems() {
     if (!u.now || !workspace_.config().hdl_checks) return;
     const AcceptedStore accepted = cdc_accepted();
     for (const CdcFound& f : u.now->found) {
-        if (!f.flagged || accepted.find(cdc_finding(f.reset, f.from, f.to))) continue;
+        if (!f.flagged || accepted_by(accepted, f)) continue;
         BuildProblem b;
         b.path = f.at.file, b.line = f.at.line, b.col = f.at.col, b.severity = 2, b.message = f.message, b.code = "cdc";
         u.said.push_back(f);
@@ -380,18 +380,17 @@ void HdlFeature::hdl_cdc_show() {
     status_.notify("Reading the design\xE2\x80\xA6");
     cdc_look(false, [this] {
         auto report = std::make_shared<CdcReport>();
-        hdl_flat_netlist([report](const Netlist& nl) { *report = cdc_report(nl); },
+        hdl_flat_netlist([report, ix = cdc_->ix, src = cdc_->now](const Netlist& nl) { *report = cdc_report(nl, ix.get(), src.get()); },
                          [this, report](std::shared_ptr<const Netlist> nl, const std::string& why, const std::string& root) {
                              status_.unnotify("Reading the design\xE2\x80\xA6");
                              if (!nl) report->why = why;
-                             cdc_report_open(*report, nl.get(), root);
+                             cdc_report_open(*report, root);
                          });
     });
 }
 
-void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const std::string& root) {
+void HdlFeature::cdc_report_open(const CdcReport& r, const std::string& root) {
     const std::shared_ptr<const CdcSources> src = cdc_ ? cdc_->now : nullptr;
-    const std::shared_ptr<const HdlIndex> ix = cdc_ ? cdc_->ix : nullptr;
     const bool deep = r.why.empty();
     if (!deep && (!src || src->clocks.empty())) return status_.notify("Clock domains: " + r.why, 1);
     const AcceptedStore accepted = cdc_accepted();
@@ -401,18 +400,12 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         std::string shown = full.starts_with(root + "/") ? full.substr(root.size() + 1) : full;
         return " " + md_file_link(shown, full, line);
     };
-    // (A name in the flattened design as a waiver has it: u_rx.meta is sync.meta.)
-    std::string top;
-    if (nl)
-        for (const NlModule& m : nl->modules)
-            if (m.top) top = m.name;
-    auto of_module = [&](const std::string& name) {
-        std::string signal;
-        const HdlModule* m = ix ? hdl_path_signal(*ix, top + "." + name, &signal) : nullptr;
-        return m ? m->name + "." + signal : name;
+    auto mark = [](bool flagged) { return std::string(flagged ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 "); };
+    auto waived = [](const std::vector<const Accepted*>& by, const std::string& in) {
+        std::string why;
+        for (const Accepted* w : by) why += (why.empty() ? "" : "; ") + md_escape(w->reason);
+        return by.empty() ? std::string() : " Waived" + in + ": " + why + ".";
     };
-    auto mark = [](bool flagged, const Accepted* w) { return std::string(flagged && !w ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 "); };
-    auto waived = [](const Accepted* w) { return w ? " Waived: " + md_escape(w->reason) + "." : std::string(); };
     size_t domains = 0, crossings = 0, flagged = 0;
     std::string md = "# Clock domains and their crossings\n\n";
     const std::string shapes = "Synchronizers are recognized by their shape: flip-flops in a row, the first fed straight from the other domain (one bit, or a bus that is Gray-coded), "
@@ -430,17 +423,24 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         if (r.crossings.empty()) md += "None: no flip-flop is fed from another clock's.\n";
         for (const CdcCrossing& c : r.crossings) {
             const bool bad = c.kind == CdcCrossing::kNone;
-            const Accepted* w = bad ? accepted.find(cdc_finding(false, of_module(c.from_reg), of_module(c.to_reg))) : nullptr;
-            flagged += bad && !w;
-            md += "- " + mark(bad, w) + md_escape(c.from_reg) + " (" + md_escape(c.from_domain) + ") \xE2\x86\x92 " + md_escape(c.to_reg) + " (" + md_escape(c.to_domain) + "), " +
-                  std::to_string(c.bits) + (c.bits == 1 ? " bit: " : " bits: ") + md_escape(c.what) + "." + waived(w) + link(c.file, c.line) + "\n";
+            const std::vector<const Accepted*> by = cdc_accepted_by(accepted, false, c.problems);
+            flagged += bad && by.empty();
+            md += "- " + mark(bad && by.empty()) + md_escape(c.from_reg) + " (" + md_escape(c.from_domain) + ") \xE2\x86\x92 " + md_escape(c.to_reg) + " (" + md_escape(c.to_domain) + "), " +
+                  std::to_string(c.bits) + (c.bits == 1 ? " bit: " : " bits: ") + md_escape(c.what) + "." + waived(by, "") + link(c.file, c.line) + "\n";
         }
         md += "\n## Resets\n\n";
         if (r.resets.empty()) md += "No asynchronous resets.\n";
         for (const CdcReset& x : r.resets) {
             std::string doms;
             for (const std::string& d : x.domains) doms += (doms.empty() ? "" : ", ") + md_escape(d);
-            md += "- " + std::string(x.flagged ? "\xE2\x9C\x97 " : "\xE2\x9C\x93 ") + "**" + md_escape(x.net) + "**, used asynchronously in " + doms + ": " + md_escape(x.what) + ".\n";
+            std::string why;
+            bool bad = false;
+            for (const CdcReset::Bare& b : x.bare) {
+                const std::vector<const Accepted*> by = cdc_accepted_by(accepted, true, b.problems);
+                bad |= by.empty();
+                why += waived(by, " in " + md_escape(b.clock));
+            }
+            md += "- " + mark(bad) + "**" + md_escape(x.net) + "**, used asynchronously in " + doms + ": " + md_escape(x.what) + "." + why + "\n";
         }
     } else {
         domains = src->clocks.size();
@@ -449,9 +449,9 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
         std::string resets;
         md += "\n## Crossings\n\n";
         for (const CdcFound& f : src->found) {
-            const Accepted* w = f.flagged ? accepted.find(cdc_finding(f.reset, f.from, f.to)) : nullptr;
-            const std::string row = "- " + mark(f.flagged, w) + (f.reset ? "**" + md_escape(f.from) + "** in " + md_escape(f.to) : md_escape(f.from) + " (" + md_escape(f.from_clock) + ") \xE2\x86\x92 " + md_escape(f.to) + " (" + md_escape(f.to_clock) + ")") +
-                                    ": " + md_escape(f.what) + "." + waived(w) + link(f.at.file, f.at.line) + "\n";
+            const Accepted* w = accepted_by(accepted, f);
+            const std::string row = "- " + mark(f.flagged && !w) + (f.reset ? "**" + md_escape(f.from) + "** in " + md_escape(f.to) : md_escape(f.from) + " (" + md_escape(f.from_clock) + ") \xE2\x86\x92 " + md_escape(f.to) + " (" + md_escape(f.to_clock) + ")") +
+                                    ": " + md_escape(f.what) + "." + waived(w ? std::vector{w} : std::vector<const Accepted*>(), "") + link(f.at.file, f.at.line) + "\n";
             if (f.reset) {
                 resets += row;
                 continue;
@@ -465,7 +465,7 @@ void HdlFeature::cdc_report_open(const CdcReport& r, const Netlist* nl, const st
     if (src) {
         std::string rows;
         for (const CdcFound& f : src->found)
-            if (const Accepted* w = f.flagged ? accepted.find(cdc_finding(f.reset, f.from, f.to)) : nullptr)
+            if (const Accepted* w = accepted_by(accepted, f))
                 rows += "- " + md_escape(f.from) + (f.reset ? " in " : " \xE2\x86\x92 ") + md_escape(f.to) + ", " + md_escape(f.what) + ". Waived: " + md_escape(w->reason) + "." + link(w->file, w->line) + "\n";
         if (!rows.empty()) md += "\n## Waived\n\nProblems this project accepts, each with its reason:\n\n" + rows;
         if (src->cut) md += "\nThe design has more instances than the sources' check follows: the Problems tab has those of the first 4,000.\n";

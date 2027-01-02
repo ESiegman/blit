@@ -1355,9 +1355,11 @@ benchmark in the table view: its base and new means, the unit, the change
 in percent, and a verdict, faster or slower only beyond the noise, else
 the same. The change and the verdict are drawn in the theme's colours:
 faster in its colour for added lines, slower in its colour for errors,
-the same muted. With at least five runs a side it is a Mann-Whitney U test (p
-under 0.05, as Google Benchmark's `compare.py`); else a band of twice
-their spread (at least 1%), or 2% where no spread is known; the last
+the same muted. [One rule](build-and-test.md#when-a-number-has-changed) tells
+them apart, here and in "What changed since the last commit": with at least five runs a side, a Mann-Whitney U test (p
+under 0.05, as Google Benchmark's `compare.py`), and at least 2% and twice
+what the runs usually vary by; else a band of twice
+their means' error (at least 1%), or 2% where no spread is known. The last
 column says which. The tab's name says how many got faster and slower,
 and when the two runs were made in different power states, which.
 

@@ -95,6 +95,27 @@ static void googles() {
     check("and the other way", said.substr(said.rfind("BM_b")), "BM_b 0 failed in the base; ");
 }
 
+// What each benchmark is told by: its runs, and where they say that it is
+// slower, by less than such runs vary by, how much that is.
+static void told() {
+    const auto run = [](const std::vector<double>& samples, double value, double stddev, u32 n) {
+        BenchRun r;
+        r.rows.push_back(BenchRow("x", "ms"));
+        r.rows[0].value = value, r.rows[0].stddev = stddev, r.rows[0].n = n, r.rows[0].samples = samples;
+        return r;
+    };
+    const auto say = [](const BenchRun& base, const BenchRun& now) {
+        const std::vector<BenchChange> c = bench_compare(base, now);
+        return c.size() == 1 ? std::to_string(c[0].verdict) + " " + c[0].how : std::string("?");
+    };
+    const std::vector<double> still = {100, 101, 99, 100, 102}, hardly = {103, 103.5, 102.5, 103, 104}, slow = {120, 121, 119, 120, 122};
+    check("told by the runs", say(run(still, 100.4, 1.1, 5), run(slow, 120.4, 1.1, 5)), "1 U p=0.012");
+    check("sure, and within twice what they vary by", say(run({100, 104, 96, 103, 97}, 100, 3.5, 5), run({105, 109, 104.5, 106, 104.2}, 105.7, 1.9, 5)).substr(0, 17), "0 U p=0.012, band");
+    check("sure, by 3%, of runs that vary by 1.5%", say(run(still, 100.4, 1.1, 5), run(hardly, 103.2, 0.6, 5)).substr(0, 9), "1 U p=0.0");
+    check("told by the spread", say(run({}, 100, 1, 4), run({}, 104, 1, 4)), "1 band 1.4%");
+    check("told by neither", say(run({}, 100, -1, 0), run({}, 101.5, -1, 0)), "0 band 2.0%");
+}
+
 static void own() {
     // (A line of each kind bench/run.sh's file has.)
     check("a file's measure", flat(R"({"file":"code-1m.txt","bench":"open","unit":"ms","value":1.250})"
@@ -107,6 +128,7 @@ static void own() {
 int main() {
     googles();
     bisects();
+    told();
     own();
     if (!failed) std::puts("benchres_test: ok");
     return failed ? 1 : 0;

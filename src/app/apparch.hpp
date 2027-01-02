@@ -23,13 +23,16 @@
 
 namespace blit {
 
+// Whether the project's rules name its layers (apparchrules.cpp).
+bool rules_layers(const std::string& root);
+
 class ArchFeature {
 public:
     ArchFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, GitAccess& repo,
                 LayoutAccess& layout, ViewAccess& views)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), layout_(layout), views_(views) {}
     std::string note(const std::string& path);
-    void report(const std::string& name, const std::string& text);
+    void report(const std::string& name, const std::string& text, u32 line = 0);  // (line, from 0: shown from there)
     void coupling_show();
     void dsm_show();
     void reflexion_show();
@@ -41,7 +44,7 @@ public:
     // The rules: their reports, and the baseline of what breaks them already.
     void rules_show();
     void baseline_save();
-    void cuts_show();
+    void cuts_show(int cycle = -1);  // (the report from the modules' cycle of that number on)
     void shown_show();
     void tick();     // (once a turn of the loop: what was typed or written since is checked)
     int wait_ms();   // until a check is due (-1: none is)
@@ -54,18 +57,22 @@ public:
 private:
     struct ArchUi;
     struct RulesUi;
-    struct Modules;
     RulesUi& rules();
     void rules_look();
     void rules_problems(const struct ArchLooked& k);
     void rules_start();
-    void modules_page(const char* name, std::function<std::pair<std::string, std::string>(const std::string& root, const Modules&)> page);
+    // The project's modules read, its rules' layers or its folders, and
+    // `work` done with them off the window's thread; what it gives back is
+    // run in the window, if the folder is still open.
+    void read_modules(const std::string& root, std::function<std::function<void()>(const struct ArchModules& m, const std::vector<struct ArchFile>& files)> work);
+    void modules_page(const char* name, std::function<std::pair<std::string, std::string>(const std::string& root, const struct ArchModules& m, const std::vector<struct ArchFile>& files)> page, int cycle = -1);
+    void rules_reflexion(const std::string& root);
     ArchUi& ui();
     void history(std::function<void()> then);
     // The project's files read, and `work` done with them, off the window's
     // thread; what it gives back is run in the window, if the folder is still open.
     void read_files(const std::string& root, std::function<std::function<void()>(std::vector<struct ArchFile> files)> work, bool every_language = false);
-    void reflexion_draw(const std::string& root, const std::string& sketch_path, const struct ArchSketch& s, const struct ArchReflexion& r);
+    void reflexion_draw(const std::string& root, const std::string& sketch_path, const struct ArchSketch& s, const struct ArchReflexion& r, const struct ArchModules* rules);
     void hotspots_draw(const std::string& root, const std::vector<struct ArchFile>& files, const std::map<std::string, u32>& churn);
     BufferAccess& docs_;
     PanelHost& panels_;

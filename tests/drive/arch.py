@@ -298,6 +298,34 @@ def test_what_to_cut(t):
     t.check("no files' cycle", "Between files" in flat and "1 cycle, and what to cut in each" in flat, True)
 
 
+def test_views_agree(t):
+    # layers.toml's layers, not the folders, in the matrix, the sketch and
+    # the cuts, with one cycle in all three; what the matrix marks links to
+    # the cut; what an [[allow]] lets be closes none.
+    p = project(t)
+    rules = LAYERS.replace('"app"\nfiles = ["app/**"]', '"front end"\nfiles = ["app/**", "regs.h"]')
+    t.write("p/layers.toml", rules)
+    t.write("p/docs/architecture.md", SKETCH)
+    flat = lambda got: re.sub(r"\s+", " ", " ".join(got))
+    got = flat(run(t, "settle;command:Show the dependency structure matrix;settle;frame;mdwait;mddump", p + "/app/main.c"))
+    ring = "drivers → front end → drivers"
+    t.check("the matrix: the layers, their cycle marked and listed", "front end ↻" in got and "drivers ↻" in got and "drivers, front end: " + ring + ", what to cut (1 line)" in got, True)
+    got = flat(run(t, "settle;command:Show what to cut to break the cycles;settle;frame;mdwait;mddump", p + "/app/main.c"))
+    t.check("the cuts: the same", "A way round: " + ring + ". Cut 1 line:" in got and "1 cycle, and what to cut in each" in got, True)
+    got = flat(run(t, "settle;command:Check the architecture against its sketch;settle;diagramwait;diagramtab;key:t;settle;frame;docdump:60;problemsdump", p + "/app/main.c"))
+    t.check("the sketch: layers.toml's, not docs/architecture.md's", "The layers of layers.toml against the code" in got and "1 dependency between layers is not allowed" in got and "HAL" not in got, True)
+    t.check("the same cycle in it", "drivers, front end: " + ring + ", what to cut (1 line)" in got and "drivers: may depend on hal; not allowed: front end (1) · in a cycle" in got, True)
+    follow = lambda word: flat(run(t, "settle;command:Check the architecture against its sketch;settle;diagramwait;key:t;settle;frame;vim:/%s<CR>;frame;key:Return;settle;frame;tabsdump;resultsdump" % word, p + "/app/main.c"))
+    t.check("Enter on its link: the cuts", "cycles.md" in follow("what to cut"), True)
+    t.check("and on an arrow's: its lines", "Not allowed: drivers → front end" in follow("1 dependency"), True)
+    t.check("the break is in Problems once", got.count("drivers may not use front end") == 1 and "which the architecture does not allow" not in got, True)
+    t.write("p/layers.toml", rules + '\n[[allow]]\nfrom = "drivers"\nto = "front end"\n')
+    got = flat(run(t, "settle;command:Show the dependency structure matrix;settle;frame;mdwait;mddump", p + "/app/main.c"))
+    t.check("an exception: counted, no cycle", "No cycles between layers" in got and "✓" in got and "↻ │" not in got, True)
+    got = flat(run(t, "settle;command:Show what to cut to break the cycles;settle;frame;mdwait;mddump", p + "/app/main.c"))
+    t.check("nothing to cut either", "No cycles between layers or files" in got, True)
+
+
 def test_what_modules_show(t):
     p = project(t)
     t.write("p/app/main.c", '#include "hal/gpio.h"\nint main(void) { gpio(); return 0; }\n')

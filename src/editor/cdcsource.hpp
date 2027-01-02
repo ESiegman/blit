@@ -23,6 +23,7 @@
 // of a module the design has no source of (a PLL). Where something cannot
 // be told (such a module's outputs, a signal nothing drives), nothing is
 // said of it. cdc.hpp says the same of the design as yosys elaborates it.
+#include <functional>
 #include <map>
 #include <memory>
 #include <stop_token>
@@ -39,9 +40,16 @@ struct CdcSourceFile {
     std::shared_ptr<const RtlFile> rtl;
 };
 
+// Whether a bus that crosses changes one bit at a time, for both registers'
+// own names and for how the first is made, b ^ (b >> 1), asked only where
+// neither name says it. What Problems and both reports (cdc.hpp) go by.
+enum class CdcGray : u8 { kNo, kNamed, kMade };
+CdcGray cdc_gray(const std::string& from, const std::string& to, const std::function<bool()>& made);
+
 struct CdcFound {
     bool reset = false;    // a reset let go into a clock; else a register fed from another
     bool flagged = false;  // (else recognized as safe)
+    CdcGray gray = CdcGray::kNo;
     std::string from, to;  // MODULE.SIGNAL each, as a waiver names them (accepted.hpp); a reset's `to`: the clock
     std::string from_clock, to_clock;
     std::string what;      // why it is safe, or is not, in a few words

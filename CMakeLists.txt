@@ -872,6 +872,12 @@ if(BLIT_DEV)
   target_link_libraries(blit_kernelkeep_test PRIVATE blit_agentcore Threads::Threads)
   add_test(NAME kernelkeep COMMAND blit_kernelkeep_test)
 
+  # The rule for a number that changed, and what every comparison by commit says (tests/numberchange_test.cpp).
+  add_executable(blit_numberchange_test tests/numberchange_test.cpp src/editor/benchres.cpp src/editor/cmdbench.cpp src/editor/fpgahistory.cpp
+                 src/editor/sourcestate.cpp src/editor/moduleuse.cpp src/editor/moduleuseyosys.cpp src/editor/fpgaresults.cpp)
+  target_link_libraries(blit_numberchange_test PRIVATE blit_core)
+  add_test(NAME numberchange COMMAND blit_numberchange_test)
+
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
   add_test(NAME patchfiles COMMAND blit_patchfiles_test)
@@ -939,6 +945,11 @@ if(BLIT_DEV)
     add_executable(blit_recovered_test tests/recovered_test.cpp src/editor/changepick.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp)
     target_link_libraries(blit_recovered_test PRIVATE blit_core)
     add_test(NAME recovered COMMAND blit_recovered_test)
+    # A file's undo states, saved versions and discarded text as one list by
+    # time, and every undo state's text read without going to it.
+    add_executable(blit_filepast_test tests/filepast_test.cpp)
+    target_link_libraries(blit_filepast_test PRIVATE blit_core)
+    add_test(NAME filepast COMMAND blit_filepast_test)
     add_executable(blit_trust_test tests/trust_test.cpp src/editor/trust.cpp)
     target_include_directories(blit_trust_test PRIVATE src/editor)
     target_link_libraries(blit_trust_test PRIVATE blit_core blit_monocypher)
@@ -1427,7 +1438,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_pyasync_test PRIVATE blit_core)
   add_test(NAME pyasync COMMAND blit_pyasync_test)
   # The architecture's rules (layers.toml): read, checked, a baseline, cycles to cut, what modules show; blit's own hold (tests/archrules_test.cpp).
-  add_executable(blit_archrules_test tests/archrules_test.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp src/editor/archnames.cpp src/editor/archlive.cpp)
+  add_executable(blit_archrules_test tests/archrules_test.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp src/editor/archnames.cpp src/editor/archlive.cpp src/editor/archpages.cpp)
   target_link_libraries(blit_archrules_test PRIVATE blit_lsp blit_core)
   add_test(NAME archrules COMMAND blit_archrules_test ${CMAKE_SOURCE_DIR})
   # What a Python program's threads waited for and what it kept: blit's runner's JSON read, the reports (tests/pyrun_test.cpp).
@@ -1450,8 +1461,8 @@ if(BLIT_DEV)
   target_link_libraries(blit_refactorsteps_test PRIVATE blit_lsp blit_core)
   add_test(NAME refactorsteps COMMAND blit_refactorsteps_test)
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
-  add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
-  target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
+  add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp src/editor/archcycles.cpp)
+  target_link_libraries(blit_pyimportgraph_test PRIVATE blit_lsp blit_core)
   add_test(NAME pyimportgraph COMMAND blit_pyimportgraph_test)
   # A Python module renamed: the imports and uses of it elsewhere (tests/pyimports_test.cpp).
   add_executable(blit_pyimports_test tests/pyimports_test.cpp src/editor/pyimports.cpp)
@@ -1996,7 +2007,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_tclsession_test PRIVATE blit_core)
   add_test(NAME tclsession COMMAND blit_tclsession_test)
   # Clock domain crossings in yosys's netlist, and names in yosys's scripts (tests/cdc_test.cpp).
-  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/cdcsource.cpp src/editor/rtlwidth.cpp src/editor/accepted.cpp src/editor/acceptedmarks.cpp src/editor/misra.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdc_test PRIVATE blit_lsp blit_core)
   add_test(NAME cdc COMMAND blit_cdc_test)
   # A module as a schematic: which nets are stubs and by what name, a tri-state bus's drivers; a state machine's names (tests/schematic_test.cpp).
