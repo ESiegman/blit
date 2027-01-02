@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "devicelist.hpp"
+#include "doc.hpp"
 #include "fsio.hpp"
 #include "instrument.hpp"
 #include "mainqueue.hpp"
@@ -79,7 +80,8 @@ struct RailsFeature::Ui {
     RailTable table;
     std::vector<size_t> supply_of;  // each rail's
     std::vector<InstrumentDesc> known;
-    std::string bad;  // what is wrong with the table
+    std::string csv;  // the table as it was read
+    std::string bad;  // what is wrong with it
     // The main thread's:
     std::vector<std::shared_ptr<Supplier>> suppliers;
     std::vector<RailNow> now;
@@ -210,7 +212,8 @@ bool RailsFeature::open(const std::string& what) {
     panels_.view_open(&tab_, "Supply rails");
     fill();
     u->th = thread_start([this, u] {
-        std::string csv, no;
+        std::string no;
+        std::string& csv = u->csv;
         const std::string path = file_of(u->root);
         if (!fs_read(path, &csv)) u->bad = "none";
         else if (!rails_read(csv, &u->table, &no)) u->bad = no;
@@ -246,14 +249,16 @@ void RailsFeature::loaded() {
     if (!u.bad.empty()) {
         if (u.bad == "none") {
             u.said = "The project has no .blit/rails.csv";
-            status_.notify_act("The project has no .blit/rails.csv, the table its supply rails are in", 0, "Make it", [this, root = u.root] {
+            status_.notify_act("The project has no .blit/rails.csv, the table its supply rails are in", 0, "Make it", [this, root = u.root, made = for_.empty() ? std::string(kRailsExample) : rails_example(for_)] {
                 std::string no;
-                if (fs_kind(file_of(root)) != 1 && (!fs_mkdirs(root + "/.blit", &no) || !fs_write(file_of(root), kRailsExample, &no))) return status_.notify("Cannot write .blit/rails.csv: " + no, 1);
+                if (fs_kind(file_of(root)) != 1 && (!fs_mkdirs(root + "/.blit", &no) || !fs_write(file_of(root), made, &no))) return status_.notify("Cannot write .blit/rails.csv: " + no, 1);
                 docs_.open_at(file_of(root), 0, 0);
             });
+            for_.clear();
         } else {
             u.said = ".blit/rails.csv: " + u.bad;
             status_.notify(u.said, 1);
+            offer();
         }
         return fill();
     }
@@ -262,7 +267,34 @@ void RailsFeature::loaded() {
     u.whys.resize(u.table.rails.size());
     u.taking = u.suppliers.size();
     for (size_t i = 0; i < u.suppliers.size(); ++i) take(i);
+    offer();
     fill();
+}
+
+// The instrument the tab was opened for (show_for), on no rail of the table:
+// a row for it offered, a comment until the user gives it its rail and volts.
+void RailsFeature::offer() {
+    const std::string address = std::exchange(for_, {});
+    if (address.empty() || ui_->csv.find(address) != std::string::npos) return;
+    std::string why;
+    const DeviceId want = scpi_device(scpi_address(address, &why));
+    if (std::ranges::any_of(ui_->suppliers, [&](const std::shared_ptr<Ui::Supplier>& s) { return same_device(scpi_device(s->at), want); })) return;
+    status_.notify_act("No rail of .blit/rails.csv is on " + address, 0, "Add a row", [this, address, file = file_of(ui_->root)] {
+        // (Typed in, in a tab of its own, and not saved: the row goes there, for the user to save with the rest.)
+        for (const Doc* d : docs_.open_docs()) {
+            if (!d->title.empty() || !d->ed.modified() || full_path(d->ed.path) != full_path(file)) continue;
+            docs_.show_doc(d->id);  // (the text, where its table is open too)
+            const std::string now = docs_.front_text();
+            u64 line = 0;
+            if (now.find(address) == std::string::npos) docs_.front_changes({{now.size(), now.size(), rails_with(now, address, &line).substr(now.size())}}, {now.size()});
+            return;
+        }
+        std::string now, no = "it cannot be read";
+        u64 line = 0;
+        if (!fs_read(file, &now)) return status_.notify("No row was added to .blit/rails.csv: " + no, 1);
+        if (now.find(address) == std::string::npos && !fs_write(file, rails_with(now, address, &line), &no)) return status_.notify("No row was added to .blit/rails.csv: " + no, 1);
+        docs_.open_at(file, line, 0);
+    });
 }
 
 void RailsFeature::take(size_t supply) {
@@ -560,7 +592,16 @@ void RailsFeature::fill() {
     panels_.view_fill(tab_, std::move(text), std::move(off), std::move(style), -1, 0);
 }
 
-void RailsFeature::show() { open("reach the supply rails"); }
+void RailsFeature::show() {
+    for_.clear();
+    open("reach the supply rails");
+}
+
+void RailsFeature::show_for(const std::string& address) {
+    for_ = address;
+    if (!open("reach the supply rails")) for_.clear();
+    else if (ui_->ready) offer();  // (being run or logged: not read again)
+}
 
 void RailsFeature::all_off() {
     if (!status_.hardware_armed("turn the supply rails off")) return;

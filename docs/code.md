@@ -522,7 +522,9 @@ It opens with:
 - Option+Enter (Alt+Enter on Linux) in Search in files with Replace with
   open, or "Replace in files, showing each change first" (`\sY`);
 - Enter on a file of the list offered after a move
-  ([A file renamed or moved](#a-file-renamed-or-moved)).
+  ([A file renamed or moved](#a-file-renamed-or-moved));
+- `l` in the Notes window's Links tab, with mentions of a note marked
+  ([Links between notes](notes.md#links-between-notes)).
 
 | In the preview | |
 |---|---|

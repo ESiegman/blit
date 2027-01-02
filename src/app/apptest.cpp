@@ -416,6 +416,14 @@ struct TestsFeature::Found {
     KeptResults kept;  // (how the folder's tests went when blit last ran them)
 };
 
+// A run that is one of many: hardware tests so many times (they have a loop
+// of their own, a board being one run's at a time), or for any other its
+// command, given once it is known and what it needs is built, instead of run.
+struct TestMany {
+    u32 times = 1;
+    std::function<void(std::string command)> command = {};
+};
+
 struct TestsFeature::TestUi {
     std::vector<TestCase> tests;
     std::string debug_env;  // (a cocotb test debugged: what its run is given, once: debugpy listening in the simulator's Python)
@@ -486,7 +494,8 @@ struct TestsFeature::TestUi {
     // A run asked for before the tests were found: those asked for, by their
     // keys (empty: all), run once they are; and how many times.
     std::optional<std::vector<std::string>> pending;
-    u32 pending_repeat = 0;
+    std::shared_ptr<const TestMany> pending_many;
+    std::vector<std::function<void()>> pending_then;  // (or what is done once they are)
     std::vector<std::string> tasks_left;  // (the Build tab's test tasks still to run, by their keys: each once the one before has ended)
     std::string task_now;                 // (and the name of the one that runs)
     bool pending_here = false;  // (or the one at the cursor)
@@ -539,14 +548,8 @@ struct TestsFeature::TestUi {
     // twister's): each with the change time it had, read again when it changes.
     std::vector<std::pair<std::string, i64>> junit;
     i64 twister_seen = 0;  // (when blit started: twister's report from before then not taken for a run of this one's)
-    // "Run the test until it fails": the next run's count (0: once), and
-    // the file the loop writes the run it is on into (read as it ends).
-    u32 repeat = 0, repeated = 0;
-    std::string repeat_mark;
-    // "Record the test until it fails (rr chaos mode)": the runs recorded
-    // under rr's chaos mode, each into `chaos` (a run that passes, its
-    // recording taken away), the failing one's kept there to replay.
-    std::string chaos;
+    std::shared_ptr<const TestMany> many;  // (the next run is one of many: null, it is not)
+    std::optional<StressOf> many_over;     // (many by their own runner are over: these tests', its reports being read)
     // Flaky: each test's failure, by the saves there had been then; one
     // that passes with no save since is flaky.
     u64 saves = 0;
@@ -601,8 +604,8 @@ TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& ta
             for (const json::Value k : ask.root()["tests"]) keys.emplace_back(k.str());
         if (keys.empty()) return status_.notify("Which tests " + r.name + " were was kept by another blit: run them from the Tests tab", 1);
         const u32 times = static_cast<u32>(std::clamp<i64>(ask.root()["times"].integer(), 1, 1'000'000));
-        if (!tests_unready()) return run_keys(keys, times, false, nullptr, nullptr);
-        u.pending = std::move(keys), u.pending_repeat = times, u.pending_coverage = false;
+        if (!tests_unready()) return run_keys(keys, std::make_shared<TestMany>(TestMany{times}), false, nullptr, nullptr);
+        u.pending = std::move(keys), u.pending_many = std::make_shared<TestMany>(TestMany{times}), u.pending_coverage = false;
         u.pending_trial = nullptr, u.pending_replay = nullptr;
         find();
         status_.notify("Looking for the tests\xE2\x80\xA6");
@@ -1142,9 +1145,10 @@ void TestsFeature::taken(Found* f) {
     if (const auto keys = std::exchange(u.pending, std::nullopt)) {  // (a run asked for meanwhile)
         const auto trial = std::exchange(u.pending_trial, nullptr);
         const auto replay = std::exchange(u.pending_replay, nullptr);
-        run_keys(*keys, std::exchange(u.pending_repeat, 0), std::exchange(u.pending_coverage, false), trial, replay);
+        run_keys(*keys, std::exchange(u.pending_many, nullptr), std::exchange(u.pending_coverage, false), trial, replay);
     }
     if (std::exchange(u.pending_here, false)) run_here();
+    for (const auto& then : std::exchange(u.pending_then, {})) then();
     if (const u8 w = std::exchange(u.pending_around, u8{0})) run_around(w == 2);
     if (std::exchange(u.pending_touched, false)) run_touched();
     if (std::exchange(u.pending_debug, false)) debug_here();
@@ -1232,14 +1236,14 @@ bool TestsFeature::plugins_write(const std::string& dir) {
 }
 
 // A run asked for before, now that it can start: its tests as they are
-// listed now (they may have been found again since), as many times as asked.
-void TestsFeature::run_keys(const std::vector<std::string>& keys, u32 repeat, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay) {
+// listed now (they may have been found again since).
+void TestsFeature::run_keys(const std::vector<std::string>& keys, const std::shared_ptr<const TestMany>& many, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay) {
     TestUi& u = *testui_;
     const std::vector<size_t> which = tests_of_keys(u.tests, keys);
     if (which.empty() && !keys.empty()) return u.each.reset(), status_.notify("The tests asked for are not among those here now: none were run", 1);
-    u.repeat = repeat;
+    u.many = many;
     run(which, coverage, trial, replay);
-    u.repeat = 0;
+    u.many = nullptr;
 }
 
 void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const std::shared_ptr<const GoldenTrial>& trial, const std::shared_ptr<const PropReplaying>& replay) {
@@ -1271,7 +1275,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     }
     if (tests_unready()) {  // (found first, in the folder worked in now; then it runs)
         u.pending = test_keys(u.tests, which);
-        u.pending_repeat = u.repeat;
+        u.pending_many = u.many;
         u.pending_coverage = coverage;
         u.pending_trial = trial, u.pending_replay = replay;
         find();
@@ -1289,7 +1293,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         if (which.empty() && std::ranges::all_of(u.tests, [](const TestCase& t) { return t.runner == TestCase::kHardware; }))
             for (const TestCase& t : u.tests) ids.push_back(t.id);
         if (!ids.empty() && coverage && others.empty()) return status_.notify("Hardware tests run on the board: they have no coverage");
-        if (!ids.empty() && !coverage) return run_hardware(std::move(ids), std::move(others), u.repeat ? u.repeat : 1);
+        if (!ids.empty() && !coverage) return run_hardware(std::move(ids), std::move(others), u.many ? u.many->times : 1);
         if (!ids.empty()) {
             std::vector<size_t> rest;
             for (const size_t i : which)
@@ -1331,14 +1335,14 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     if (remote) {
         if (coverage && !dirs.empty() && !u.caches) {  // (the folders' compilers first, read there: then it runs)
             u.preparing = true;
-            tasks_.remote_errand([this, dirs, keys = test_keys(u.tests, which), coverage, trial, replay, repeat = u.repeat](std::stop_token stop) -> std::function<void()> {
+            tasks_.remote_errand([this, dirs, keys = test_keys(u.tests, which), coverage, trial, replay, many = u.many](std::stop_token stop) -> std::function<void()> {
                 std::unordered_map<std::string, std::string> caches;
                 std::string why;
                 for (const std::string& d : dirs) (void)fs_read_whole(d + "/CMakeCache.txt", &caches[d], &why, 16u << 20, stop);  // (none: that folder is not CMake's)
-                return [this, caches = std::move(caches), keys, coverage, trial, replay, repeat] {
+                return [this, caches = std::move(caches), keys, coverage, trial, replay, many] {
                     testui_->preparing = false;
                     testui_->caches = std::move(caches);
-                    run_keys(keys, repeat, coverage, trial, replay);
+                    run_keys(keys, many, coverage, trial, replay);
                 };
             });
             return;
@@ -1401,15 +1405,14 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         const std::string raw = clang ? tmp + "/blit-cov-" + std::to_string(::getpid()) + "-" + std::to_string(u.runs + 1) : std::string();
         const std::string profile = clang ? "LLVM_PROFILE_FILE=" + here(raw + "-%p.profraw") + " " : std::string();
         // (Tests at once, as many as the machine running them has cores, as
-        // CTEST_PARALLEL_LEVEL says where it is set, or test.jobs; one at a
-        // time under rr's chaos mode, which records them one by one anyway.
+        // CTEST_PARALLEL_LEVEL says where it is set, or test.jobs.
         // RUN_SERIAL and RESOURCE_LOCK are ctest's to keep.)
-        const std::string jobs = !u.chaos.empty() || workspace_.config().test_jobs == 1 ? std::string()
+        const std::string jobs = workspace_.config().test_jobs == 1 ? std::string()
                                  : workspace_.config().test_jobs > 1 ? " -j " + std::to_string(workspace_.config().test_jobs)
                                                       : std::string(" -j \"${CTEST_PARALLEL_LEVEL:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 1)}\"");
         const bool ctests = std::ranges::any_of(u.tests, [&](const TestCase& t) { return t.dir == d && (t.runner == TestCase::kCTest || !t.ctest.empty()); });  // (none: only programs CMake builds)
         if ((all && ctests) || !names.empty())
-            parts.push_back(clear + profile + env + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + "ctest --test-dir " + here(d) + jobs + " --output-on-failure --output-junit " + here(report(d)) +
+            parts.push_back(clear + profile + env + "ctest --test-dir " + here(d) + jobs + " --output-on-failure --output-junit " + here(report(d)) +
                             (all ? (theirs.empty() ? "" : " -E " + sh_word("^(" + theirs + ")$")) : " -R " + sh_word("^(" + names + ")$")));
         else if (!clear.empty())
             helper(clear.substr(0, clear.size() - 2));  // (without its "; ")
@@ -1431,7 +1434,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
                     }
                 if (every) ids.clear();
             }
-            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + ctest_env_words(t, given) + (u.chaos.empty() ? std::string() : "rr record --chaos -o \"$BLIT_RR_TRACE\" ") + here(t.command[0]);
+            std::string line = "(cd " + here(t.cwd.empty() ? d : t.cwd) + " && " + profile + env + ctest_env_words(t, given) + here(t.command[0]);
             for (const std::string& a : framework_args(t.framework, ids, on_host(report("framework:" + t.command[0])))) line += " " + sh_word(a);
             for (const std::string& a : trial ? trial->program : std::vector<std::string>{}) line += " " + sh_word(a);
             parts.push_back(line + ")");
@@ -1483,12 +1486,12 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         auto write = [dir] { return plugins_write(dir); };
         if (!u.plugins.contains(dir) && remote) {
             u.preparing = true;
-            tasks_.remote_errand([this, dir, write, keys = test_keys(u.tests, which), coverage, trial, replay, repeat = u.repeat](std::stop_token) -> std::function<void()> {
+            tasks_.remote_errand([this, dir, write, keys = test_keys(u.tests, which), coverage, trial, replay, many = u.many](std::stop_token) -> std::function<void()> {
                 const bool ok = write();
-                return [this, dir, ok, keys, coverage, trial, replay, repeat] {
+                return [this, dir, ok, keys, coverage, trial, replay, many] {
                     testui_->preparing = false;
                     testui_->plugins[dir] = ok;
-                    run_keys(keys, repeat, coverage, trial, replay);
+                    run_keys(keys, many, coverage, trial, replay);
                 };
             });
             return;
@@ -1652,21 +1655,6 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
         for (size_t i = 0; i < parts.size(); ++i) cmd += helpers.contains(i) ? "; " + parts[i] : "; { " + parts[i] + "; } || blit_rc=1";
         cmd += "; (exit $blit_rc)";
     }
-    // (Until it fails: the run again, at most u.repeat times, the run it is
-    // on written down for when it ends.)
-    if (u.repeat > 1 && !cmd.empty()) {
-        const std::string n = std::to_string(u.repeat);
-        u.repeat_mark = tmp + "/blit-repeat-" + std::to_string(::getpid());
-        u.repeated = u.repeat;
-        // (Under rr's chaos mode: each run recorded, a passing one's recording taken away.)
-        const std::string rec = u.chaos.empty() ? std::string() : "export BLIT_RR_TRACE=" + here(u.chaos) + "; rm -rf \"$BLIT_RR_TRACE\"; ";
-        const std::string kept = u.chaos.empty() ? std::string() : "; echo \"blit: the failing run is recorded in $BLIT_RR_TRACE: Replay an rr recording replays it\"";
-        const std::string gone = u.chaos.empty() ? std::string() : "; rm -rf \"$BLIT_RR_TRACE\"";
-        cmd = "f=; i=0; while [ $i -lt " + n + " ]; do i=$((i+1)); " + rec + "echo $i > " + here(u.repeat_mark) + "; echo \"blit: run $i of " + n + "\"; { " + cmd +
-              "; } || { f=1; echo \"blit: failed on run $i of " + n + "\"" + kept + "; break; }; done; [ -n \"$f\" ] || { echo \"blit: passed " + n + " runs\"" + gone + "; }";
-    } else {
-        u.repeat_mark.clear();
-    }
     if (cmd.empty()) {  // (all of them, and all a task's output's)
         std::vector<size_t> of;
         for (const size_t i : pick)
@@ -1686,8 +1674,9 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
     // (Once the folder's build, where it has one, has gone well; not for
     // an HDL runner's tests or formal runs alone, which build what they
     // need themselves, where the folder's make is often a simulation.)
-    auto go = [this, root = u.root, cmd, trial, title = trial ? std::string("Expected files") : pick.size() == 1 ? u.tests[pick[0]].name : std::string("Tests")] {
+    auto go = [this, root = u.root, cmd, trial, many = u.many, title = trial ? std::string("Expected files") : pick.size() == 1 ? u.tests[pick[0]].name : std::string("Tests")] {
         TestUi& v = *testui_;
+        if (many && many->command) return many->command(cmd);
         v.term = terms_.term_run(root, cmd, title);
         if (!v.term) return v.each.reset(), status_.notify("The tests were not run: no terminal could be opened", 1);
         v.running = true;
@@ -1899,7 +1888,9 @@ void TestsFeature::ended(u64 doc) {
     u.running = false;
     if (stress_->running()) {
         ++gen_;
-        return stress_->ended();
+        u.many_over = stress_->of();
+        stress_->ended();
+        if (!stress_->given()) return u.many_over.reset();  // (else its runner's reports too: the last run's, which is the one that failed where it stopped at that)
     }
     if (const auto trial = std::exchange(u.trial, nullptr)) {  // (what it wrote is asked about; how its tests went says nothing)
         u.reports.clear();
@@ -2251,26 +2242,6 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         status_.redraw();
         return;
     }
-    // A run until it fails: which run it ended on (the loop's mark). One
-    // that failed after passing the runs before it is flaky.
-    std::string repeat_said;
-    if (!u.repeat_mark.empty()) {
-        std::string n;
-        u32 runs = 0;
-        if (!remote && fs_read(u.repeat_mark, &n, 64)) runs = static_cast<u32>(std::atoi(n.c_str()));
-        std::error_code ec;
-        if (!remote) std::filesystem::remove(u.repeat_mark, ec);
-        u.repeat_mark.clear();
-        std::string names;
-        for (TestCase& t : u.tests)
-            if (t.result == TestCase::kFailed && (u.last_run.empty() || std::ranges::find(u.last_run, t.id) != u.last_run.end())) {
-                if (runs > 1) t.flaky = true;
-                names += (names.empty() ? "" : ", ") + t.name;
-            }
-        const std::string of = std::to_string(u.repeated);
-        repeat_said = !names.empty() ? names + " failed" + (runs ? " on run " + std::to_string(runs) + " of " + of + (runs > 1 ? " (flaky: it passed the runs before)" : "") : std::string())
-                                     : "Passed " + of + " runs";
-    }
     // (One that failed over an expected file: where those are looked over.)
     const bool expected = failed && std::ranges::any_of(u.tests, [](const TestCase& t) {
         if (t.result != TestCase::kFailed || t.adapter) return false;
@@ -2279,8 +2250,9 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         return text.find("snapshot") != std::string::npos || text.find("golden") != std::string::npos || text.find(".approved.") != std::string::npos;
     });
     const std::string golden = expected ? ". e in the Tests tab reviews the expected files" : "";
-    if (!uncollected.empty()) status_.notify(uncollected);
-    else if (!repeat_said.empty()) status_.notify(repeat_said);
+    if (const auto of = std::exchange(u.many_over, std::nullopt)) {  // (one of many: how they all went is said by who ran them)
+        if (!stress_->once()) stress_mark(*of);
+    } else if (!uncollected.empty()) status_.notify(uncollected);
     else if (passed + failed) status_.notify(failed ? std::to_string(failed) + " failed, " + std::to_string(passed) + " passed" + golden : "All " + std::to_string(passed) + " passed");
     ++gen_;
     status_.redraw();
@@ -2370,10 +2342,6 @@ void TestsFeature::take_suites(const std::string& of, const std::vector<JsOutcom
     }
 }
 
-// "Run the test until it fails": the test at the cursor (or the one
-// chosen in the Tests tab) run again and again, test.max_runs times at most
-// (or `times`), until a run fails; the run it failed on said, and it is
-// marked flaky if it passed the runs before.
 // The test meant: the one chosen, from the Tests tab's keys (in_tab); from a
 // command the one at the cursor, else that.
 std::vector<size_t> TestsFeature::meant(bool in_tab) {
@@ -2383,29 +2351,51 @@ std::vector<size_t> TestsFeature::meant(bool in_tab) {
     return which;
 }
 
-void TestsFeature::until_fails(size_t times, bool in_tab) {
+// "Run the test many times": the test at the cursor (or the one chosen in
+// the Tests tab) run one at a time, many at once or under rr, as the one
+// question says (appteststress.cpp asks it, and runs them), until one fails
+// or to count how many do; where there is no test, the program F5 debugs.
+void TestsFeature::many_times(bool in_tab) {
     TestUi& u = *testui_;
     if (tests_unready()) {
         find();
-        return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
+        if (u.looking) {  // (else there is no folder to look in)
+            u.pending_then.emplace_back([this, in_tab] { many_times(in_tab); });
+            return status_.notify("Looking for the tests\xE2\x80\xA6");
+        }
+    }
+    StressOf program;  // (the one F5 debugs)
+    {
+        std::string path, args, cwd;
+        build_.debug_target(&path, &args, &cwd);
+        if (!path.empty()) {
+            path = full_path(path);
+            program.program = command_words(args);
+            program.program.insert(program.program.begin(), path);
+            program.cwd = cwd.empty() ? parent_of(path) : cwd;
+            const std::string* const open = workspace_.open_folder();
+            program.root = open && is_remote(*open) == is_remote(path) ? *open : program.cwd;
+        }
     }
     const std::vector<size_t> which = meant(in_tab);
-    if (which.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab)");
-    u.repeat = static_cast<u32>(times ? times : static_cast<size_t>(workspace_.config().test_repeat));
-    run(which);
-    u.repeat = 0;
+    if (which.empty()) {
+        if (program.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab), and no program chosen for F5");
+        return stress_->ask(std::move(program));
+    }
+    // (A board is one run's at a time: nothing to ask.)
+    if (std::ranges::any_of(which, [&](size_t i) { return u.tests[i].runner == TestCase::kHardware; })) {
+        u.many = std::make_shared<TestMany>(TestMany{static_cast<u32>(workspace_.config().test_repeat)});
+        run(which);
+        u.many = nullptr;
+        return;
+    }
+    StressOf of = stress_of(which);
+    of.other = std::move(program.program), of.other_cwd = std::move(program.cwd);
+    stress_->ask(std::move(of));
 }
 
-// "Stress the test": the same test, many times at once (appteststress.cpp
-// asks how many, and runs them).
-void TestsFeature::stress(bool in_tab) {
-    TestUi& u = *testui_;
-    if (tests_unready()) {
-        find();
-        return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
-    }
-    const std::vector<size_t> which = meant(in_tab);
-    if (which.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab)");
+StressOf TestsFeature::stress_of(const std::vector<size_t>& which) {
+    const TestUi& u = *testui_;
     StressOf of;
     for (const size_t i : which) of.tests.push_back(u.tests[i]);
     of.root = u.root;
@@ -2428,7 +2418,34 @@ void TestsFeature::stress(bool in_tab) {
         return names.empty() ? names : "ctest --test-dir " + sh_word(on_host(t.dir)) + " --output-on-failure -R " + sh_word("^(" + names + ")$");
     };
     if (t.runner == TestCase::kCTest) of.before = fixtures("FIXTURES_SETUP"), of.after = fixtures("FIXTURES_CLEANUP");
-    stress_->ask(std::move(of));
+    return of;
+}
+
+// How many runs of a test went, marked on it: as the last of them did, where
+// its runner's reports said that (`given`), and that it is flaky.
+void TestsFeature::stress_mark(const StressOf& of) {
+    TestUi& u = *testui_;
+    const StressState& s = stress_->state();
+    for (const TestCase& one : of.tests) {
+        const auto at = std::ranges::find_if(u.tests, [&](const TestCase& c) { return c.runner == one.runner && c.dir == one.dir && c.id == one.id; });
+        if (at == u.tests.end() || !s.count.ended) continue;
+        TestCase& t = *at;
+        // (Of a parametrised test's cases: those the failures name.)
+        const auto f = std::ranges::find_if(s.failures, [&](const StressFailure& x) { return of.tests.size() == 1 || x.output.find(t.id) != std::string::npos; });
+        const bool flaky = s.count.failed && s.count.failed < s.count.ended;
+        if (stress_->given() && (t.result == TestCase::kFailed || f == s.failures.end())) {
+            if (t.result == TestCase::kFailed) t.flaky = flaky;
+            continue;
+        }
+        t.result = f == s.failures.end() ? TestCase::kPassed : TestCase::kFailed;
+        t.message.clear(), t.failure_output.clear(), t.failure_text.clear(), t.fail_path.clear();
+        t.fail_line = 0;
+        if (f == s.failures.end()) continue;
+        t.flaky = flaky;
+        t.message = stress_sum(s.count) + ": " + f->message;
+        t.failure_output = f->output;
+        u.failed_at[t.id] = u.saves;
+    }
 }
 
 StressHooks TestsFeature::stress_hooks() {
@@ -2458,28 +2475,33 @@ StressHooks TestsFeature::stress_hooks() {
         terms_.term_stop(u.term, u.stopping);
         u.stopping = true;
     };
-    h.took = [this, listed](const StressOf& of, const StressState& s) {
-        TestUi& u = *testui_;
-        for (const TestCase& one : of.tests) {
-            const size_t i = listed(one);
-            if (i == SIZE_MAX || !s.count.ended) continue;
-            TestCase& t = u.tests[i];
-            // (Of a parametrised test's cases: those the failures name.)
-            const auto f = std::ranges::find_if(s.failures, [&](const StressFailure& x) { return of.tests.size() == 1 || x.output.find(t.id) != std::string::npos; });
-            t.result = f == s.failures.end() ? TestCase::kPassed : TestCase::kFailed;
-            t.message.clear(), t.failure_output.clear(), t.failure_text.clear(), t.fail_path.clear();
-            t.fail_line = 0;
-            t.seconds = 0;
-            if (f == s.failures.end()) continue;
-            t.flaky = s.count.failed < s.count.ended;
-            t.message = stress_sum(s.count) + ": " + f->message;
-            t.failure_output = f->output;
-            u.failed_at[t.id] = u.saves;
-        }
+    h.took = [this](const StressOf& of, const StressState&) {
+        stress_mark(of);
         keep_results();
         ++gen_;
         status_.redraw();
     };
+    h.command = [this](const StressOf& of, std::function<void(std::string)> then) {
+        std::vector<std::string> keys;
+        for (const TestCase& t : of.tests) keys.push_back(test_result_key(t));
+        run_keys(keys, std::make_shared<TestMany>(TestMany{1, std::move(then)}), false, nullptr, nullptr);
+    };
+    h.find = [this](const std::vector<std::string>& keys, std::function<void(StressOf)> then) {
+        const auto go = [this, keys, then = std::move(then)] {
+            const std::vector<size_t> which = tests_of_keys(testui_->tests, keys);
+            if (which.empty()) return status_.notify("The test is not among those here now: it was not run", 1);
+            then(stress_of(which));
+        };
+        if (!tests_unready()) return go();
+        find();
+        if (!testui_->looking) return status_.notify("No folder is open to look for the test in", 1);
+        testui_->pending_then.emplace_back(go);
+        status_.notify("Looking for the tests\xE2\x80\xA6");
+    };
+    h.debug_program = [this](const StressOf& of, const std::vector<std::string>& env) {
+        debug_.debug_once_in(of.program[0], sh_join(std::span(of.program).subspan(1)), of.cwd, env);
+    };
+    h.replay = [this](const std::string& dir) { debug_.debug_rr_replay(dir); };
     h.debug = [this, listed](const TestCase& t, const TestSeed& seed) {
         if (const size_t i = listed(t); i != SIZE_MAX) debug(i, &seed);
         else status_.notify(t.name + " is no longer among the tests");
@@ -2511,44 +2533,6 @@ void TestsFeature::stressed(u64 doc, std::vector<BuildScan::TestResult>* results
 std::string TestsFeature::stress_dump() {
     dump();
     return stress_->dump();
-}
-
-// "Record the test until it fails (rr chaos mode)": as "Run the test until
-// it fails", each run recorded by rr with its chaos mode on (threads
-// scheduled at random, so that a failure that comes once in a while comes
-// sooner), only the failing run's recording kept, in blit's cache, for
-// "Replay an rr recording" (newest first) to replay. Linux, a C or C++
-// test (a test program's, or CTest's: the test's own process replayed).
-void TestsFeature::until_fails_recorded() {
-#if defined(__APPLE__)
-    return status_.notify("rr records on Linux alone");
-#else
-    TestUi& u = *testui_;
-    if (tests_unready()) {
-        find();
-        return status_.notify("Looking for the tests\xE2\x80\xA6 (ask again once they are found)");
-    }
-    std::vector<size_t> which = at_cursor();
-    if (which.empty() && u.sel < u.rows.size()) which = row_tests(u.sel);
-    if (which.empty()) return status_.notify("No test here (the cursor on one, or one chosen in the Tests tab)");
-    for (const size_t i : which)
-        if (u.tests[i].runner != TestCase::kFramework && u.tests[i].runner != TestCase::kCTest)
-            return status_.notify("rr records a program's own tests or CTest's (C and C++): " + u.tests[i].name + " is not one");
-    if (is_remote(u.root)) return status_.notify("rr records here: the tests are on another machine");
-    char when[32];
-    const std::time_t now = std::time(nullptr);
-    std::strftime(when, sizeof when, "%Y%m%d-%H%M%S", std::localtime(&now));
-    std::string name = which.size() == 1 ? u.tests[which[0]].name : std::string("tests");
-    for (char& c : name)
-        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
-    std::string err;
-    if (!fs_mkdirs(cache_dir() + "/rr", &err)) return status_.notify("Cannot make " + cache_dir() + "/rr: " + err, 1);
-    u.chaos = cache_dir() + "/rr/" + name + "-" + when;
-    u.repeat = static_cast<u32>(std::max<i64>(2, workspace_.config().test_repeat));
-    run(which);
-    u.repeat = 0;
-    u.chaos.clear();
-#endif
 }
 
 // "Show the test's failure": the values the assertion compared, as a diff
@@ -3808,8 +3792,8 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, fit_text(head, cols), failed ? ink::kError : ink::kMuted);
     // A runner not installed, whose tests these are not: under it (three lines at most), the list after.
     u.list_y = u.missing.empty() || rows < 10 ? 2 : lines(u.missing, 2, 3, ink::kWarning);
-    static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"v", "failure"}, {"o", "its line"}, {"e", "expected files"}, {"u", "until it fails"}, {"w", "waves"}, {"/", "filter"}};
-    static constexpr Hint kBoards[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"v", "failure"}, {"o", "its line"}, {"m", "measured"}, {"u", "until it fails"}, {"/", "filter"}};  // (hardware tests)
+    static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"v", "failure"}, {"o", "its line"}, {"e", "expected files"}, {"u", "many times"}, {"w", "waves"}, {"/", "filter"}};
+    static constexpr Hint kBoards[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"v", "failure"}, {"o", "its line"}, {"m", "measured"}, {"u", "many times"}, {"/", "filter"}};  // (hardware tests)
     static constexpr Hint kCase[] = {{"Enter", "run"}, {"r", "replay the case"}, {"R", "debug it"}, {"v", "failure"}, {"o", "its line"}, {"f", "failed"}, {"/", "filter"}};  // (one with a failing case of a property)
     static constexpr Hint kFewer[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}};
     static constexpr Hint kRunning[] = {{"s", "stop"}, {"Enter", "run"}, {"d", "debug"}, {"v", "failure"}, {"/", "filter"}};
@@ -4031,10 +4015,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
                 else failure_show(i, true);
             }
             break;
-        case SDLK_U:  // (with Shift: many at once)
-            if (k.mod & SDL_KMOD_SHIFT) stress(true);
-            else until_fails(0, true);
-            break;
+        case SDLK_U: many_times(true); break;
         case SDLK_O: failure_line(true); break;
         case SDLK_M: hardware_show(); break;
         case SDLK_R: property_replay(k.mod & SDL_KMOD_SHIFT, true); break;  // (a property's failing case; with Shift, in the debugger)

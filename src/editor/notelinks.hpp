@@ -115,9 +115,12 @@ bool note_sayable(std::string_view name);
 // Where a [[ is being typed: the name so far starts at `from` and ends at
 // the cursor, `tail` bytes after the cursor are the rest of the link (its
 // ]] with it). `line`: the cursor's line; `at`: the cursor in it. False: it
-// is not in the name of one (past its | or #, or its ]]).
+// is in neither the name of one nor its heading (past its |, or its ]]).
 struct NoteTyping {
     size_t from = 0, tail = 0;
+    bool part = false;             // past its #: `from` is where the heading, or the block's ^, starts
+    size_t name = 0, name_to = 0;  // (then, the note's name)
+    bool more = false;             // (and a text of its own follows, "|the class]]": left there)
 };
 bool note_typing(std::string_view line, size_t at, NoteTyping* out);
 
@@ -136,6 +139,23 @@ const NoteLink* note_link_at(const Note& note, size_t at);
 // ("^sampling") it names; -1: no such one.
 i64 note_heading_line(const Note& note, std::string_view heading);
 
+// What of a note a link can go to: a heading, or a block with a name.
+struct NotePart {
+    std::string said;  // as a link's heading says it: "Parsing" ("c-basics", a page's anchor, for a "C# basics" no [[link]] can say), "^sampling"
+    std::string text;  // what it says
+    u32 line = 0, level = 0;  // (level 0: a block)
+    bool block() const { return level == 0; }
+};
+// Those of a note, each kind in its order: the first of several a link
+// could not tell apart.
+std::vector<NotePart> note_parts(const Note& note);
+// Those that go with what is typed after the # (`block`: after its ^), the
+// best first as note_complete has them, `most` at most; nothing typed: in
+// the note's order. A block by its name or by what it says.
+std::vector<u32> note_complete_part(const std::vector<NotePart>& parts, std::string_view typed, bool block, size_t most);
+// A link's inside ("Compilers|COP 4020") to a part of that note: "Compilers#Parsing|COP 4020".
+std::string note_link_part(std::string_view link, std::string_view said);
+
 // The block a link's heading names ("^sampling", in either case); null: it
 // names a heading, or no block there is.
 const NoteBlock* note_block(const Note& note, std::string_view heading);
@@ -151,6 +171,21 @@ struct NoteMention {
     u32 line = 0, from = 0, to = 0;  // (bytes of the text)
 };
 std::vector<NoteMention> note_mentions(std::string_view text, const std::vector<std::string>& names);
+
+struct NoteLinkEdit {
+    u32 from = 0, to = 0;  // (bytes of the text)
+    std::string text;
+};
+// A line said to mention a note: what it says there, at a byte of the line.
+struct NoteMentionRow {
+    u32 line = 0, col = 0;
+    std::string said;
+};
+// What makes every mention of the note `to` of names on these lines of the
+// note `in` a link that shows the text as it was written, in the order of
+// the text. *gone: how many of the lines say no such thing there now (they
+// are left as they are).
+std::vector<NoteLinkEdit> note_mention_edits(std::string_view text, const std::vector<NoteMentionRow>& rows, const NoteNames& names, u32 to, std::string_view in, size_t* gone);
 
 // ---------------------------------------------------------------- moved
 
@@ -168,10 +203,6 @@ struct NoteMoved {
 };
 NoteMoved note_moved(std::vector<NoteInfo> notes, NoteMoves moves, const NoteFolders& folders);
 
-struct NoteLinkEdit {
-    u32 from = 0, to = 0;  // (bytes of the text)
-    std::string text;
-};
 // What makes a link of the note `in` go to the note `to` of names, written
 // the way it is (by name or by path, with .md or without): its text stays,
 // and its heading too, unless `heading` is another. And a Markdown link's target for a file at a place.

@@ -694,8 +694,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rg", "tests the change touches", "Run the tests the change touches");
     cmd("rm", "mutation testing", "Run mutation testing (mutmut, mull)");
     cmd("rM", "mutation report", "Show a mutation report (Stryker, mull)");
-    cmd("ru", "test until it fails", "Run the test until it fails");
-    cmd("rU", "stress test\xE2\x80\xA6", "Stress the test\xE2\x80\xA6");
+    cmd("ru", "test many times\xE2\x80\xA6", "Run the test many times\xE2\x80\xA6");
     cmd("rO", "line the test failed at", "Go to the line where the test failed");
     cmd("rF", "test failure diff", "Show the test's failure");
     group("rE", "expected files");
@@ -935,8 +934,6 @@ std::vector<Leaf> leader_tree() {
     cmd("dRw", "where did it come from?", "Where did this value come from?");
     cmd("dRl", "logpoint over the run", "Run the logpoint over the whole recording");
     cmd("dRt", "logpoint hits as a table", "Open the logpoint's hits as a table");
-    cmd("dRf", "record until it fails", "Record the program until it fails (rr chaos mode)");
-    cmd("dRF", "record test until it fails", "Record the test until it fails (rr chaos mode)");
     group("dg", "gpu");
     cmd("dy", "attach debugpy\xE2\x80\xA6", "Attach debugpy to a Python process\xE2\x80\xA6");
     cmd("dY", "debugpy listening\xE2\x80\xA6", "Attach to debugpy listening\xE2\x80\xA6");
@@ -1393,6 +1390,7 @@ std::vector<Leaf> leader_tree() {
     cmd("huy", "valid/ready throughput", "Show the valid/ready throughput of the handshakes in the waves");
     cmd("hui", "pipeline diagram", "Show the pipeline diagram from the waves");
     cmd("huI", "custom instructions", "Show the custom instructions");
+    cmd("huE", "step RISC-V on a model", "Step through RISC-V assembly on a model core");
     cmd("huq", "interrupt latency", "Show the interrupt latency");
     cmd("hue", "explain failed assertion", "Explain the failed assertion in the waves");
     cmd("hus", "rerun on save", "Rerun the simulation on each save (on or off)");
@@ -1732,6 +1730,7 @@ std::vector<Leaf> leader_tree() {
 
     group("R", "remote");
     cmd("Rc", "connect\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6");
+    cmd("Re", "any machine\xE2\x80\xA6", "Open a machine\xE2\x80\xA6");
     cmd("Rr", "reconnect", "Reconnect to the servers that dropped");
     cmd("Rl", "remote log", "Show the remote log");
     cmd("Rs", "stop agent", "Stop the agent on the server");
@@ -1744,6 +1743,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Rh", "who holds\xE2\x80\xA6", "Who holds a port or device\xE2\x80\xA6");
     cmd("Rz", "disk use", "Show the disk use");
     cmd("Rk", "containers", "Show the containers");
+    cmd("RK", "open a container\xE2\x80\xA6", "Open a container\xE2\x80\xA6");
     cmd("Rw", "throwaway container\xE2\x80\xA6", "Open a throwaway container\xE2\x80\xA6");
     cmd("RW", "close throwaway", "Close the throwaway container");
     cmd("Ro", "ports", "Show the ports");

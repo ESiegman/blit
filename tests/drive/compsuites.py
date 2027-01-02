@@ -163,7 +163,7 @@ def test_lit(t):
 
 
 def test_lit_again(t):
-    # The failed ones again once fixed, a file written since, and a run until it fails.
+    # The failed ones again once fixed, a file written since, and many runs of one.
     P = lit_project(t)
     f = P + "/test/Opt/fold.ll"
     b = t.blit(f, size="1500x900")
@@ -178,8 +178,8 @@ def test_lit_again(t):
     new = t.write("comp/test/Opt/new.ll", "; RUN: true\n")
     got = b("open:%s;command:Run the test at the cursor;testdump" % new)
     t.check("a test written since they were listed is found, and run", "+new.ll" in last(got), True)
-    got = b("command:Run the test until it fails;testdump")
-    t.check("until it fails", [l for l in got if "Passed" in l][-1:], ["blit: Passed 100 runs"])
+    got = b("command:Run the test many times…;key:Return;testdump")
+    t.check("many times, by its own runner", [l for l in got if "runs passed" in l][-1:], ["blit: new.ll: 100 runs passed"])
 
 
 def test_dejagnu(t):

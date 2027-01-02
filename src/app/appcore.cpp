@@ -199,6 +199,7 @@
 #include "appcolour.hpp"
 #include "appnumber.hpp"
 #include "appfloats.hpp"
+#include "apprvplay.hpp"
 #include "appsymbols.hpp"
 #include "appcolumns.hpp"
 #include "appdatagen.hpp"
@@ -442,6 +443,7 @@ struct App::Lent final : AppCore {
         app.panel_show_tab(0);
     }
     std::vector<std::string> recent_folders() override { return app.recent_folders(); }
+    std::vector<std::string> recent_remote_folders() override { return app.recent_remote_folders(); }
     bool windowed() override { return app.win_ != nullptr; }
     const std::string& notes_window() override { return app.notes_dir_; }
     const NoteFolders& notes_folders() override { return app.notes().folders(); }
@@ -859,6 +861,7 @@ struct App::Lent final : AppCore {
         app.dbg().debug_quiet_signals(quiet);
     }
     void debug_qemu_replay(const std::string& dir) override { app.dbg().debug_qemu_replay(dir); }
+    void debug_rr_replay(const std::string& dir) override { app.dbg().debug_rr_replay(dir); }
     void build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) override { app.builds().build_first(what, std::move(go), config, std::move(no)); }
     std::vector<std::string> build_programs() override { return app.cmake().programs(); }
     bool run_config_choose(const std::string& name) override { return app.run_config_choose(name); }
@@ -1846,6 +1849,9 @@ struct App::Lent final : AppCore {
     void probe_use(const ProbeRow& row) override { app.probe_picker().use(row); }
     void usb_descriptors_show(const UsbDevice& d) override { app.usb_desc().show(d); }
     void instrument_connect(const std::string& address) override { app.scpi().connect_to(address); }
+    void scope_capture(const std::string& address) override { app.oscilloscope().capture(address); }
+    void rails_show(const std::string& address) override { app.rails().show_for(address); }
+    void device_images(const SerialPortId& id) override { app.device_updates().open_on(id); }
     BuildTask firmware_board(const BuildTask& task) override { return app.firmware().board(task); }
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task) override { return app.builds().build_run_on(row, dir, task); }
     void build_note(const std::string& row, const std::string& words) override { app.builds().build_note(row, words); }
@@ -2618,12 +2624,13 @@ struct App::Features {
     DocsetsFeature docset_pages{core, core, core, core};
     VhdlBenchFeature vhdl_benches{core, core, core, core, core};
     IssuesFeature issues{core, core, core, core, core, core};
-    ProbesFeature probe_picker{core, core, core, core};
+    ProbesFeature probe_picker{core, core, core, core, core};
     ArchiveFeature archives{core, core, core, core};
     FwLibsFeature fw_libs{core, core, core, core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
     FloatsFeature floats{core, core, core};
+    RvPlayFeature rv_play{core, core, core, core, core, core};
     ColourFeature colours{core, core, core, core, core};
     SymbolsFeature symbols{core, core, core, core};
     ColumnsFeature column_tools{core, core, core};
@@ -2934,6 +2941,7 @@ FwLibsFeature& App::fw_libs() { return features().fw_libs; }
 BitFieldsFeature& App::bit_fields() { return features().bit_fields; }
 NumberFeature& App::number_tools() { return features().number_tools; }
 FloatsFeature& App::floats() { return features().floats; }
+RvPlayFeature& App::rv_play() { return features().rv_play; }
 ColumnsFeature& App::column_tools() { return features().column_tools; }
 DatagenFeature& App::datagen() { return features().datagen; }
 FilterFeature& App::filters() { return features().filters; }

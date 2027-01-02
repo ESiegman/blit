@@ -124,7 +124,6 @@ BLIT_COMMANDS(Debug, 2000) {
     });
     cmds.own("Run the logpoint over the whole recording", {}, [this] { dbg().debug_sweep_at_cursor(); });
     cmds.own("Open the logpoint's hits as a table", {}, [this] { dbg().debug_hits_open(); });
-    cmds.own("Record the program until it fails (rr chaos mode)", {}, [this] { dbg().debug_until_fails(static_cast<u32>(cfg_.test_repeat)); });
     cmds.own("Stop at the first NaN (on or off)", {}, [this] { dbg().debug_nan_toggle(); });
     cmds.own("Break at a function\xE2\x80\xA6", {}, [this] { dbg().debug_break_function(); });
     cmds.own("Start another debugging session", {}, [this] { dbg().debug_start_another(); });

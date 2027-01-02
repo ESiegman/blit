@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,8 @@ struct RunUnderWay {
     std::string dir;                 // where it ran: the project is the one this is in
     std::vector<RunResult> results;  // to be kept with it
     bool head_read = false;          // the commit checked out as it began is in `run`
+    // Told, on the main thread, once that is done: its files as its run has them (RunFile::state: whether they are there).
+    std::function<void(const std::vector<RunFile>&)> kept = {};
     u64 began_ns = 0;
 };
 using RunHandle = std::shared_ptr<RunUnderWay>;
@@ -47,6 +50,9 @@ public:
     // It is over: its status, whether it was stopped, its output (log) and,
     // where its exit status does not say enough, its summary.
     void end(const RunHandle& r);
+    // A terminal that one of these runs in: no run of its own in the feed.
+    void in_terminal(u64 doc) { terminals_.insert(doc); }
+    bool has_terminal(u64 doc) const { return terminals_.contains(doc); }
     size_t under_way() const { return under_way_; }  // (begun, and not over)
 
     void maker(const std::string& id, RunMaker m) { makers_[id] = std::move(m); }
@@ -57,6 +63,7 @@ public:
 
 private:
     std::map<std::string, RunMaker> makers_;
+    std::set<u64> terminals_;
     size_t under_way_ = 0;
 };
 

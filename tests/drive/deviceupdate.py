@@ -108,6 +108,21 @@ def test_serial(t):
         proc.wait()
 
 
+def test_from_the_devices_tab(t):
+    # A serial port's row of the Devices tab: its images, no port asked for.
+    p = project(t)
+    proc = on_serial(t)
+    try:
+        b = t.blit(p + "/main.c", size="1900x900")
+        out = b("workdir:%s;command:Show the devices;settle;frame;key:Return;frame;text:images;key:Return;settle;frame;docdump:40" % p)
+        t.check("its images tab", (rows(out), "Images: ttyACM3" in " / ".join(out)), (["0 1.0.0 running, confirmed"], True))
+        t.check("the port is the tab's", "the images tab of ttyACM3" in " ".join(b("desk")), True)
+        b.close()
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
 def test_refused(t):
     # A file that is no signed image never leaves; one the bootloader does
     # not take is found out after the reset; a port that nothing answers on.
