@@ -443,6 +443,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `compiledb.cpp, compiledb.hpp`: A compile database made as clangd takes it (appcmake.cpp gives clangd the copy)
 - `compute.cpp, compute.hpp`: The Compute tab: a GPU's kernels and their metrics.
 - `conceptfail.cpp, conceptfail.hpp`: Why a constraint failed, as a tree of its parts.
+- `condor.cpp, condor.hpp`: Batch jobs on HTCondor
 - `configsync.cpp, configsync.hpp`: Whether blit's own configuration is committed and pushed, where it is kept in a git repository (dotfiles)
 - `conflictread.cpp, conflictread.hpp`: Conflicts read from a file's own text
 - `conread.cpp`: Constraint files read into what constraints.hpp keeps
@@ -706,6 +707,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `j1939.cpp, j1939.hpp`: J1939 over CAN (can.hpp)
 - `jj.cpp, jj.hpp`: Jujutsu, by running the `jj` program
 - `jobnodes.cpp, jobnodes.hpp`: The compute nodes of the user's running batch jobs, for the list of machines (machines.hpp)
+- `jobrows.cpp, jobrows.hpp`: A batch job's row in the Build tab's Jobs section
 - `jsproject.cpp, jsproject.hpp`: A JavaScript or TypeScript project's folders
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `jupyterspecs.cpp, jupyterspecs.hpp`: The Jupyter kernels there are (their kernelspecs), and which runs a language
@@ -1071,7 +1073,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `simstop.cpp, simstop.hpp`: Stopping a simulation at a line, whichever simulator runs it
 - `simtools.hpp`: The simulators blit knows, by the names they and their programs go by
 - `slowbuild.cpp, slowbuild.hpp`: Why a build is slow, from what is known of it
-- `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler's four calls (submit a script, list the jobs, cancel one, where its output goes), so that another scheduler (Flux) is one more class.
+- `slurm.cpp, slurm.hpp`: Batch jobs: a scheduler as blit uses one (submit a script, list the jobs of one's own, cancel one, where its output goes, the nodes it runs on), so that anot...
 - `slx.cpp, slx.hpp`: A Simulink model (.slx) read without Simulink
 - `slxflow.cpp, slxflow.hpp`: How the values of a Simulink model (slx.hpp) flow, worked out from the file as it is, without Simulink
 - `slxpage.cpp, slxpage.hpp`: A Simulink model's page (a diagram tab's: diagrampage.hpp).
@@ -1595,7 +1597,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsimcompare.cpp, appsimcompare.hpp`: The program on a simulator and on its board compared (appsimcompare.cpp, over simcomparerun.hpp)
 - `appsimdebug.cpp, appsimdebug.hpp`: RTL and its testbench debugged line by line (appsimdebug.cpp, simdap.cpp)
 - `appslowbuild.cpp, appslowbuild.hpp`: "Find what makes the build slow" (appslowbuild.cpp)
-- `appslurm.cpp, appslurm.hpp`: Batch jobs: "Slurm: Submit the file as a job", the jobs submitted watched and listed in the Build tab, "Dump a batch job's GPU waves" (appslurm.cpp)
+- `appslurm.cpp, appslurm.hpp`: Batch jobs: the file in front submitted to Slurm or HTCondor, every job of the user's listed in the Build tab with its log, cancel and node, "Dump a batch jo...
 - `appslx.cpp, appslx.hpp`: Simulink models, and generated code (appslx.cpp)
 - `appsnippet.cpp, appsnippet.hpp`: Snippets (appsnippet.cpp)
 - `appsoak.cpp, appsoak.hpp`: What a soak test measures of a running blit, and the slow leaks it plants to see that it finds one (Debug builds only: the script verbs `usage`, `cputime` an...

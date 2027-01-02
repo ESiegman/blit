@@ -395,7 +395,7 @@
 -- blit.opt.remote.askpass_terminals = false   -- and those asked in a terminal's shell too
 -- blit.opt.remote.askpass_timeout = 120       -- seconds such a question waits for an answer before it is given up
 -- blit.opt.remote.poll = 5                    -- seconds between looks at another machine's folder where blit's agent cannot watch it
--- blit.opt.slurm.poll = 5                     -- seconds, at the quickest, between looks at the queue while a job of blit's is in it
+-- blit.opt.slurm.poll = 5                     -- seconds, at the quickest, between looks at a batch queue (Slurm's, HTCondor's) while a job submitted from blit is in it
 -- blit.opt.paths.auto = true                  -- a path printed elsewhere (a container, CI, another machine) that is not here: its leading folders left off until it names a project file
 
 ---------------------------------------------------------------- terminals

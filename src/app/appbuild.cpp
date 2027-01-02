@@ -212,9 +212,9 @@ struct App::BuildUi final : Builds::Host {
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void git_look() override { app.git().command("look", {}); }
-    std::vector<Job> jobs() override { return app.slurm().jobs_rows(); }
-    void job_follow(size_t i) override { app.slurm().job_follow(i); }
-    void job_cancel(size_t i) override { app.slurm().job_cancel(i); }
+    std::vector<BuildJobRow> jobs() override { return app.slurm().jobs_drawn(); }
+    void job_ask(const std::string& key, JobAsk what) override { app.slurm().job_ask(key, what); }
+    void jobs_again() override { app.slurm().jobs_again(); }
 };
 
 void App::build_create() { buildui_ = std::make_shared<BuildUi>(*this); }

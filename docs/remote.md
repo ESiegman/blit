@@ -657,26 +657,49 @@ there alone with `blit.opt.python.kernel_wrap` (see
 
 ### Batch jobs
 
-"Slurm: Submit the file as a job" runs `sbatch --parsable`
-on the file in front (saved), in its folder, on its machine: the bottom
-line says *Submitted batch job 48211*, and the job is a row of a Jobs
-section in the Build tab (its id, its state as squeue writes it short,
-`PD`, `R`, `CD`, and its name), with one word on the status bar while it
-is in the queue (`48211 R`). blit asks `squeue --me --json` every few
-seconds (`blit.opt.slurm.poll`, 5) for a minute after a job was submitted or
-changed, then every 15 s while one runs, and every 30 s, after ten
-minutes every minute, while they only wait; and not at all after: once
-the queue lets a job go, `scontrol show job` says how it ended (*Job
-48211 (train): done*, or its state), and `sacct` once scontrol has
-forgotten it too, which it does after some minutes; a cluster that keeps
-no accounts leaves *ended; Slurm no longer says how*. Enter on a job's row opens its log
-(scontrol's `StdOut=`), which is read again as it grows; Delete cancels
-it with `scancel`, after asking. An array's tasks are one row,
-`48211_%a`, counted by state (`2 R 8 PD`). An `#SBATCH` line after the
-script's first command, which sbatch takes no notice of, is said when the
-file is submitted. Slurm 21 and later are read (their JSON changed in 23;
-both forms are). For a GPU job whose kernel hangs, *Dump a batch job's GPU
-waves* sends its steps SIGQUIT (`scancel --signal=QUIT`, after asking):
+The Build tab's Jobs section lists every job of yours that Slurm or
+HTCondor has on the project's machine, whether blit submitted it or not:
+its id, its state in the letters squeue or condor_q has for it (`PD`, `R`;
+`I`, `R`, `H`), its name and its node. They are asked for when the tab is
+first shown and again at Cmd+R. "Show the batch jobs" (`\ R j`) opens the
+tab and asks the machine of the file in front, with jobs of another machine
+than the project's under a heading of their own (*Jobs on box*); it says so
+when there is no batch system there, or no job. On a job's row:
+
+- Enter opens its log, which is read again as it grows (scontrol's
+  `StdOut=`, HTCondor's `Out`). HTCondor may bring a job's output back only
+  once the job has ended: until then the log is not there yet, and blit says so.
+- Delete cancels it with `scancel` or `condor_rm`, after asking.
+- N opens its node ([above](#on-a-clusters-compute-node)) at the folder the
+  job works in.
+- The right mouse button lists these.
+
+An array's tasks (`48211_%a`), or the jobs of one HTCondor cluster (`7.*`),
+are one row, counted by state (`2 R 8 PD`): Enter and N then ask which
+task's, and Delete cancels them all.
+
+"Slurm: Submit the file as a job" (`\ r j`) runs `sbatch --parsable`, and
+"HTCondor: Submit the file as a job" (`\ R J`) `condor_submit -terse`, on the
+file in front (saved), in its folder, on its machine: the bottom line says
+*Submitted batch job 48211*, and one word on the status bar shows the job
+while it is in the queue (`48211 R`). blit asks the queue (`squeue --me
+--json`, `condor_q USER -json`) every few seconds (`blit.opt.slurm.poll`, 5)
+for a minute after a job was submitted or changed, then every 15 s while
+one runs, and every 30 s, after ten minutes every minute, while they only
+wait; and not at all after. Jobs submitted elsewhere are asked about only
+while the Build tab shows, every 15 s at the quickest. Once the queue lets a
+job go, `scontrol show job` or `condor_history` says how it ended (*Job
+48211 (train): done*, or its state, on the bottom line for one submitted
+from blit), and `sacct` once scontrol has forgotten it too, which it does
+after some minutes; a cluster that keeps no accounts leaves *ended; Slurm
+no longer says how*. An `#SBATCH` line after the script's first command,
+which sbatch takes no notice of, is said when the file is submitted. Slurm
+21 and later are read (their JSON changed in 23; both forms are), and
+HTCondor 8.6 and later. (HTCondor's part is tested with stand-ins that
+answer as its programs are documented to, not against a real pool.)
+
+For a GPU job whose kernel hangs, *Dump a batch job's GPU waves* sends a
+running Slurm job's steps SIGQUIT (`scancel --signal=QUIT`, after asking):
 a program run with ROCm's rocr-debug-agent (`HSA_TOOLS_LIB` in the
 script) writes every wave to its log, which then opens as a *GPU dump*,
 its places problems; one without the agent ends.

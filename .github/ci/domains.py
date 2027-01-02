@@ -154,7 +154,7 @@ DOMAINS = {
     "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph loopreport remarkheat appir appirgraph
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
-    "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpugraph gpugraphdot gfxcommands gpuflow gpuamd gpuamdflow gpumetal gpunvidia gpunvidiaflow gpuspirv gpukit bankpattern gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu appgpucheck
+    "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpugraph gpugraphdot gfxcommands gpuflow gpuamd gpuamdflow gpumetal gpunvidia gpunvidiaflow gpuspirv gpukit bankpattern gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm condor appgpu appgpucheck
         appgpukit sweepagain appisa appkernelcheck apptriton appasm appmca appmachine appslurm appvalidusage""",
     "perf": """profnames proflanes countergroups cpuroof cpuroofbench memplace importtime coz pgo profread profwrite proton pyrun topdown tfevents rapl omniprobe gpurace gpuracerun gpuracescab benchres slowbuild includecost cmdbench cmdbenchrun appcmdbench appcoz toolreport apppgo
         appprofile apptrace appsystrace appomniprobe appgpurace appbenchres appslowbuild""",
@@ -194,7 +194,7 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds destination appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appincludecost appcpp appruns appfilecompile appspeed appdatalayout appcounters",
+    "runs": "builds destination jobrows appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appincludecost appcpp appruns appfilecompile appspeed appdatalayout appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptsetup scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
     "lsp": "refactorplan headermove doclinks signatures signatureedit accessors cacheshare contracts contractparts contractread contractcheck contractexpr codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appfloats appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's

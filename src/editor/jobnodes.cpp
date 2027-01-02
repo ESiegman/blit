@@ -21,17 +21,9 @@ struct Queue {
     void (*read)(std::span<const std::string> f, std::vector<JobNode>* out);
 };
 
-void slurm_line(std::span<const std::string> f, std::vector<JobNode>* out) {
-    const std::vector<std::string> names = node_names(f[1]);
-    for (const std::string& n : names)
-        out->push_back({f[0], f[4], n, f[3] + (f[2].empty() ? "" : " " + f[2]), "slurm://" + f[0] + (names.size() > 1 ? "+" + n : std::string())});
-}
+void slurm_line(std::span<const std::string> f, std::vector<JobNode>* out) { *out = job_nodes_of("slurm", f[0], f[4], f[1], f[3] + (f[2].empty() ? "" : " " + f[2])); }
 
-void condor_line(std::span<const std::string> f, std::vector<JobNode>* out) {
-    // (RemoteHost is SLOT@NODE.)
-    const std::string node = f[1].substr(f[1].rfind('@') + 1);
-    out->push_back({f[0], f[4], node, {}, "condor://" + f[0]});
-}
+void condor_line(std::span<const std::string> f, std::vector<JobNode>* out) { *out = job_nodes_of("condor", f[0], f[4], f[1]); }
 
 constexpr size_t kFields = 5;
 constexpr Queue kQueues[] = {
@@ -64,13 +56,27 @@ JobNodes job_nodes_read(std::string_view scheme, int code, std::string_view out,
             }
             f.emplace_back(rest);
             if (f.size() < kFields || f[0].empty() || f[0].front() < '0' || f[0].front() > '9') said = std::string(line);
-            else q->read(f, &all.nodes);
+            else {
+                std::vector<JobNode> of;
+                q->read(f, &of);
+                all.nodes.insert(all.nodes.end(), of.begin(), of.end());
+            }
         }
     };
     each(out, true);
     each(err, false);
     if (code != 0) all.why = said.empty() ? std::string(q->name) + " gave no list" : said;
     return all;
+}
+
+std::vector<JobNode> job_nodes_of(std::string_view scheme, const std::string& id, const std::string& name, const std::string& nodes, const std::string& note) {
+    const std::string at = std::string(scheme) + "://" + id;
+    if (nodes.empty()) return {};
+    if (scheme == "condor") return {{id, name, nodes.substr(nodes.rfind('@') + 1), note, at}};  // (RemoteHost is SLOT@NODE)
+    std::vector<JobNode> out;
+    const std::vector<std::string> names = node_names(nodes);
+    for (const std::string& n : names) out.push_back({id, name, n, note, names.size() > 1 ? at + "+" + n : at});
+    return out;
 }
 
 std::string job_systems() {

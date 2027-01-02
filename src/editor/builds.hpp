@@ -21,6 +21,7 @@
 #include "buildscan.hpp"
 #include "common.hpp"
 #include "fsio.hpp"
+#include "jobrows.hpp"
 #include "look.hpp"
 #include "ninjaprogress.hpp"
 
@@ -55,10 +56,6 @@ struct BuildGroup {
 };
 
 // (BuildCounts: build.hpp, so that App can hold one without this header.)
-
-struct BuildJobRow {
-    std::string id, state, name;
-};
 
 // A run that has ended, as the Recent Runs feed takes it (Builds::Host::run_over).
 struct BuildRunOver {
@@ -171,12 +168,12 @@ public:
         virtual void git_look() = 0;
         virtual bool save_file(const std::string&) { return true; }  // (the file a task's command names, vars().file: its changes saved. False: they are not, or not yet)
         virtual bool file_open(const std::string&) { return false; }  // (a file open in a tab: what changes it may be its owner's saves)
-        // The batch jobs submitted from this blit (appslurm.cpp), a row each
-        // in a Jobs section under the tasks: its id, its state, its name.
-        using Job = BuildJobRow;
-        virtual std::vector<Job> jobs() = 0;
-        virtual void job_follow(size_t i) = 0;  // its log opened
-        virtual void job_cancel(size_t i) = 0;
+        // The user's batch jobs (appslurm.cpp), a row each (jobrows.hpp) in
+        // a Jobs section under the tasks; one asked for by its key; and
+        // their queues looked at again.
+        virtual std::vector<BuildJobRow> jobs() = 0;
+        virtual void job_ask(const std::string& key, JobAsk what) = 0;
+        virtual void jobs_again() = 0;
     };
 
     Builds(Host& host, BuildCounts& counts);

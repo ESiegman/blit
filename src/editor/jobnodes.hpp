@@ -26,6 +26,9 @@ struct JobNodes {
 
 // What hop_list's command said for a batch system ("slurm"), read.
 JobNodes job_nodes_read(std::string_view scheme, int code, std::string_view out, std::string_view err);
+// The same for one job whose nodes are known, as its scheduler writes them
+// ("n[1-2]", "slot1@far"): each, and the path's start that is on it.
+std::vector<JobNode> job_nodes_of(std::string_view scheme, const std::string& id, const std::string& name, const std::string& nodes, const std::string& note = {});
 // The batch systems known, for words: "Slurm, HTCondor".
 std::string job_systems();
 
