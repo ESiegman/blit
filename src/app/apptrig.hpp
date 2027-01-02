@@ -15,6 +15,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -23,7 +24,7 @@ struct TrigSequence;
 
 class TrigFeature {
 public:
-    TrigFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools);
+    TrigFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, WriteAccess& writes);
     ~TrigFeature();
     void show();  // the project's sequences listed, one opened or a new one made
     void tick();
@@ -54,6 +55,7 @@ private:
     Status& status_;
     Workspace& workspace_;
     HdlAccess& hdl_tools_;
+    WriteAccess& writes_;
     std::unique_ptr<TrigUi> ui_;
 };
 

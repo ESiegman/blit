@@ -25,6 +25,12 @@ struct FindBox;  // (findbox.hpp)
 class Vim;       // (vim.hpp)
 struct VimPattern;
 
+// A mapping that starts with a key: its keys, whose it is, and the line that
+// made it ("init.lua:12"; "": not known).
+struct LedMap {
+    std::string lhs, owner, where;
+};
+
 class InputAccess {
 public:
     virtual ~InputAccess() = default;
@@ -160,7 +166,7 @@ public:
     virtual std::string command_title(size_t id) = 0;
     virtual std::string command_needs_check() = 0;
     virtual std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) = 0;
-    virtual std::vector<std::pair<std::string, std::string>> maps_led_by(const std::string& key) = 0;
+    virtual std::vector<LedMap> maps_led_by(const std::string& key) = 0;
 
     // blit's own box for Save as, and for opening (kFindOpen, kFindFolder);
     // whether the keys go to the view in front (no find box, no panel with

@@ -480,7 +480,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_nest_test PRIVATE blit_archive blit_sign blit_core)
   add_test(NAME nest COMMAND blit_nest_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/nest)
   # Programs, libraries, object files, archives, images and maps read into one model (tests/binfile_test.cpp), and the inspector's tabs over them (tests/bininspect_test.cpp).
-  set(BLIT_BINARY_SOURCES src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binnested.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/fwtree.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
+  set(BLIT_BINARY_SOURCES src/editor/bytevalues.cpp src/editor/valuedecode.cpp src/editor/numformat.cpp src/editor/numbercol.cpp src/editor/binabi.cpp src/editor/binabicc.cpp src/editor/binabicommit.cpp src/editor/binabigail.cpp src/editor/binabitab.cpp src/editor/binarchive.cpp src/editor/binbreak.cpp src/editor/binchecks.cpp src/editor/bincode.cpp src/editor/bincompare.cpp src/editor/bincontents.cpp src/editor/bindebug.cpp src/editor/bindiff.cpp src/editor/binelf.cpp src/editor/binfile.cpp src/editor/binhex.cpp src/editor/binimage.cpp src/editor/bininspect.cpp src/editor/binmacho.cpp src/editor/binmoved.cpp src/editor/binnested.cpp src/editor/binparts.cpp src/editor/binsizes.cpp src/editor/binsymbols.cpp src/editor/bintabs.cpp src/editor/checksum.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp src/editor/debuginfo.cpp src/editor/debugshare.cpp src/editor/debugsplit.cpp src/editor/dwarfwords.cpp src/editor/fwtree.cpp src/editor/objcode.cpp src/editor/partsexport.cpp src/editor/partslist.cpp src/editor/partspackages.cpp src/editor/rawdisasm.cpp src/editor/storedcheck.cpp src/editor/xmltree.cpp)
   add_executable(blit_binfile_test tests/binfile_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_binfile_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME binfile COMMAND blit_binfile_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
@@ -512,7 +512,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_datalayout_test PRIVATE blit_core blit_view blit_lsp)
   add_test(NAME datalayout_parse COMMAND blit_datalayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/datalayout)
   # Coroutines' frames, virtual tables and what exceptions add, read from the objects of two compilers for four processors (tests/cxxlayout_test.cpp).
-  add_executable(blit_cxxlayout_test tests/cxxlayout_test.cpp src/editor/coroframe.cpp src/editor/cxxobject.cpp src/editor/excost.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/objcode.cpp src/editor/syntaxtree.cpp src/editor/vtables.cpp ${BLIT_BINARY_SOURCES})
+  add_executable(blit_cxxlayout_test tests/cxxlayout_test.cpp src/editor/coroframe.cpp src/editor/cxxobject.cpp src/editor/excost.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/syntaxtree.cpp src/editor/vtables.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cxxlayout_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME cxxlayout_parse COMMAND blit_cxxlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cxxlayout)
   # Two builds' ABI compared: two checkers' reports and dumps read (tests/binabi_test.cpp).
@@ -849,6 +849,15 @@ if(BLIT_DEV)
   target_link_libraries(blit_rangediff_test PRIVATE blit_core)
   add_test(NAME rangediff COMMAND blit_rangediff_test)
 
+  # Trees to throw away, and two versions built and tested in them (tests/disposable_test.cpp, tests/comparerun_test.cpp).
+  add_executable(blit_disposable_test tests/disposable_test.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/trust.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_disposable_test PRIVATE blit_core)
+  add_test(NAME disposable COMMAND blit_disposable_test)
+  add_executable(blit_comparerun_test tests/comparerun_test.cpp src/editor/comparerun.cpp src/editor/disposable.cpp src/editor/sourcestate.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/engine.cpp
+    src/editor/tests.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/trust.cpp)
+  target_link_libraries(blit_comparerun_test PRIVATE blit_core)
+  add_test(NAME comparesides COMMAND blit_comparerun_test)
+
   # Terminals that outlive blit: what one wrote, kept, and its keeper (tests/termkeep_test.cpp).
   add_executable(blit_termkeep_test tests/termkeep_test.cpp)
   target_link_libraries(blit_termkeep_test PRIVATE blit_core)
@@ -964,6 +973,11 @@ if(BLIT_DEV)
     add_executable(blit_filetx_test tests/filetx_test.cpp)
     target_link_libraries(blit_filetx_test PRIVATE blit_core)
     add_test(NAME filetx COMMAND blit_filetx_test)
+    # One file written for the user: looked at, written over as it was found,
+    # kept to be undone, and blit's sum in its own (tests/filewrite_test.cpp).
+    add_executable(blit_filewrite_test tests/filewrite_test.cpp)
+    target_link_libraries(blit_filewrite_test PRIVATE blit_core)
+    add_test(NAME filewrite COMMAND blit_filewrite_test)
     # A change to many files looked over before it is made: its edits by
     # line, what is ticked as an edit, and the diff with its checkboxes.
     add_executable(blit_refactorplan_test tests/refactorplan_test.cpp src/editor/refactorplan.cpp)
@@ -1785,9 +1799,14 @@ if(BLIT_DEV)
   add_test(NAME fsio COMMAND blit_fsio_test)
   # Two ELF files compared (blit --diff a.elf b.elf): small ELFs made in the
   # test (tests/elfdiff_test.cpp).
-  add_executable(blit_elfdiff_test tests/elfdiff_test.cpp src/editor/hexdiff.cpp)
-  target_link_libraries(blit_elfdiff_test PRIVATE blit_core)
+  add_executable(blit_elfdiff_test tests/elfdiff_test.cpp src/editor/elfdiff.cpp src/editor/hexdiff.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_elfdiff_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME elfdiff COMMAND blit_elfdiff_test)
+  # The symbols that changed between two builds and those that only moved,
+  # in real programs for seven processors (tests/bindiff_test.cpp).
+  add_executable(blit_bindiff_test tests/bindiff_test.cpp src/editor/elfdiff.cpp src/editor/hexdiff.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_bindiff_test PRIVATE blit_core blit_view blit_archive blit_sign)
+  add_test(NAME bindiff COMMAND blit_bindiff_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
   # What docker and podman say of their containers, read (tests/containers_test.cpp).
   add_executable(blit_containers_test tests/containers_test.cpp src/editor/containers.cpp)
   target_link_libraries(blit_containers_test PRIVATE blit_core)
@@ -1825,7 +1844,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_toolchains_test PRIVATE blit_core)
   add_test(NAME toolchains COMMAND blit_toolchains_test)
   # What the forges answer, read: gh's and glab's JSON, runners' paths, a job's log (tests/forgeread_test.cpp).
-  add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp)
+  add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp src/editor/logtable.cpp src/editor/logread.cpp)
   target_link_libraries(blit_forgeread_test PRIVATE blit_core)
   add_test(NAME forgeread COMMAND blit_forgeread_test)
   # Which files a run's command says it writes, and which it read (tests/provlog_test.cpp).
@@ -1833,7 +1852,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_provlog_test PRIVATE blit_core)
   add_test(NAME provlog COMMAND blit_provlog_test)
   # Gitea's and Forgejo's API: requests, answers, addresses, runners' paths (tests/giteaapi_test.cpp).
-  add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp)
+  add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp src/editor/logtable.cpp src/editor/logread.cpp)
   target_link_libraries(blit_giteaapi_test PRIVATE blit_core)
   add_test(NAME giteaapi COMMAND blit_giteaapi_test)
   # The list of what blit runs in the background: its rows, their stops, the notes said of them (tests/runningjobs_test.cpp).
@@ -2495,6 +2514,8 @@ if(BLIT_DEV)
     blit_drive_test(canvas)
     # Its addresses, and the HDL written from it (appaxicompose.cpp).
     blit_drive_test(axisystem)
+    # The one check before blit writes a file over another, and its undo (writeaccess.hpp).
+    blit_drive_test(writecheck)
     blit_drive_test(queues)
     blit_drive_test(picking)
     blit_drive_test(colours)
@@ -2513,6 +2534,8 @@ if(BLIT_DEV)
     # Git, end to end, in scratch repositories with a server that is a
     # folder beside them (skipped where there is no git).
     blit_drive_test(git)
+    # Two versions built and tested in copies (appcomparerun.cpp).
+    blit_drive_test(comparerun)
     # Jujutsu repositories in the same tab, with a stand-in jj (tests/fake-jj.py).
     blit_drive_test(jj PARTS 2)
     # Pull requests and Actions runs of a Gitea and of a Forgejo, their API's

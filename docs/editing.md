@@ -1521,6 +1521,41 @@ same way. (An agent from before blit-agent 14 does not say where it put
 them: what it sent there stays in the Trash when the change is undone,
 and the bottom line says so.)
 
+#### A name that is taken
+
+Whatever writes a file under a name you give it (**Save as…**, a picture, a
+CSV, a PDF, a notebook, a debug bundle, the memory shown, a recording kept)
+asks the same question where a file of that name is there: "waves.csv is
+there already, and blit has no record of writing it. Write over it?" Return
+says no. It says whose the file is:
+
+- *as blit wrote it*: nobody has changed it since;
+- *and has changed since blit wrote it*;
+- *and blit did not write it*: a file blit makes has a line that says so, and
+  this one has not;
+- *and blit has no record of writing it*: nothing says.
+
+A file whose name blit chose itself (a register map's C header, a memory
+map's linker script, a system's HDL, the custom instructions' header, an ILA's
+script, a cocotb or UVM testbench's files) is asked about only when it is not as blit wrote it: one it wrote
+follows its source without a word. blit knows by a sum of the file at the end
+of its "Written by blit from …" line, which holds on any machine and through
+git; taken out, or not there yet in a file an older blit wrote, the file is
+asked about once more.
+
+The write is then the last change to files: **Undo the last change to files**
+(`\EF`) puts the file that was there back, or takes a new one away. Files over
+4 MB are not kept as text: the one that was there is moved to the Trash, and
+taken back out of it. That change cannot be redone. A file that another
+program changed or made while the question was up is left alone, and so is one
+open in a tab with changes not saved.
+
+A few are kept another way. Saving a tab over a file on another machine asks
+the same question and says it has no record, but the file that was there is
+not kept. The Markdown file a diagram is added to is asked about in its own
+words, as what is in it stays. A merge, a patch and a file dragged into the
+tree have questions of their own.
+
 #### Undo in one place only
 
 "Undo in the selection only (later edits
@@ -1780,6 +1815,9 @@ folder again works in it as that workspace. "Open workspace…" (`\ wWo`) opens 
 named workspace's root folder, adds its other folders beside it and puts
 its last perspective back; "Delete workspace…" (`\ wWd`) deletes one (its settings
 and perspectives, never its folders).
+
+Another workspace's or perspective's name is asked about first, and what it
+was comes back with one undo ([a name that is taken](#a-name-that-is-taken)).
 
 "Set a setting for this workspace…" (`\ wWe`) picks a setting and takes its value
 as Lua writes it (`true`, `3`, `"Menlo"`); "Remove a setting of this

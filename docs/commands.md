@@ -465,7 +465,8 @@ plugin's do so: [examples/plugins/modules](../examples/plugins/modules).
 any machine's, on any system), compares them in the terminal and opens no
 window: the header (format, entry point, build id), the sections added,
 removed and grown or shrunk (or of one size, with other bytes), the
-symbols of `.symtab` (else `.dynsym`) added, removed and changed in size,
+symbols of `.symtab` (else `.dynsym`) added, removed and changed in the
+same way (not those that only [moved](binaries.md#compare)),
 and the totals (sections, bytes loaded into memory, symbols, the file).
 As diff, it exits 0 when the files are the same, 1 when they differ and 2
 when one cannot be read. In the window, the
@@ -749,6 +750,8 @@ are show.
 | Git: Squash the fixups into their commits (autosquash) | `\ga` |  |  | Folds every fixup commit into the commit it fixes. |
 | Git: Absorb staged fixes into their commits… | `\g+` |  |  | Puts each staged change into the earlier commit it belongs to. |
 | Git: Compare two versions of the branch, commit by commit… | `\g=` |  |  | Shows what a rebase or amend changed, commit against commit. |
+| Git: Build and test two versions in copies… | `\g2b` |  |  | Builds and tests a commit and the files as they are, or two commits, each in a copy of its own, and says how each went. |
+| Git: Show the versions built in copies… | `\g2s` |  |  | Shows an earlier build of two versions, which its tab can run again or take away. |
 | Git: Save commits as patches… | `\gO` |  |  | Writes commits as patch files that can be mailed. |
 | Git: Apply a patch or a mailbox… | `\gI` |  |  | Applies a patch file, or commits the patches of a mailbox. |
 | Git: Show all the changes | `\gd` |  |  | Shows every change not committed in one diff. |
@@ -829,7 +832,7 @@ are show.
 | Git: Pull requests… | `\gGp` |  |  | Lists the repository's open pull requests, to check out, read, review or merge, with a row for the closed and merged ones. |
 | Git: Open a pull request by number… | `\gGN` |  |  | Asks for a pull request's number and opens it in a tab, open, closed or merged. |
 | Git: Make a pull request of this branch… | `\gGc` |  |  | Opens a pull request for the current branch, with a title and description you write, pushing the branch first if the server does not have it. |
-| CI: Show the runs | `\gGr` |  |  | Lists the repository's latest CI runs and how each went. |
+| CI: Show the runs | `\gGr` |  |  | Lists the latest CI runs of your branch, with a key for all branches and one for the failed runs. |
 | CI: Check the workflows (actionlint) | `\gGw` |  |  | Checks the workflow files with `actionlint` and lists what it finds in Problems. |
 | CI: Run a workflow's job here (act)… | `\gGj` |  |  | Runs one job of a workflow on this machine, in a container, with `act`. |
 | Git: Read the failed CI jobs' logs into Problems | `\gGf` |  |  | Reads the errors in the logs of the branch's failed CI jobs into the Problems tab. |
@@ -993,7 +996,7 @@ are show.
 | Look inside the file… | `\CN` |  |  | Lists what a file holds inside it: images, archives, file systems, compressed parts. |
 | Browse the files inside an image… | `\CQ` |  |  | Opens what a disk, flash or filesystem image or an archive holds as a folder beside the project. |
 | List the parts (SBOM)… | `\CW` |  |  | Lists the third-party parts found in a binary, with their versions (an SBOM). |
-| Compare two builds' sizes… | `\CI` |  |  | Compares two built programs and lists each section and symbol whose size changed. |
+| Compare two builds' sizes… | `\CI` |  |  | Compares two built programs and lists each section whose size changed and each symbol that changed, in size or in its bytes. |
 | Check the ABI against an earlier commit… | `\CE` |  |  | Builds an earlier commit in a copy and says what changed in the library's binary interface since. |
 | Check the ABI against another build… | `\CY` |  |  | Says what changed in a library's binary interface against another build of it. |
 | Show CMake's cache | `\Ck` |  |  | Shows the active configuration's CMake cache as a table, where a value can be changed. |
@@ -1111,7 +1114,7 @@ are show.
 | Show a Python program's asyncio tasks… | `\yA` |  |  | Shows what each asyncio task of a running Python program waits for. |
 | Check the Python environment | `\ye` |  |  | Lists what cannot work in the project's Python packages, with the command that fixes each. |
 | Time a Python import… | `\ym` |  |  | Times what importing a Python module loads, and shows the slowest parts. |
-| Check the project's types | `\yy` |  |  | Runs the project's type checker (ty, mypy or pyright) over all of it, its errors in Problems. |
+| Check the project's types | `\yy` |  |  | Runs each type checker the project is set up for (ty, mypy, pyright) over all of it, its errors in Problems. |
 | Show the Python import graph | `\yI` |  |  | Draws which of the project's Python modules import which. |
 | Time each line of a Python program (line_profiler) | `\yt` |  |  | Runs the program and shows each line's time beside its number. |
 | Trace a Python program's calls (VizTracer) | `\yT` |  |  | Runs the program and shows every call on a timeline. |
@@ -1898,6 +1901,8 @@ are show.
 | Read the problems from this file… | `\xr` |  |  | Reads a tool's report from a file into the Problems tab. |
 | Check the code against MISRA C (cppcheck) | `\xC` |  |  | Checks the project against the MISRA C rules with `cppcheck`. |
 | Check the code against its rules (semgrep, ast-grep) | `\xR` |  |  | Checks the project with the rules it keeps for `semgrep` or `ast-grep`. |
+| Check this file against MISRA C (cppcheck) | `\xX` |  |  | Checks the file in front against the MISRA C rules with `cppcheck`. |
+| Check this file against the project's rules (semgrep, ast-grep) | `\xP` |  |  | Checks the file in front with the rules the project keeps for `semgrep` or `ast-grep`. |
 | Check the code against CERT C and C++ | `\xE` |  |  | Checks the project against the CERT C and C++ rules. |
 | Check this file against CERT C and C++ | `\xe` |  |  | Checks the file in front against the CERT C and C++ rules. |
 | Show the contracts and thread rules | `\xK` |  |  | Gathers what the project's C and C++ functions ask of their callers into one table, and lists the calls that break it in Problems. |

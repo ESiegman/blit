@@ -5,8 +5,9 @@
 // part), so that bytes put in or taken out do not make all that follows
 // differ; and laid out as a text tab's lines: each change's rows of both
 // files in hex and as text, what is the same between them folded to a line,
-// and, for two ELF files, which section and function each change is in, and
-// a table of the sections and symbols whose sizes changed.
+// for two programs, libraries, object files or archives, tables of the
+// sections whose sizes changed and the symbols that changed (bindiff.hpp),
+// and, for two ELF files, which section and function each change is in.
 //
 // Nothing here knows of the app: the tests and a worker thread call it.
 #include <stop_token>
@@ -39,7 +40,7 @@ struct HexDiffText {
     std::string summary;          // (the tests': one line of what was found)
 };
 
-// Laid out (names: how the two are called on the lines).
-HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vector<HexHunk>& hunks, const std::string& name_a, const std::string& name_b);
+// Laid out (names: how the two are called on the lines). Stopped, it is cut short.
+HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vector<HexHunk>& hunks, const std::string& name_a, const std::string& name_b, std::stop_token stop = {});
 
 }  // namespace blit

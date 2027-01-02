@@ -27,6 +27,7 @@ struct ScriptField {
 struct ScriptMenuKey {
     std::string keys, label, command, vim;
     bool group = false, fn = false;
+    std::string where;  // the line that added it ("init.lua:12"; "": not known)
 };
 
 // What the plugins add to the window (appplugins.hpp): a toolbar button

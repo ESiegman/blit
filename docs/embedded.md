@@ -2043,8 +2043,9 @@ script and C header**) do the same from the text, at the cursor.
 **Writing** makes `board.ld` and `board.h` beside `board.memmap`. Nothing
 is written while a line cannot be read, sections overlap or something does not fit: the
 Problems tab lists why. Regions that overlap (one memory at two addresses)
-are only a warning. blit asks before it writes over a file it did not write, and
-"Undo the last change to files" takes both back. The header has each region's
+are only a warning. Files of those names that are not as blit wrote them are
+asked about first, both in one question, and "Undo the last change to files"
+takes both back ([a name that is taken](editing.md#a-name-that-is-taken)). The header has each region's
 and device's `MEM_RAM_ORIGIN`, `MEM_RAM_LENGTH` and `MEM_RAM_END`, the
 named numbers, and the sections' symbols for startup code.
 

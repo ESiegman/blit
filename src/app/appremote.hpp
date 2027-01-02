@@ -35,6 +35,7 @@
 #include "termaccess.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -44,9 +45,9 @@ class RemoteFeature {
 public:
     RemoteFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, GitAccess& repo,
                   BoardAccess& board, LspAccess& code, PythonAccess& python, NotebookAccess& notebooks, TermAccess& terms, FrameAccess& frame,
-                  LayoutAccess& layout, InputAccess& input, SessionAccess& session, ViewAccess& views)
+                  LayoutAccess& layout, InputAccess& input, SessionAccess& session, ViewAccess& views, WriteAccess& writes)
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), board_(board), code_(code),
-          python_(python), notebooks_(notebooks), terms_(terms), frame_(frame), layout_(layout), input_(input), session_(session), views_(views) {}
+          python_(python), notebooks_(notebooks), terms_(terms), frame_(frame), layout_(layout), input_(input), session_(session), views_(views), writes_(writes) {}
     void start();
     void gone();  // (the files' threads and the connections let go: as blit goes, before the documents)
     void sync();  // (Wake::kRemote)
@@ -136,7 +137,7 @@ public:
     // ("Save a copy on…"): read and written on a thread of its own, and said.
     void copy_pick(bool here);
     // (replace: over what is there, which has been asked about.)
-    void copy_file(const std::string& from, const std::string& to, bool replace);
+    void copy_file(const std::string& from, std::shared_ptr<FileWrite> out, bool replace);
 
 private:
     struct Ui;
@@ -168,6 +169,7 @@ private:
     InputAccess& input_;
     SessionAccess& session_;
     ViewAccess& views_;
+    WriteAccess& writes_;
     std::shared_ptr<Ui> remote_;
     std::shared_ptr<Machines> machines_;
     std::set<std::string> asks_kept_;
@@ -175,6 +177,7 @@ private:
     std::vector<std::string> room_said_;  // (tests) what the room check said
     std::mutex copy_mu_;
     std::vector<std::pair<std::string, int>> copy_said_;  // (copy_mu_) what each copy that ended has to say, and how loudly
+    std::vector<std::shared_ptr<FileWrite>> copy_kept_;   // (copy_mu_) those that took another file's place, to be undone
     std::atomic<int> copies_{0};                          // copies on their way
 };
 

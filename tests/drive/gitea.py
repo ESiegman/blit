@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fakegitea import TOKEN, Forge
-from git import DOC_END, INIT, fresh, git, lines, merged, new_branch_to_merged, path_without, push_refused, run, setup
+from git import DOC_END, INIT, ci_list, ci_sums, fresh, git, lines, merged, new_branch_to_merged, path_without, push_refused, run, setup
 
 PRS = "frame;gitwait;command:Git: Pull requests;settle;frame"
 RUNS = "frame;gitwait;command:CI: Show the runs;settle;frame"
@@ -163,19 +163,31 @@ def test_checked_out(t):
         t.check("the status bar: the branch's pull request and its checks", re.findall(r"#12 \S+ \S+", got), ["#12 \u27131 \u27171"])
 
 
-def runs_of(t, kind, first, jobs, rerun, cancel):
+def runs_of(t, kind, first, jobs, rerun, cancel, steps=False):
     with Forge(kind) as f:
         poem = project(t, f)
         got = last(t, RUNS + ";finddump", poem)
-        t.check(kind + ": the runs", re.sub(r", (now|[0-9]+ [a-z]+ ago)", ", AGO", got), "pick [] 2 : >\u2717 tests.yml #12  Louder poem  \u00b7 main, push, AGO \u2713 tests.yml #11  Quieter poem  \u00b7 main, push, AGO")
+        LOUD, MAIN, OK = "\u2717 tests.yml #13  Loudest poem  \u00b7 loud, push, AGO", "\u2717 tests.yml #12  Louder poem  \u00b7 main, push, AGO", "\u2713 tests.yml #11  Quieter poem  \u00b7 main, push, AGO"
+        t.check(kind + ": the branch's runs", ci_list(got), "pick [] (Alt+A: all branches, Alt+F: only failed) 2 : >" + MAIN + " " + OK)
+        got = [ci_list(l) for l in lines(t, RUNS + ";key:alt+a;settle;frame;findprompt;finddump;key:alt+f;settle;frame;findprompt;finddump", poem)[-4:]]
+        t.check(kind + ": Alt+A: every branch's; Alt+F: those that failed", got,
+                ["CI runs of all branches", "pick [] (Alt+A: only main, Alt+F: only failed) 3 : >" + LOUD + " " + MAIN + " " + OK, "Failed CI runs of all branches", "pick [] (Alt+A: only main, Alt+F: passed ones too) 2 : >" + LOUD + " " + MAIN])
+        t.check(kind + ": (the server asked for those alone)", "GET /actions/runs?limit=50&status=failure" in f.asked, True)
         tab = RUNS + ";key:Return;settle;frame"
         got = lines(t, tab + ";caretdump;lsptext", poem)
         t.check(kind + ": one's jobs, the cursor on the failed one", got[-2:], ["*5:1", "\u2717 tests.yml #12  Louder poem / main, push, 0123456789 / http://" + f.host + "/ada/poem/actions/runs/" + ("12" if kind == "forgejo" else "7001") + " /  / " + jobs + " /  / Artefacts /     \U0001f4e6 reports  2 KB /     \U0001f4e6 old-logs  4.8 MB  (expired)"])
-        got = lines(t, tab + ";key:Return;settle;frame;tabsdump;problemsdump;caretdump;lsptext", poem)
-        t.check(kind + ": the cursor on the error", got[-2:-1], ["*3:1"])
+        log = tab + ";key:Return;settle;frame;tablewait;"
+        t.check(kind + ": the cursor on the error, which Enter goes to in the file", lines(t, log + "key:Return;frame;tabsdump;caretdump", poem)[-2:], ["poem.txt | CI: tests.yml #12 | CI log: tests.yml #12 build", "*2:1"])
+        got = lines(t, log + "tabsdump;problemsdump;logdump", poem)
         t.check(kind + ": Enter: the job's log, its error a problem in the file here", ("CI log: tests.yml #12 build" in " ".join(got), "poem.txt | >E 2:1 the poem is too loud" in " ".join(got)), (True, True))
-        t.check(kind + ": the log without its times and colours", re.sub(r" / \S*/poem\.txt:", " / HERE/poem.txt:", got[-1]),
-                "act_runner(version:v0.2.13) received task / [1/2] Building CXX object poem.o / HERE/poem.txt:2:1: error: the poem is too loud / ninja: build stopped: subcommand failed.")
+        step = lambda name: " step=" + name if steps else ""
+        said = ["1 info 2026-11-30T10:00:01.000Z act_runner(version:v0.2.13) received task" + step("Set up job"), "2 info 2026-11-30T10:00:02.000Z [1/2] Building CXX object poem.o" + step("Build"),
+                "3 error 2026-11-30T10:00:03.000Z poem.txt:2:1: error: the poem is too loud" + step("Build"), "4 info 2026-11-30T10:00:04.000Z ninja: build stopped: subcommand failed." + step("Build")]
+        log_of = lambda l: l.split(" | ")[1:]
+        t.check(kind + ": the log, each line's time, level and step, without colours", log_of(got[-1]), said)
+        if steps:
+            t.check(kind + ": filtered by step", log_of(last(t, log + 'key:f;text:step="Set up job";key:Return;tablewait;frame;logdump', poem)), said[:1])
+            t.check(kind + ": the steps add up to their job", ci_sums(jobs), {"build": (72, 72)})
         f.asked.clear()
         t.check(kind + ": its failed jobs run again, asked first", last(t, tab + ";command:Run the CI run's failed jobs again;settle;asked", poem), "Run the failed jobs of tests.yml #12 again?")
         t.check(kind + ": (told)", f.posts(), rerun)
@@ -200,8 +212,8 @@ def runs_of(t, kind, first, jobs, rerun, cancel):
 
 
 def test_gitea_runs(t):
-    runs_of(t, "gitea", 7001, "\u2717 build /     \u2713 Set up job /     \u2717 Build / \u2713 lint", ["POST /actions/runs/7001/rerun-failed-jobs"],
-            "HOST has no way to cancel a run from outside its pages: Forgejo 16 and the Gitea after 1.26 have one")
+    runs_of(t, "gitea", 7001, "\u2717 build  1 min 12 s /     \u2713 Set up job  2 s /     \u2717 Build  1 min 10 s / \u2713 lint", ["POST /actions/runs/7001/rerun-failed-jobs"],
+            "HOST has no way to cancel a run from outside its pages: Forgejo 16 and the Gitea after 1.26 have one", steps=True)
 
 
 def test_forgejo_runs(t):

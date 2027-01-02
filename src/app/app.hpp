@@ -320,6 +320,7 @@ class GitCloneFeature;
 class GitRemotesFeature;
 class GitMailFeature;
 class RangeDiffFeature;
+class CompareRunFeature;
 class WorksetFeature;
 class UpdateFeature;
 class InstallFeature;
@@ -1731,6 +1732,13 @@ private:
     bool files_do(FileTx& tx, std::vector<std::string>* failed);
     void files_keep(FilesUndo undo);
     void files_join(FilesUndo undo, const std::string& from, const std::string& to);  // (one with the last change, when that moved from to to)
+    bool write_ask(FileWrite& w, std::string* why);  // one file about to be written: WriteAccess's three (writeaccess.hpp)
+    void write_kept(FileWrite w);
+    WriteAccess::Wrote write_files(const std::string& what, std::vector<FileWrite> files, std::string* why);
+    bool write_over(FileWrite w, const std::function<bool()>& save);
+    FileOrigin write_origin(const FileWrite& w);
+    enum class WriteLook : u8 { kGo, kAsk, kNo };
+    WriteLook write_look(FileWrite& w, FileOrigin* origin, std::string* why);  // (kNo: with why)
     bool files_apply(FilesChange& c);  // a change made to files on disk and open ones, all or none, and kept (false: not made, c.why)
     // What a command run in several tabs (:cdo, :bufdo) did in them, each as
     // it was before in `touched`: kept as one change to files, or, stopped
@@ -2292,8 +2300,13 @@ private:
     std::string command_clashes();  // (for the tests: chords two commands have)
     std::vector<std::string> commands_with_key(const SDL_KeyboardEvent& k) const;  // the commands a chord is a key of
     // The keys' conflicts (appcommands.cpp).
-    std::string keys_conflict_text();
+    std::vector<std::pair<const char*, std::vector<KeyConflict>>> key_conflicts(bool scripts);
+    static std::string keys_conflict_text(const std::vector<std::pair<const char*, std::vector<KeyConflict>>>& found);
     void keys_conflicts();
+    void keys_problems(const std::vector<std::pair<const char*, std::vector<KeyConflict>>>& found);  // in the Problems tab
+    void keys_changed();        // a script was saved: those in the Problems tab as they are now
+    bool keys_listed_ = false;  // the report was asked for
+    u64 keys_set_ = 0;          // their set of problems (0: none yet)
     void text_tab(const std::string& title, const std::string& text);  // a read-only tab of text (the one of that title again, if it is there)
     // Messages muted by kind (notify.muted, applua.cpp): a kind is the message's first
     // line with its numbers, paths and quoted words made general.
@@ -2635,6 +2648,7 @@ private:
     GitRemotesFeature& git_remotes();
     GitMailFeature& git_mail();
     RangeDiffFeature& range_diff();
+    CompareRunFeature& comparison();
     WorksetFeature& workset();
     UpdateFeature& updates();
     InstallFeature& installs();
@@ -2726,7 +2740,7 @@ private:
     std::string build_root() const;
     bool build_loose_unlisted(const std::string& path);  // (a loose file not among the folder's tasks)
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
-    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what);  // (a simulation's configuration in the folder's .blit: the same)
+    bool trusted_to_run(const std::string& root, const std::string& name, const std::string& what, const std::string& whose = {});  // (a simulation's configuration in the folder's .blit, or of whose it is: the same)
     bool trusted_for(const std::string& root, const BuildTask& t);  // (another tool's task or configuration: run only in a trusted folder)
     // The project's active CMake configuration (appcmake.cpp).
     const RunEnvironment* run_environment() const;  // (the one chosen, if any)

@@ -98,7 +98,7 @@ def test_files_of_ones_own(t):
     with open(p + "/node_hdl/node.v", "w") as f:
         f.write("module mine; endmodule\n")
     out = run(t, p, MAKE + ";asked;askeddefault;command:Undo the last change to files;settle;frame")  # (nobody to ask: yes)
-    t.check("asked, and Return leaves it", ("node.v was not written from a system of blocks." in out, "\nCancel" in out), (True, True))
+    t.check("asked, and Return leaves it", ("node.v is there already, and blit did not write it. Write over it?" in out, "\nCancel" in out), (True, True))
     t.check("undone: as it was", (made(p), open(p + "/node_hdl/node.v").read()), (["node.v"], "module mine; endmodule\n"))
     run(t, p, MAKE)
     was = open(p + "/node_hdl/node.v").read()

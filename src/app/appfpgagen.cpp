@@ -191,8 +191,8 @@ void FpgaGenFeature::hdl_ila_setup() {
         while (!clk.empty() && clk.back() == ' ') clk.pop_back();
         while (!clk.empty() && clk.front() == ' ') clk.erase(0, 1);
         if (clk.empty() || !std::ranges::all_of(clk, [](char c) { return ident_char(c) || c == '[' || c == ']'; })) return "A port's name, such as clk";
-        std::string tcl = R"(# An ILA on the nets marked (* mark_debug = "true" *) in the sources (blit's
-# "Set up an ILA for the signals marked for debug"): source it after
+        std::string tcl = R"(# Written by blit ("Set up an ILA for the signals marked for debug")
+# An ILA on the nets marked (* mark_debug = "true" *) in the sources: source it after
 # synth_design. Each marked signal is a probe, its bits in order; the ILA
 # samples on @CLK@'s clock and keeps DEPTH samples.
 set depth 1024
@@ -236,7 +236,8 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
         std::string build;
         const bool has_build = fs_read(script, &build, 1 << 20);
         const std::string out = dir + "/ila.tcl";
-        if (!fs_write(out, tcl, &err)) return status_.notify("Could not write " + out + ": " + err, 1), std::string();
+        if (const auto wrote = writes_.write_files("the ILA's script", {FileWrite::generated(out, tcl)}, &err); wrote == WriteAccess::kLeft || wrote == WriteAccess::kFailed)
+            return err.empty() ? err : "Could not write " + out + ": " + err;
         if (!has_build || build.find("synth_design") == std::string::npos) return status_.notify("Written: ila.tcl (source it after synth_design, and write_debug_probes after the bitstream)"), std::string();
         if (build.find("ila.tcl") != std::string::npos) return status_.notify("Written: ila.tcl (build.tcl sources it already)"), std::string();
         if (!docs_.open_file(script.c_str(), true)) return {};

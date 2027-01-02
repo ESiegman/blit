@@ -2386,7 +2386,8 @@ void App::save_named(const std::string& path, u64 doc, bool fresh) {
     pane_->doc->renamed_from = was;  // (to another machine: the saver puts it back if the write fails)
     const bool moved = std::exchange(pane_->doc->disk_moved, pane_->doc->disk_moved && path == was);  // (another file: what became of the old one is not asked about)
     pane_->doc->save_fresh = fresh;  // (on another machine: looked for there, before it is written)
-    const bool saved = save();
+    // (Another file's place taken: that one kept, to be undone. On another machine the saver looks after it.)
+    const bool saved = path == was || fresh || is_remote(path) ? save() : write_over(FileWrite(path, "the file saved as " + std::string(path_base(path))), [this] { return save(); });
     Doc* const d = find_doc(doc, &where, &at);
     if (!d) return;
     d->save_fresh = false;
@@ -2593,19 +2594,20 @@ void App::find_accept() {
         return;
     }
     if (f.mode == kFindSave) {
-        if (e.kind != Find::Entry::kNew && win_) {  // (a scripted run has nobody to ask)
-            const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"}, {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Replace"}};
-            const std::string what = "\"" + e.name + "\" is there already. Replace it?";
-            const SDL_MessageBoxData box{SDL_MESSAGEBOX_WARNING, win_, "blit", what.c_str(), 2, buttons, nullptr};
-            int hit = 0;
-            if (!SDL_ShowMessageBox(&box, &hit) || hit != 1) return;
-        }
         const u64 doc = f.save_doc;
-        const bool replace = e.kind != Find::Entry::kNew;
+        // (One here is looked for again: it may be newer than the list. There, the saver looks.)
+        const bool replace = e.kind != Find::Entry::kNew || (!is_remote(path) && fs_kind(path) != 0);
         const std::string from = f.copy_from;
+        auto to = std::make_shared<FileWrite>(path, from.empty() ? "the file saved as " + e.name : "the copy saved");
+        to->tab = from.empty() ? doc : 0;
+        if (replace && is_remote(path)) {  // (looked at as it is written: the machine is not waited for here)
+            if (!confirm(file_taken_question({e.name}, FileOrigin::kUnknown), "Write over it")) return;
+        } else if (std::string why; replace && !write_ask(*to, &why)) {
+            return why.empty() ? void() : notify("Not saved: " + why, 1);
+        }
         find_close(true);
-        if (!from.empty()) return remote().copy_file(from, path, replace);
-        save_named(path, doc, e.kind == Find::Entry::kNew);  // (one made there since the folder was listed is not written over)
+        if (!from.empty()) return remote().copy_file(from, std::move(to), replace);
+        save_named(path, doc, !replace);  // (one made there since the folder was listed is not written over)
     }
 }
 

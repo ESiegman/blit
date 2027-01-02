@@ -103,6 +103,10 @@ public:
         // and what is typed in it now.
         enum Ask : u8 { kText, kFile, kFolder, kNewFile };  // (kFile: one there; kNewFile: where to write, there or not)
         virtual void ask(Ask what, const std::string& prompt, const std::string& typed, AskTake answer) = 0;
+        // A file written under a name that was typed, asked about where it is
+        // taken, and kept to be undone (`what`: what it is). False, and why
+        // ("": the user said no).
+        virtual bool write_file(const std::string& path, const std::string& what, std::string bytes, std::string* why) = 0;
         virtual AskRefuse ask_again() = 0;  // (Status::ask_again: why the answer being given will not do)
         virtual void choose_item(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chose) = 0;
         virtual void find_on_tab(std::function<void(const std::string&)> tab) = 0;

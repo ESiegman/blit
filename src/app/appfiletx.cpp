@@ -5,7 +5,9 @@
 // to files", and "Show the changes to files" to go back or on to any of
 // them. Replace in files, a rename and every other workspace edit, a
 // folder edited as text, the file tree's renames, a patch applied, :cdo and
-// :bufdo, the results tab's replace and edits, and blit.fs.edit come here.
+// :bufdo, the results tab's replace and edits, and blit.fs.edit come here,
+// and so does each file written for the user (WriteAccess): asked about where
+// one is there already, and kept as a change of its own.
 //
 // The changes are kept in blit's state (blitstate.hpp: state.db's file_tx
 // table, the last 200 and 64 MB), so that they outlast a restart: an open
@@ -16,15 +18,18 @@
 #include <algorithm>
 #include <ctime>
 #include <iterator>
+#include <ranges>
 
 #include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "blitstate.hpp"
 #include "doc.hpp"
+#include "filewrite.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "remote.hpp"
+#include "safewrite.hpp"
 #include "scripthooks.hpp"
 #include "tree.hpp"
 
@@ -342,6 +347,112 @@ bool App::files_apply(FilesChange& c) {
     }
     dirty_ = true;
     return true;
+}
+
+// ---------------------------------------------------------------- one file written for the user (writeaccess.hpp)
+
+static bool to_trash(const std::string& path, std::string* into, std::string* why) { return is_remote(path) ? FileDisk().trash(path, into, why) : trash_here(path, false, why, into); }
+
+// Something saved by a writer of its own, `save` (false: it was not): what
+// it took the place of kept to be undone.
+bool App::write_over(FileWrite w, const std::function<bool()>& save) {
+    std::string why;
+    w.path = whole(w.path), w.trash = to_trash;
+    const bool held = w.look(&why) && w.there == 1 && w.hold(&why);
+    const bool saved = save();
+    if (held) w.held(saved);
+    if (held && saved) write_kept(std::move(w));
+    else if (saved && w.there == 1) notify(std::string(base_name(w.path)) + " is saved, but the file that was there could not be kept to be undone: " + why, 1);
+    return saved;
+}
+
+// Whose the file there is: by its seal, else by the last change kept that
+// wrote it, else by its mark alone.
+FileOrigin App::write_origin(const FileWrite& w) {
+    if (!w.called.empty()) return FileOrigin::kOurs;  // (a thing of blit's own, no file of the user's)
+    files_load();
+    const std::string* last = nullptr;
+    for (auto u = files_done_.rbegin(); u != files_done_.rend() && !last; ++u)
+        for (const FileStep& s : u->tx.steps)
+            if (s.path == w.path && (s.kind == FileStep::kText || s.kind == FileStep::kMake)) last = &s.after;
+    std::string text, why;
+    if (w.sealed) {
+        if (!fs_read_whole(w.path, &text, &why, 64u << 20, {})) return FileOrigin::kUnknown;
+        if (const FileOrigin by = file_seal_origin(text); by != FileOrigin::kUnknown) return by;
+    } else if (w.marked) {
+        constexpr u64 kHead = 64 * 1024;  // (a mark is near the start)
+        if (!fs_read_range(w.path, 0, kHead, kHead, &text, &why, {})) return FileOrigin::kUnknown;
+        if (!w.marked(text)) return FileOrigin::kNotOurs;
+    }
+    if (!last) return w.marked ? FileOrigin::kOurs : FileOrigin::kUnknown;
+    if (last->size() != w.size) return FileOrigin::kEdited;
+    return fs_read_whole(w.path, &text, &why, last->size() + 1, {}) && text == *last ? FileOrigin::kOurs : FileOrigin::kEdited;
+}
+
+// What is there looked at: whether it may be written, and has to be asked about first.
+App::WriteLook App::write_look(FileWrite& w, FileOrigin* origin, std::string* why) {
+    w.path = whole(w.path);
+    const std::string name(base_name(w.path));
+    if (!w.look(why)) return WriteLook::kNo;
+    w.trash = to_trash;
+    if (w.there == 2) return *why = name + " is a folder: type a file's name", WriteLook::kNo;
+    Pane* where = nullptr;
+    size_t at = 0;
+    if (find_open(w.path, &where, &at) && where->docs[at]->id != w.tab && where->docs[at]->ed.modified()) return *why = name + " has changes not saved", WriteLook::kNo;
+    if (!w.there) return WriteLook::kGo;
+    if (!is_remote(w.path) && file_read_only(w.path)) return *why = name + " is read-only", WriteLook::kNo;
+    *origin = write_origin(w);
+    return w.ask == FileWrite::kChanged && *origin == FileOrigin::kOurs ? WriteLook::kGo : WriteLook::kAsk;
+}
+
+bool App::write_ask(FileWrite& w, std::string* why) {
+    why->clear();
+    FileOrigin origin = FileOrigin::kUnknown;
+    const WriteLook look = write_look(w, &origin, why);
+    if (look != WriteLook::kAsk) return look == WriteLook::kGo;
+    return confirm(file_taken_question({w.called.empty() ? std::string(base_name(w.path)) : w.called}, origin), "Write over it");
+}
+
+void App::write_kept(FileWrite w) {
+    const bool made = !w.there;
+    FilesUndo undo;
+    undo.tx = std::move(w.tx);
+    files_keep(std::move(undo));
+    reload_changed();
+    if (made) watch_files(), find_stale();
+    dirty_ = true;
+}
+
+WriteAccess::Wrote App::write_files(const std::string& what, std::vector<FileWrite> files, std::string* why) {
+    why->clear();
+    FileTx tx{what, 0, {}};
+    std::vector<std::string> asked;
+    FileOrigin worst = FileOrigin::kOurs;
+    for (FileWrite& w : files) {
+        FileOrigin origin = FileOrigin::kUnknown;
+        const WriteLook look = write_look(w, &origin, why);
+        if (look == WriteLook::kNo) return WriteAccess::kFailed;
+        std::string was;
+        if (w.there && !fs_read_whole(w.path, &was, why, 64u << 20, {})) return *why = std::string(base_name(w.path)) + " cannot be read: " + *why, WriteAccess::kFailed;
+        // (One blit chose that says so already is not asked about: nothing of it would change.)
+        if (w.there && w.ask == FileWrite::kChanged && (was == w.text || (w.sealed && file_unsealed(was) == file_unsealed(w.text)))) continue;
+        if (look == WriteLook::kAsk) asked.push_back(w.called.empty() ? std::string(base_name(w.path)) : w.called), worst = std::max(worst, origin);
+        std::vector<std::string> folders;  // (those to be made for it, the innermost first)
+        for (std::string dir = parent_of(w.path); w.folder && !dir.empty() && fs_kind(dir) == 0; dir = parent_of(dir)) folders.push_back(dir);
+        for (std::string& dir : std::views::reverse(folders))
+            if (std::ranges::none_of(tx.steps, [&](const FileStep& s) { return s.path == dir; })) tx.steps.push_back({FileStep::kMakeDir, std::move(dir), {}, {}, {}});
+        std::string text = w.sealed ? file_sealed(w.text) : std::move(w.text);
+        tx.steps.push_back({w.there ? FileStep::kText : FileStep::kMake, w.path, {}, std::move(was), std::move(text)});
+    }
+    if (!asked.empty() && !confirm(file_taken_question(asked, worst), asked.size() == 1 ? "Write over it" : "Write over them")) return WriteAccess::kLeft;
+    if (tx.empty()) return WriteAccess::kSame;
+    std::vector<std::string> failed;
+    if (!files_do(tx, &failed)) return *why = files_said(failed), WriteAccess::kFailed;
+    FilesUndo undo;
+    undo.tx = std::move(tx);
+    files_keep(std::move(undo));
+    dirty_ = true;
+    return WriteAccess::kWrote;
 }
 
 void App::files_touch(std::vector<FilesUndo::Open>* touched, Doc& d) {

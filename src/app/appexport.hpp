@@ -23,6 +23,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
+#include "writeaccess.hpp"
 
 namespace blit {
 
@@ -36,8 +37,8 @@ class PdfFeature;
 class ExportFeature {
 public:
     ExportFeature(CiteFeature& cites, NotesFeature& notes, NoteLinksFeature& links, MarkdownFeature& previews, NotebookFeature& notebooks, NotebookAccess& views, PdfFeature& pdfs, BufferAccess& docs, Status& status, TaskRunner& tasks,
-                  FrameAccess& frame, Workspace& workspace, SessionAccess& session, PanelHost& panels)
-        : cites_(cites), notes_(notes), links_(links), previews_(previews), notebooks_(notebooks), views_(views), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace), session_(session), panels_(panels) {}
+                  FrameAccess& frame, Workspace& workspace, SessionAccess& session, PanelHost& panels, WriteAccess& writes)
+        : cites_(cites), notes_(notes), links_(links), previews_(previews), notebooks_(notebooks), views_(views), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace), session_(session), panels_(panels), writes_(writes) {}
     void to_pdf();
     void with_profile();
     void notebook();
@@ -75,6 +76,7 @@ private:
     Workspace& workspace_;
     SessionAccess& session_;
     PanelHost& panels_;
+    WriteAccess& writes_;
     std::vector<std::shared_ptr<Work>> queue_;  // the profiles still to be exported
     bool under_way_ = false;
 };

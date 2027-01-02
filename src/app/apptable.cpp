@@ -55,22 +55,25 @@ struct TableFeature::Tables final : TableTabs::Host {
             return d && d->table ? answer(*d->table, s) : std::string();
         });
     }
-    void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, AskTakeOf<TableView&> answer) override {
+    void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, std::function<void(TableView&, std::shared_ptr<FileWrite>)> save) override {
         const std::string dir = of.empty() || is_remote(of) ? feature.workspace_.work_root() : parent_of(full_path(of));
         std::string file = name;
         for (char& c : file)
             if (c == '/' || c == ':') c = '-';
-        feature.status_.ask(title, dir + "/" + file, [this, doc, answer = std::move(answer)](const std::string& typed) -> std::string {
+        feature.status_.ask(title, dir + "/" + file, [this, doc, save = std::move(save)](const std::string& typed) -> std::string {
             if (typed.empty()) return {};
             std::string path = full_path(typed);
             if (!path.ends_with(".csv") && !path.ends_with(".tsv")) path += ".csv";
-            if (fs_kind(path) == 2) return path + " is a folder";
-            if (fs_kind(path) == 1 && !feature.status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return {};
-            Doc* d = feature.docs_.find_doc(doc);
-            return d && d->table ? answer(*d->table, path) : std::string();
+            auto w = std::make_shared<FileWrite>(path, "the table's rows saved");
+            if (std::string why; !feature.writes_.write_ask(*w, &why)) return why;
+            if (Doc* d = feature.docs_.find_doc(doc); d && d->table) save(*d->table, std::move(w));
+            return {};
         });
     }
-    void saved(const std::string& said, const std::string& path) override { feature.status_.notify(said, path.empty() ? 1 : 0, path); }
+    void saved(const std::string& said, std::shared_ptr<FileWrite> to) override {
+        feature.status_.notify(said, to ? 0 : 1, to ? to->path : std::string());
+        if (to) feature.writes_.write_kept(std::move(*to));
+    }
     void go_to(const std::string& path, u32 line, u32 col) override { feature.docs_.go_to(path, line, col); }
     void go_to_recorded(const std::string& from, const std::string& file, u32 line) override { feature.go_to_recorded(from, file, line); }
     bool source_of(u64 doc, const std::string& cell) override { return feature.views_.report_cell_source(doc, cell); }

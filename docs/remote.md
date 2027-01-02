@@ -75,7 +75,9 @@ over the one ssh connection:
   "Save a copy on this machine…" saves the file in front, as it is on
   disk there, under a name here (`~/Downloads` to start with), and "Save
   a copy on another machine…" saves one from here (or from a third
-  machine) there; the tab keeps its own file. The copy is made on a
+  machine) there; the tab keeps its own file. A name that is taken is
+  [asked about first](editing.md#a-name-that-is-taken), and the file that was
+  there comes back with one undo. The copy is made on a
   thread, the bottom line says when it is done, and a picture, a PDF or
   any other file goes as it is, up to 4 GB. From one name to another on
   the same machine it is copied there, with nothing sent here. A

@@ -419,6 +419,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         ScriptUi::MenuKey m;
         m.keys = menu_keys_of(str_at(L, 1));
         m.owner = owner(L);
+        m.where = place(L);
         int what = 3;
         if (lua_istable(L, 2)) {
             m.label = field_str(L, 2, "label");
@@ -439,7 +440,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         }
         if (m.fn == LUA_NOREF && m.command.empty() && m.vim.empty()) return fail("blit.menu.add: what the key does is a function, a command's title, or {vim = keys}");
         if (m.label.empty()) m.label = !m.command.empty() ? m.command : m.vim;
-        if (!m.command.empty()) s.command_asked({"blit.menu.add", m.command, {}, {}, m.owner, place(L)});
+        if (!m.command.empty()) s.command_asked({"blit.menu.add", m.command, {}, {}, m.owner, m.where});
         setups::put(s.menu_keys, who(L), std::move(m));
         ++s.menu_gen;
         return 0;
@@ -454,6 +455,7 @@ struct ScriptApi::Area<PanelLua> : ScriptApi {
         m.label = std::string(str_at(L, 2));
         m.group = true;
         m.owner = owner(L);
+        m.where = place(L);
         setups::put(s.menu_keys, who(L), std::move(m), true);
         ++s.menu_gen;
         return 0;

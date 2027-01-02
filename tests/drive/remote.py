@@ -1663,6 +1663,17 @@ def test_a_copy_on_another_machine(t):
         got = run(there, "remotewait;command:Save a copy on another machine…;text:box%s/here-copy.txt;findwait;finddump;key:Return;remotewait;tabsdump" % w, d + "/here.txt", env=home)
         check(t, "one here saved there", "%s | %s" % (got, read(w + "/here-copy.txt").rstrip("\n") if os.path.exists(w + "/here-copy.txt") else "none"),
               "save [ssh://box~/work/here-copy.txt] 1 : >+here-copy.txt ;; blit: Saved a copy of here.txt as ssh://box~/work/here-copy.txt ;; here.txt | from here")
+        # The name taken, here and there: asked about, and back with one undo.
+        undo = ";remotewait;frame;command:Undo the last change to files;remotewait;settle;frame"
+        t.write(d + "/home/Downloads/copy.txt", "mine\n")
+        got = run(there, "remotewait;open:%s/copy.txt;remotewait;answer:no;command:Save a copy on this machine…;findwait;key:Return;remotewait;frame;asked" % r, r, env=home)
+        check(t, "its name taken here: asked", "%s | %s" % (got, read(d + "/home/Downloads/copy.txt").rstrip("\n")), "copy.txt is there already, and blit has no record of writing it. Write over it? | mine")
+        got = run(there, "remotewait;open:%s/copy.txt;remotewait;command:Save a copy on this machine…;findwait;key:Return;remotewait%s" % (r, undo), r, env=home)
+        t.check("written over, and back with one undo", ("Saved a copy of copy.txt" in got, read(d + "/home/Downloads/copy.txt"), os.listdir(d + "/home/Downloads")), (True, "mine\n", ["copy.txt"]))
+        t.write(w + "/here-copy.txt", "theirs\n")
+        got = run(there, "remotewait;command:Save a copy on another machine…;text:box%s/here-copy.txt;findwait;key:Return;asked;remotewait%s" % (w, undo), d + "/here.txt", env=home)
+        t.check("its name taken there: asked, written, back with one undo", ("here-copy.txt is there already, and blit has no record of writing it. Write over it?" in got, "Saved a copy of here.txt" in got, read(w + "/here-copy.txt"), [f for f in os.listdir(w) if f.startswith(".blit-")]),
+                (True, True, "theirs\n", []))
         check(t, "one here: on this machine already", run(there, "command:Save a copy on this machine…", d + "/here.txt", env=home), "blit: here.txt is on this machine already")
     finally:
         there.end()

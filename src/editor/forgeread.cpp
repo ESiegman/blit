@@ -3,10 +3,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <iterator>
 #include <utility>
 
 #include "escapes.hpp"
 #include "json.hpp"
+#include "logread.hpp"
+#include "logtable.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -217,8 +220,9 @@ bool ci_run_read(std::string_view text, CiRunView* out) {
     *out = {std::string(v["displayTitle"].str()), std::string(v["status"].str()), std::string(v["conclusion"].str()), std::string(v["headBranch"].str()),
             std::string(v["headSha"].str()), std::string(v["event"].str()), {}, std::string(v["url"].str())};
     for (const json::Value j : v["jobs"]) {
-        CiJob job{j["databaseId"].integer(), std::string(j["name"].str()), std::string(j["status"].str()), std::string(j["conclusion"].str()), {}};
-        for (const json::Value s : j["steps"]) job.steps.push_back({std::string(s["name"].str()), std::string(s["status"].str()), std::string(s["conclusion"].str())});
+        CiJob job{j["databaseId"].integer(), std::string(j["name"].str()), std::string(j["status"].str()), std::string(j["conclusion"].str()), {}, ci_span_read(j["startedAt"].str(), j["completedAt"].str())};
+        for (const json::Value s : j["steps"])
+            job.steps.push_back({std::string(s["name"].str()), std::string(s["status"].str()), std::string(s["conclusion"].str()), ci_span_read(s["startedAt"].str(), s["completedAt"].str())});
         out->jobs.push_back(std::move(job));
     }
     return true;
@@ -233,31 +237,122 @@ std::vector<CiArtefact> ci_artefacts_read(std::string_view text) {
     return out;
 }
 
-CiLogTab ci_log_tab(const std::vector<CiLogLine>& log) {
-    CiLogTab t;
-    std::string step;
-    u64 lines = 0;
-    auto colour = [&](u8 st) { t.off.push_back(static_cast<u32>(t.text.size())), t.style.push_back(st); };
-    for (const CiLogLine& l : log) {
-        if (!l.step.empty() && l.step != step) {
-            step = l.step;
-            if (!t.text.empty()) t.text += '\n', ++lines;
-            colour(3);
-            t.text += "\xE2\x96\xB8 " + step + "\n";
-            ++lines;
-            colour(0);
-        }
-        t.line_of.push_back(lines++);
-        t.text += without_escapes(l.text) + "\n";
-    }
-    return t;
+CiSpan ci_span_read(std::string_view from, std::string_view to) {
+    const auto read = [](std::string_view iso) -> i64 {
+        i64 ns = 0;
+        // (not yet: gh writes year 1, which is no time in nanoseconds; Gitea 1970)
+        if (iso.size() < 4 || iso.substr(0, 4) < "1971" || log_time_read(iso, &ns) != kLogEpoch) return 0;
+        return ns / 1'000'000'000;
+    };
+    return {read(from), read(to)};
 }
 
-std::string_view ci_untimed(std::string_view l) {
-    if (l.size() < 20 || l[4] != '-' || l[7] != '-' || l[10] != 'T' || l[13] != ':') return l;
+bool ci_failed(std::string_view conclusion) { return conclusion == "failure" || conclusion == "timed_out" || conclusion == "startup_failure"; }
+
+const char* ci_mark(std::string_view status, std::string_view conclusion) {
+    if (status != "completed") return status == "in_progress" ? "\xE2\x97\x8F" : "\xE2\x97\x8B";
+    if (conclusion == "success") return "\xE2\x9C\x93";
+    return ci_failed(conclusion) ? "\xE2\x9C\x97" : "\xE2\x8A\x98";
+}
+
+std::string ci_time_text(i64 seconds) {
+    const i64 h = seconds / 3600, m = seconds / 60 % 60;
+    std::string out;
+    if (h) out += std::to_string(h) + " h ";
+    if (h || m) out += std::to_string(m) + " min ";
+    return out + std::to_string(seconds % 60) + " s";
+}
+
+std::vector<CiJobLine> ci_job_lines(const std::vector<CiJob>& jobs, i64 now) {
+    const auto took = [now](const std::string& status, const std::string& conclusion, const CiSpan& s) -> std::string {
+        if (status == "in_progress" && s.from > 0) return "  " + ci_time_text(std::max<i64>(0, now - s.from)) + " so far";
+        return status == "completed" && conclusion != "skipped" && s.known() ? "  " + ci_time_text(s.seconds()) : std::string();
+    };
+    std::vector<CiJobLine> out;
+    for (const CiJob& j : jobs) {
+        out.push_back({std::string(ci_mark(j.status, j.conclusion)) + " " + j.name + took(j.status, j.conclusion, j.span), j.id, j.name, ci_failed(j.conclusion), false});
+        i64 rest = j.span.seconds();
+        bool all = j.status == "completed" && !j.steps.empty();  // (every step's time is known)
+        for (const CiStep& s : j.steps) {
+            out.push_back({"    " + std::string(ci_mark(s.status, s.conclusion)) + " " + s.name + took(s.status, s.conclusion, s.span), j.id, j.name, ci_failed(s.conclusion), true});
+            if (s.conclusion == "skipped") continue;
+            all = all && s.span.known();
+            rest -= s.span.seconds();
+        }
+        if (all && rest > 0) out.push_back({"      outside its steps  " + ci_time_text(rest), j.id, j.name, false, true});
+    }
+    return out;
+}
+
+std::string_view ci_line_time(std::string_view* line) {
+    const std::string_view l = *line;
+    if (l.size() < 20 || l[4] != '-' || l[7] != '-' || l[10] != 'T' || l[13] != ':') return {};
     const size_t sp = std::min(l.find(' '), l.size());
-    if (sp > 40 || l[sp - 1] != 'Z') return l;
-    return l.substr(std::min(sp + 1, l.size()));
+    if (sp > 40 || l[sp - 1] != 'Z') return {};
+    *line = l.substr(std::min(sp + 1, l.size()));
+    return l.substr(0, sp);
+}
+
+std::vector<CiLogLine> ci_plain_log_read(std::string_view log) {
+    std::vector<CiLogLine> out;
+    for (size_t at = 0; at < log.size();) {
+        const size_t nl = std::min(log.find('\n', at), log.size());
+        std::string_view l = log.substr(at, nl - at);
+        at = nl + 1;
+        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
+        const std::string_view time = ci_line_time(&l);
+        out.push_back({{}, std::string(l), std::string(time)});
+    }
+    return out;
+}
+
+void ci_log_steps(std::vector<CiLogLine>* log, const std::vector<CiStep>& steps) {
+    std::string now;  // (the step of the line before)
+    for (CiLogLine& l : *log) {
+        if (!l.step.empty()) {
+            now = l.step;
+            continue;
+        }
+        if (const i64 at = ci_span_read(l.time, {}).from) {
+            now.clear();
+            for (const CiStep& s : steps)  // (the last of them that had started; a skipped one wrote nothing)
+                if (s.conclusion != "skipped" && s.span.from > 0 && s.span.from <= at) now = !s.span.known() || at <= s.span.to ? s.name : std::string();
+        }
+        l.step = now;
+    }
+}
+
+std::vector<LogEntry> ci_log_entries(const std::vector<CiLogLine>& log) {
+    static constexpr std::pair<std::string_view, LogLevel> kMarks[] = {
+        {"##[error]", kLogError}, {"##[warning]", kLogWarning}, {"##[notice]", kLogNotice}, {"##[debug]", kLogDebug}};
+    std::vector<LogEntry> out;
+    out.reserve(log.size());
+    u8 level = kLogInfo;
+    for (const CiLogLine& l : log) {
+        LogEntry e;
+        e.line = out.size() + 1;
+        e.time = l.time;
+        // ("05.1234567Z" to "05.123Z")
+        if (const size_t dot = e.time.find('.'); dot != std::string::npos)
+            if (const size_t end = e.time.find_first_not_of("0123456789", dot + 1); end != std::string::npos && end > dot + 4) e.time.erase(dot + 4, end - dot - 4);
+        e.clock = log_time_read(l.time, &e.at);
+        e.message = without_escapes(l.text);
+        const auto mark = std::ranges::find_if(kMarks, [&](const auto& m) { return e.message.starts_with(m.first); });
+        int said = -1;
+        if (mark != std::end(kMarks)) said = mark->second, e.message.erase(0, mark->first.size());
+        else said = log_line_level(e.message);
+        const bool indented = !e.message.empty() && (e.message[0] == ' ' || e.message[0] == '\t');
+        if (said >= 0) level = static_cast<u8>(said);
+        else if (!indented) level = kLogInfo;
+        e.level = level;
+        if (!l.step.empty()) {
+            LogField f;
+            f.key = "step", f.value = l.step;
+            e.fields.push_back(std::move(f));
+        }
+        out.push_back(std::move(e));
+    }
+    return out;
 }
 
 std::vector<CiLogLine> ci_log_read(std::string_view log) {
@@ -267,14 +362,16 @@ std::vector<CiLogLine> ci_log_read(std::string_view log) {
         std::string_view l = log.substr(at, nl - at);
         at = nl + 1;
         const size_t t1 = l.find('\t'), t2 = t1 == std::string_view::npos ? t1 : l.find('\t', t1 + 1);
-        std::string_view step;
+        std::string_view step, time;
         if (t2 != std::string_view::npos) {
             step = l.substr(t1 + 1, t2 - t1 - 1);
             if (step == "UNKNOWN STEP") step = {};  // (gh names no step for some logs' lines)
-            l = ci_untimed(l.substr(t2 + 1));
+            l = l.substr(t2 + 1);
+            if (l.starts_with("\xEF\xBB\xBF")) l.remove_prefix(3);  // (GitHub puts one before a file's first line)
+            time = ci_line_time(&l);
         }
         if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        out.push_back({std::string(step), std::string(l)});
+        out.push_back({std::string(step), std::string(l), std::string(time)});
     }
     return out;
 }

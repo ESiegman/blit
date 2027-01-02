@@ -1,7 +1,9 @@
 // CI runs, asked of the server origin is on (as pull requests are,
-// apppr.cpp; forgeserver.hpp): "CI: Show the runs" lists the repository's latest; one chosen
-// opens a tab of its jobs and their steps; Enter on a job (or a step of
-// it) opens its log in a tab of its own, read as a build's output is
+// apppr.cpp; forgeserver.hpp): "CI: Show the runs" lists the latest of the
+// branch checked out (with a key each, every branch's and the failed ones);
+// one chosen opens a tab of its jobs and their steps, with how long each
+// took; Enter on a job (or a step of it) opens its log in the log view
+// (applog.cpp: step, time and level), read as a build's output is
 // (BuildScan), its paths on the runner (/home/runner/work/REPO/REPO/...)
 // taken as the repository's here, so that a compiler's error on CI is a
 // row of the Problems tab that F8 goes to in the file here. A run can be
@@ -15,7 +17,11 @@
 #include <algorithm>
 #include <ctime>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "amount.hpp"
 #include "appci.hpp"
@@ -24,6 +30,9 @@
 #include "doc.hpp"
 #include "forgeread.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
+#include "keymods.hpp"
+#include "logread.hpp"
 #include "tests.hpp"
 
 namespace blit {
@@ -63,15 +72,6 @@ std::string first_line(std::string_view s) {
 }
 
 
-// A run's or a step's state, as a mark: ✓ passed, ✗ failed, ⊘ cancelled or
-// skipped, ● running, ○ waiting.
-std::string mark(std::string_view status, std::string_view conclusion) {
-    if (status != "completed") return status == "in_progress" ? "\xE2\x97\x8F" : "\xE2\x97\x8B";
-    if (conclusion == "success") return "\xE2\x9C\x93";
-    if (conclusion == "failure" || conclusion == "timed_out" || conclusion == "startup_failure") return "\xE2\x9C\x97";
-    return "\xE2\x8A\x98";
-}
-
 // How long ago an ISO time was.
 std::string ago(std::string_view iso) {
     std::tm t{};
@@ -99,29 +99,72 @@ std::string artefact_dir(const std::string& server, i64 run, const std::string& 
 
 }  // namespace
 
-// "CI: Show the runs": the latest, the newest first.
+// "CI: Show the runs": the latest of the branch checked out, the newest
+// first; Option+A, of every branch; Option+F, only those that failed (each
+// again: back).
 void CiFeature::runs() {
     if (forge_.gitlab_origin()) return forge_.gitlab_pipelines();  // (GitLab's: through glab, appgitlab.cpp)
     if (!forge_.forge_served("CI runs")) return;
-    server().ci_runs({}, 30, [this](const ForgeFault& f, const std::vector<CiRun>& latest) {
-               if (failed(f)) return;
-               std::vector<std::string> rows;
-               std::vector<std::pair<i64, std::string>> runs;
-               for (const CiRun& r : latest) {
-                   const std::string title = r.workflow + " #" + std::to_string(r.number);
-                   runs.push_back({r.id, title});
-                   const std::string when = ago(r.created);
-                   rows.push_back(mark(r.status, r.conclusion) + " " + title + "  " + r.title + "  \xC2\xB7 " + r.branch + ", " + r.event + (when.empty() ? "" : ", " + when));
-               }
-               if (runs.empty()) return status_.notify("No CI runs");
-               status_.choose("CI runs", std::move(rows), [this, runs](int k) {
-                   if (k >= 0 && static_cast<size_t>(k) < runs.size()) show_run(runs[static_cast<size_t>(k)].first, runs[static_cast<size_t>(k)].second);
-               });
-           });
+    const GitStatus* st = repo_.git_status_known();
+    const std::string branch = st ? st->branch : std::string();
+    runs_ask({.branch = branch}, branch, false);
 }
 
-// A run's tab: its jobs and their steps, each marked; asked again each
-// time it is opened.
+// Those wanted, asked of the server, then listed. `branch`: the one checked
+// out ("": none); `again`: the list is open, and waits for them.
+void CiFeature::runs_ask(const CiRunsWanted& want, const std::string& branch, bool again) {
+    const u64 nth = ++asked_;
+    server().ci_runs(want, [this, want, branch, again, nth](const ForgeFault& f, const std::vector<CiRun>& latest) {
+        if (nth != asked_) return;  // (others were asked for since)
+        std::string typed;
+        if (again) {
+            if (!input_.find_waiting(runs_title(want))) return;  // (the list was closed meanwhile)
+            typed = input_.find_typed_text();
+            input_.find_close(false);
+        }
+        if (failed(f)) return;
+        runs_list(want, branch, latest, "No " + std::string(want.failed ? "failed " : "") + "CI runs" + (want.branch.empty() ? "" : " of " + want.branch), typed);
+    });
+}
+
+std::string CiFeature::runs_title(const CiRunsWanted& want) { return std::string(want.failed ? "Failed CI runs" : "CI runs") + " of " + (want.branch.empty() ? "all branches" : want.branch); }
+
+// The list itself; `none`: what it says with no runs.
+void CiFeature::runs_list(const CiRunsWanted& want, const std::string& branch, const std::vector<CiRun>& latest, const std::string& none, const std::string& typed) {
+    std::vector<std::string> rows;
+    std::vector<std::pair<i64, std::string>> runs;
+    for (const CiRun& r : latest) {
+        const std::string title = r.workflow + " #" + std::to_string(r.number);
+        runs.push_back({r.id, title});
+        const std::string when = ago(r.created);
+        rows.push_back(std::string(ci_mark(r.status, r.conclusion)) + " " + title + "  " + r.title + "  \xC2\xB7 " + r.branch + ", " + r.event + (when.empty() ? "" : ", " + when));
+    }
+    status_.choose(runs_title(want), std::move(rows), [this, runs](int k) {
+        if (k >= 0 && static_cast<size_t>(k) < runs.size()) show_run(runs[static_cast<size_t>(k)].first, runs[static_cast<size_t>(k)].second);
+    }, typed);
+    if (runs.empty()) input_.find_wait(none);
+    const std::string alt = kPrimaryMod == SDL_KMOD_GUI ? "Option+" : "Alt+";
+    std::string keys;
+    if (!branch.empty()) keys = alt + "A: " + (want.branch.empty() ? "only " + branch : "all branches") + ", ";
+    status_.find_ask_footer(keys + alt + "F: " + (want.failed ? "passed ones too" : "only failed"));
+    input_.find_on_alt([this, want, branch](u32 key) {
+        if (key != SDLK_F && (key != SDLK_A || branch.empty())) return false;
+        // (The list opened in its place lets go of this function: nothing of it is used after.)
+        CiFeature& ci = *this;
+        CiRunsWanted next = want;
+        const std::string of = branch;
+        if (key == SDLK_F) next.failed = !next.failed;
+        else next.branch = next.branch.empty() ? of : std::string();
+        const std::string was = ci.input_.find_typed_text();
+        ci.input_.find_close(false);
+        ci.runs_list(next, of, {}, "Reading the runs\xE2\x80\xA6", was);
+        ci.runs_ask(next, of, true);
+        return true;
+    });
+}
+
+// A run's tab: its jobs and their steps, each marked, with how long it
+// took; asked again each time it is opened.
 void CiFeature::show_run(i64 run, const std::string& title) {
     server().ci_run(run, [this, run, title](const ForgeFault& f, const CiRunView& v) {
                if (failed(f)) return;
@@ -136,7 +179,7 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                    text += line + "\n";
                    tab->rows.push_back(std::move(row));
                };
-               put(mark(v.status, v.conclusion) + " " + title + "  " + v.title, 3, {});
+               put(std::string(ci_mark(v.status, v.conclusion)) + " " + title + "  " + v.title, 3, {});
                put(v.branch + ", " + v.event + ", " + v.sha.substr(0, 10), 4, {});
                if (!v.url.empty()) {
                    CiTab::Row row;
@@ -144,14 +187,7 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                    put(v.url, 4, row);
                }
                put("", 0, {});
-               for (const CiJob& j : v.jobs) {
-                   const bool failed = j.conclusion == "failure";
-                   put(mark(j.status, j.conclusion) + " " + j.name, failed ? 3 : 0, job_row(j.id, failed, j.name));
-                   for (const CiStep& s : j.steps) {
-                       const bool sf = s.conclusion == "failure";
-                       put("    " + mark(s.status, s.conclusion) + " " + s.name, sf ? 3 : 4, job_row(j.id, sf, j.name));
-                   }
-               }
+               for (const CiJobLine& l : ci_job_lines(v.jobs, static_cast<i64>(std::time(nullptr)))) put(l.text, l.failed ? 3 : l.step ? 4 : 0, job_row(l.job, l.failed, l.name));
                // Then its artefacts, under its jobs (none, if the server cannot say).
                server().ci_artefacts(run, [this, run, title, tab, text = std::move(text), off = std::move(off), style = std::move(style)](const ForgeFault&, const std::vector<CiArtefact>& arts) mutable {
                           if (!arts.empty()) {
@@ -328,8 +364,10 @@ void CiFeature::artefact_read(i64 run, const std::string& title, const std::stri
     status_.notify(name + ": " + (summary.empty() ? std::to_string(files.size()) + " files, none that blit reads" : summary));
 }
 
-// A job's log, in a tab of its own: its lines as the text, a step's name before its lines, the runner's paths as here;
-// read as a build's output is, its problems in the Problems tab.
+// A job's log, in a tab of the log view: each line with its time, its level
+// and its step, the repository's files by their paths in it. It is read as a
+// build's output is, its problems in the Problems tab: the cursor starts on
+// the first, and Enter on a line that says one goes to it in the file here.
 void CiFeature::log(i64 run, i64 job, const std::string& title) {
     status_.notify("Reading the log of " + title + "\xE2\x80\xA6");
     server().ci_job_log(run, job, [this, title](const ForgeFault& f, const std::vector<CiLogLine>& log) {
@@ -342,15 +380,34 @@ void CiFeature::log(i64 run, i64 job, const std::string& title) {
             l.text = server().ci_here(l.text, root);
             scan.feed(l.text + "\n");
         }
-        CiLogTab t = ci_log_tab(here);
         scan.finish();
-        i64 first_problem = -1;
-        if (!scan.found().empty())
-            if (const u64 said = scan.found().front().out_line; said && said <= t.line_of.size()) first_problem = static_cast<i64>(t.line_of[said - 1]);
-        u64& id = logs_[title];
-        Doc* d = panels_.view_open(&id, ("CI log: " + title).c_str());
-        panels_.view_fill(d->id, std::move(t.text), std::move(t.off), std::move(t.style), first_problem, 0);
+        // (shown by their paths in the repository, short enough to read)
+        if (!root.empty())
+            for (CiLogLine& l : here)
+                for (size_t at = 0; (at = l.text.find(root + "/", at)) != std::string::npos;) l.text.erase(at, root.size() + 1);
         std::vector<BuildProblem> found = std::move(scan.found());
+        LogGiven given;
+        given.title = "CI log: " + title;
+        given.entries = ci_log_entries(here);
+        given.columns = {"step"};
+        struct Place {
+            std::string path;
+            u32 line = 1, col = 0;
+        };
+        std::map<u64, Place> places;  // (by the log's line)
+        for (const BuildProblem& p : found) {
+            if (!p.out_line || p.out_line > given.entries.size()) continue;
+            if (places.empty()) given.at = static_cast<size_t>(p.out_line - 1);
+            places.try_emplace(p.out_line, Place{p.path, p.line, p.col});
+            // (its level as the compiler's reader has it, whatever words the line has)
+            u8& level = given.entries[static_cast<size_t>(p.out_line - 1)].level;
+            if (p.severity == 1 || p.severity == 2) level = std::min<u8>(level, p.severity == 1 ? kLogError : kLogWarning);
+        }
+        given.enter = [this, places = std::move(places)](u64 line) {
+            const auto at = places.find(line);
+            return at != places.end() && !at->second.path.empty() && docs_.open_place(at->second.path, at->second.line, at->second.col);
+        };
+        const Doc* d = panels_.log_show(&logs_[title], std::move(given));
         const size_t n = found.size();
         build_.forget_problems(d->id);
         build_.build_crashes(d->id, "CI: " + title, std::move(found));

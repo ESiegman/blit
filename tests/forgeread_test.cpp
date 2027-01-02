@@ -5,8 +5,10 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "forgeread.hpp"
+#include "logread.hpp"
 
 #include "slowdown.hpp"
 
@@ -133,15 +135,41 @@ int main() {
     for (const PrCheck& c : pr.checks) got += "|" + c.name + " " + std::to_string(static_cast<int>(c.state)) + " " + std::to_string(c.run);
     check("a pull request's tab", got, "open/changes requested/ fix>main a.c bo|tests / mac 3 99|l 1 0|ext 2 0|s 4 0");
     got.clear();
-    for (const CiLogLine& l : ci_log_read("build\tMake\t2026-01-02T03:04:05.1234567Z cc a.c\r\nbuild\tUNKNOWN STEP\tplain\nno tabs\n")) got += l.step + ":" + l.text + "|";
-    check("a job's log by its lines", got, "Make:cc a.c|:plain|:no tabs|");
-    const CiLogTab tab = ci_log_tab({{"Make", "\x1b[32mcc\x1b[0m a.c"}, {"Make", "\x1b" "7done"}, {"Test", "FAIL"}, {"", "end"}});
-    got = tab.text + "|";
-    for (const u64 l : tab.line_of) got += std::to_string(l) + " ";
-    for (size_t i = 0; i < tab.off.size(); ++i) got += "|" + std::to_string(tab.off[i]) + ":" + std::to_string(tab.style[i]);
-    check("a log's tab: its steps named, no escapes, where each line is", got, "\u25B8 Make\ncc a.c\ndone\n\n\u25B8 Test\nFAIL\nend\n|1 2 5 6 |0:3|9:0|22:3|31:0");
-    const CiLogTab plain = ci_log_tab({{"", "one"}, {"Make", "two"}});
-    check("a line before the first step", plain.text + std::to_string(plain.line_of.at(1)), "one\n\n\u25B8 Make\ntwo\n3");
+    for (const CiLogLine& l : ci_log_read("build\tMake\t\xEF\xBB\xBF" "2026-01-02T03:04:05.1234567Z cc a.c\r\nbuild\tUNKNOWN STEP\tplain\nno tabs\n")) got += l.step + ":" + l.text + "@" + l.time + "|";
+    check("a job's log by its lines", got, "Make:cc a.c@2026-01-02T03:04:05.1234567Z|:plain@|:no tabs@|");
+    got.clear();
+    std::vector<CiLogLine> plain = ci_plain_log_read("2026-01-02T03:04:04.9Z before\n2026-01-02T03:04:05.1234567Z one two\r\nno time\n2026-01-02T03:04:07.0Z \n2026-01-02T03:04:08.5Z c\n2026-01-02T03:04:20Z after\n");
+    for (const CiLogLine& l : plain) got += l.text + "@" + l.time + "|";
+    check("a log of the server's own", got, "before@2026-01-02T03:04:04.9Z|one two@2026-01-02T03:04:05.1234567Z|no time@|@2026-01-02T03:04:07.0Z|c@2026-01-02T03:04:08.5Z|after@2026-01-02T03:04:20Z|");
+    // Which step wrote a line, told by its time: the last that had started; none once it is over.
+    const auto step = [](const char* name, const char* conclusion, const char* from, const char* to) { return CiStep{name, "completed", conclusion, ci_span_read(from, to)}; };
+    const std::vector<CiStep> steps = {step("Set up", "success", "2026-01-02T03:04:05Z", "2026-01-02T03:04:07Z"), step("Make", "failure", "2026-01-02T04:04:07+01:00", "2026-01-02T04:04:10+01:00"),
+                                       step("Upload", "skipped", "2026-01-02T03:04:08Z", "2026-01-02T03:04:08Z")};
+    ci_log_steps(&plain, steps);
+    got.clear();
+    for (const CiLogLine& l : plain) got += l.step + "|";
+    check("steps by their times", got, "|Set up|Set up|Make|Make||");
+    plain = {{"Make", "said", "2026-01-02T03:04:05Z"}, {"", "a line under it", ""}};
+    ci_log_steps(&plain, steps);
+    check("one the server says stays", plain[0].step + "|" + plain[1].step, "Make|Make");
+    got.clear();
+    for (const LogEntry& e : ci_log_entries({{"Make", "\x1b[32mcc\x1b[0m a.c", "2026-01-02T03:04:05.1234567Z"}, {"Make", "a.c:1:2: error: no", "2026-01-02T03:04:06Z"}, {"Make", "    int x", ""}, {"", "##[warning]Node 20 is old", ""}, {"", "##[error]Process completed", ""}, {"", "end", ""}}))
+        got += std::to_string(e.line) + " " + std::to_string(e.level) + " " + e.time + " " + e.message + (e.fields.empty() ? "" : " " + e.fields[0].key + "=" + e.fields[0].value) + "|";
+    check("as the log view's entries", got, "1 4 2026-01-02T03:04:05.123Z cc a.c step=Make|2 1 2026-01-02T03:04:06Z a.c:1:2: error: no step=Make|3 1      int x step=Make|4 2  Node 20 is old|5 1  Process completed|6 4  end|");
+    // A run's jobs and steps with how long each took: the lines under a job add up to it.
+    check("lengths of time", ci_time_text(0) + ", " + ci_time_text(59) + ", " + ci_time_text(120) + ", " + ci_time_text(7205), "0 s, 59 s, 2 min 0 s, 2 h 0 min 5 s");
+    check("no time yet", std::to_string(ci_span_read("2026-01-02T03:04:05Z", "0001-01-01T00:00:00Z").seconds()) + std::to_string(ci_span_read("1970-01-01T01:00:00+01:00", "").from), "00");
+    CiRunView timed;
+    ci_run_read(R"({"jobs":[{"databaseId":5,"name":"build","status":"completed","conclusion":"failure","startedAt":"2026-01-02T03:00:00Z","completedAt":"2026-01-02T03:02:10Z","steps":[)"
+                R"({"name":"Set up","status":"completed","conclusion":"success","startedAt":"2026-01-02T03:00:01Z","completedAt":"2026-01-02T03:00:03Z"},)"
+                R"({"name":"Make","status":"completed","conclusion":"failure","startedAt":"2026-01-02T03:00:03Z","completedAt":"2026-01-02T03:02:08Z"},)"
+                R"({"name":"Upload","status":"completed","conclusion":"skipped","startedAt":"2026-01-02T03:02:08Z","completedAt":"2026-01-02T03:02:08Z"}]},)"
+                R"({"databaseId":6,"name":"long","status":"in_progress","conclusion":"","startedAt":"2026-01-02T03:00:00Z","completedAt":"0001-01-01T00:00:00Z","steps":[{"name":"Run","status":"in_progress","conclusion":"","startedAt":"2026-01-02T03:00:05Z","completedAt":"0001-01-01T00:00:00Z"}]},)"
+                R"({"databaseId":7,"name":"untimed","status":"completed","conclusion":"success","steps":[{"name":"Run","status":"completed","conclusion":"success"}]}]})", &timed);
+    got.clear();
+    for (const CiJobLine& l : ci_job_lines(timed.jobs, ci_span_read("2026-01-02T03:01:05Z", {}).from)) got += l.text + (l.failed ? "!" : "") + "|";
+    check("a run's lines", got,
+          "\u2717 build  2 min 10 s!|    \u2713 Set up  2 s|    \u2717 Make  2 min 5 s!|    \u2298 Upload|      outside its steps  3 s|\u25CF long  1 min 5 s so far|    \u25CF Run  1 min 0 s so far|\u2713 untimed|    \u2713 Run|");
     for (const char* s : {"GET https://gitlab.com/api/v4/user: 401 {message: 401 Unauthorized}", "glab: 401 Unauthorized (HTTP 401)", "failed with status code 401", "run `glab auth login`"})
         check(s, gitlab_not_signed_in(s) ? "not signed in" : "another reason", "not signed in");
     for (const char* s : {"GET https://gitlab.com/api/v4/projects/1/jobs/54017/trace: 404 {message: 404 Not Found}", "GET .../merge_requests/401: 500 {}", "!401 has conflicts", ""})

@@ -9,6 +9,7 @@
 // function given (`args`, what it reads; its exit status), so that this
 // knows nothing of where git is or how far its folder is trusted.
 #include <functional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,17 +25,27 @@ struct SourceState {
         std::string path;  // from the repository's top
         std::string blob;  // its content's hash, as git's ("": gone; "?": it could not be told)
         bool tracked = true;
+        bool operator==(const File&) const = default;
     };
     bool known = false;     // (false: not in git, or too much was changed to say)
     std::string base;       // the commit checked out
     std::vector<File> changed;  // each file that differs from it, and those git does not track
+    std::vector<std::string> left;  // (SourceRead::kEvery: those git does not track that are not in `changed`, too large or no plain files)
     // Whether the sources were that commit's: nothing tracked was changed
     // but what no build reads (documents, pictures, blit's own .blit).
     bool clean() const;
 };
 
-// Read in the repository `top` is the top of (a worker's call).
-SourceState source_state_read(const std::string& top, const GitRunner& git);
+// Read in the repository `top` is the top of (a worker's call). kSources:
+// what says which commit it was; kEvery: what a copy of the folder needs,
+// the files git does not track and no build reads among them.
+enum class SourceRead : u8 { kSources, kEvery };
+SourceState source_state_read(const std::string& top, const GitRunner& git, SourceRead which = SourceRead::kSources);
+// What was changed put into `to`, a checkout of the same commit: each file
+// copied as it is in `top` now, one that is gone taken away. Only in `to`,
+// whatever links it has. A submodule's own changes are not its files: left
+// to who copies that. False, and why.
+[[nodiscard]] bool source_state_copy(const std::string& top, const SourceState& s, const std::string& to, const std::stop_token& stop, std::string* why);
 // When any of its changed files was last written (seconds since 1970; 0: none is there).
 i64 source_state_written(const std::string& top, const SourceState& s);
 std::string source_state_json(const SourceState& s);

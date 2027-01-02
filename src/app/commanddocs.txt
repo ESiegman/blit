@@ -70,7 +70,7 @@ CI: Cancel the run -- Stops the CI run in front.
 CI: Check the workflows (actionlint) -- Checks the workflow files with `actionlint` and lists what it finds in Problems.
 CI: Open the run in the browser -- Opens the page of the CI run in front, or of the GitLab pipeline, in the browser.
 CI: Run a workflow's job here (act)… -- Runs one job of a workflow on this machine, in a container, with `act`.
-CI: Show the runs -- Lists the repository's latest CI runs and how each went.
+CI: Show the runs -- Lists the latest CI runs of your branch, with a key for all branches and one for the failed runs.
 Calculator… -- Works out an expression with units, number bases and bit operations.
 Capture a frame -- Records one frame of a running Metal program to a file that Xcode opens.
 Capture a note… -- Adds a line to `Inbox.md` without leaving the code, with a link to where you are.
@@ -107,7 +107,7 @@ Check the file's GPU kernels (divergence, barriers, spills) -- Finds barriers th
 Check the notes for problems -- Lists broken links, notes nothing links to and the like, with what would fix each.
 Check the packages for known vulnerabilities -- Looks the project's packages up in the list of known security problems.
 Check the probe and serial port permissions -- Says whether you may use the probes and serial ports plugged in, and what to change if not.
-Check the project's types -- Runs the project's type checker (ty, mypy or pyright) over all of it, its errors in Problems.
+Check the project's types -- Runs each type checker the project is set up for (ty, mypy, pyright) over all of it, its errors in Problems.
 Check the registers against the RTL and the firmware -- Lists where the register map, the RTL and the firmware's header differ.
 Check the restarted simulation against a full run -- Runs the restarted simulation from the start and says whether the waves agree.
 Check the schematic against the CubeMX pins (KiCad) -- Compares the pins of the KiCad schematic with those of the CubeMX project.
@@ -115,6 +115,8 @@ Check the specification -- Saves the Quint, TLA+ or Alloy file in front and chec
 Check the specification with… -- Asks which checker is to check the specification, and what it is to do, then runs it.
 Check the timing diagram -- Checks a WaveDrom timing diagram against the constraints written in it.
 Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
+Check this file against MISRA C (cppcheck) -- Checks the file in front against the MISRA C rules with `cppcheck`.
+Check this file against the project's rules (semgrep, ast-grep) -- Checks the file in front with the rules the project keeps for `semgrep` or `ast-grep`.
 Choose a log, trace or waves to check against the specification… -- Asks which log, trace or waveform dump is checked, among those open or any other file.
 Choose a theme… -- Lists the colour themes and shows each as you move through them.
 Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.
@@ -167,7 +169,7 @@ Compare the simulator with the board -- Runs the program on a simulator and on t
 Compare the simulator with the board as it was -- Runs the simulator alone, against what the board had the last time.
 Compare the sizes with an earlier build… -- Shows which functions and objects grew or shrank against an earlier build of the program.
 Compare two arrays… -- Compares two saved arrays and shows where, and by how much, they differ.
-Compare two builds' sizes… -- Compares two built programs and lists each section and symbol whose size changed.
+Compare two builds' sizes… -- Compares two built programs and lists each section whose size changed and each symbol that changed, in size or in its bytes.
 Compare two folders… -- Lists the files that two folders do not share, or that differ between them.
 Compare two kernels of the ISA… -- Compares the machine code of two GPU kernels.
 Compare two live arrays… -- Compares two arrays that a kernel or a paused Python program holds, and shows where they differ.
@@ -362,6 +364,7 @@ Git: Bisect: the commit checked out is bad -- Marks the commit checked out as ha
 Git: Bisect: the commit checked out is good -- Marks the commit checked out as free of the bug, and goes on to the next one to try.
 Git: Blame the line's commit's parent -- Shows who wrote the line before the commit that last changed it.
 Git: Browse the files of a commit… -- Opens a commit, branch or tag as a folder beside the project, with nothing checked out.
+Git: Build and test two versions in copies… -- Builds and tests a commit and the files as they are, or two commits, each in a copy of its own, and says how each went.
 Git: Cherry-pick a commit… -- Copies a commit from another branch onto this one: one chosen from a list, or typed.
 Git: Clone a repository… -- Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it.
 Git: Close the issue… -- Closes the issue, as completed or as not planned.
@@ -433,6 +436,7 @@ Git: Show all the changes -- Shows every change not committed in one diff.
 Git: Show or hide the merge's common ancestor -- Shows or hides the lines as they were before either side of the merge changed them.
 Git: Show the commit of the line -- Opens the commit that last changed the cursor's line.
 Git: Show the old text of the change at the cursor -- Shows, under the change at the cursor, what the last commit had there.
+Git: Show the versions built in copies… -- Shows an earlier build of two versions, which its tab can run again or take away.
 Git: Skip the commit the rebase stopped at -- Goes on with the rebase, cherry-pick or revert under way without the commit it stopped at, after asking.
 Git: Squash the fixups into their commits (autosquash) -- Folds every fixup commit into the commit it fixes.
 Git: Stage all -- Stages every change.

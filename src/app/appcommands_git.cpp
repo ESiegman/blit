@@ -25,6 +25,7 @@
 #include "appgitclone.hpp"
 #include "appgitmail.hpp"
 #include "appgitremotes.hpp"
+#include "appcomparerun.hpp"
 #include "apprangediff.hpp"
 #include "appsecrets.hpp"
 #include "appconfigsync.hpp"
@@ -231,6 +232,10 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: Compare two versions of the branch, commit by commit\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) range_diff().pick();
     });
+    cmds.own("Git: Build and test two versions in copies\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) comparison().pick();
+    });
+    cmds.own("Git: Show the versions built in copies\xE2\x80\xA6", {}, [this] { comparison().kept(); });
     cmds.own("Git: Save commits as patches\xE2\x80\xA6", {}, [this] {
         if (Commands::git_ready(*this)) git_more().patches_out([this](const std::string& root, const std::string& dir, std::vector<std::string> files) { git_mail().send(root, dir, std::move(files)); });
     });
