@@ -909,6 +909,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `perfhud.cpp, perfhud.hpp`: What the performance HUD shows (appperfhud.cpp draws it), and the last commands, which a crash report of blit's own carries (crash.cpp).
 - `pgo.cpp, pgo.hpp`: Profile-guided optimization and BOLT for a CMake project's program
 - `picturelink.cpp, picturelink.hpp`: A picture put into a document
+- `picturepixels.cpp, picturepixels.hpp`: A picture's own pixels, for the value of the one under the mouse in its tab's bottom row (imagetabs.cpp reads them on a thread, the first time the mouse is o...
 - `picturestore.cpp, picturestore.hpp`: The pictures: image files read on threads of their own (picture.h: the system's reader) and put on the GPU, for an image file's tab, the Markdown preview and...
 - `pie.cpp`: Pie charts (pie): a disc cut into wedges, each a slice's share of the whole, its percentage on it where it fits
 - `pinlist.cpp, pinlist.hpp`: The pins of a project as one list (pinuse.hpp), as a tab's text

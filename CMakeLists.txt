@@ -339,6 +339,10 @@ if(BLIT_DEV)
   add_executable(blit_gfxframe_test tests/gfxframe_test.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_gfxframe_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
   add_test(NAME gfxframe COMMAND blit_gfxframe_test ${CMAKE_SOURCE_DIR}/tests/graphics)
+  # A picture's own pixels, for the one under the mouse (tests/picturepixels_test.cpp).
+  add_executable(blit_picturepixels_test tests/picturepixels_test.cpp src/editor/picturepixels.cpp src/editor/texdata.cpp)
+  target_link_libraries(blit_picturepixels_test PRIVATE blit_gpu blit_archive blit_lsp blit_core blit_openexr ZLIB::ZLIB)
+  add_test(NAME picturepixels COMMAND blit_picturepixels_test)
   # GPU graphs as CUDA, HIP and SYCL print them, and a frame's command buffers, drawn through one format (tests/gpugraph_test.cpp).
   add_executable(blit_gpugraph_test tests/gpugraph_test.cpp src/editor/gpugraph.cpp src/editor/gpugraphdot.cpp src/editor/graphfold.cpp src/editor/gfxcommands.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_gpugraph_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
