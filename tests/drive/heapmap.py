@@ -7,7 +7,10 @@ heap_4 on a Cortex-M3 (mps2-an385) and picolibc's malloc on a RISC-V
 (sifive_e), both tests/boards/heap.c, which breaks its heap up and then
 leaks: read at the debugger's stops, and live as it runs. The walks over
 each allocator's blocks, the growth and the drawing have tests of their
-own (tests/heapmap_test.cpp). The boards are skipped, saying why, where
+own (tests/heapmap_test.cpp, and tests/heapkept_test.cpp for the file a map
+is kept in and for two compared). The program's maps are kept with their
+runs, opened again by a later blit, compared, and kept by the next blit where
+one ended first. The boards are skipped, saying why, where
 QEMU, a toolchain or a gdb that speaks DAP is not installed.
 """
 
@@ -42,7 +45,8 @@ __attribute__((noinline)) struct session *open_session(void) {
 }
 
 int main(int argc, char **argv) {
-    const char *what = argc > 1 ? argv[1] : "leak";
+    const char *volatile where = WHERE;
+    const char *what = argc > 1 ? argv[1] : where[0] ? "leak" : "";
     for (int i = 0; i < 2000; ++i) kept[i] = load_message();
     if (!strcmp(what, "holes"))
         for (int i = 0; i < 2000; i += 2) free(kept[i]), kept[i] = 0;
@@ -62,7 +66,9 @@ int main(int argc, char **argv) {
 def desktop(t):
     t.init(INIT)
     t.write("w/leaky.c", LEAKY)
-    subprocess.run(["cc", "-g", "-O1", "-fno-omit-frame-pointer", "-fno-optimize-sibling-calls", "-o", "leaky", "leaky.c"], cwd=t.path("w"), check=True)
+    # (A program of its own for each test, by the folder it is built in: a Mac's
+    # atos knows one by its contents, and would name another test's files.)
+    subprocess.run(["cc", '-DWHERE="%s"' % t.path("w"), "-g", "-O1", "-fno-omit-frame-pointer", "-fno-optimize-sibling-calls", "-o", "leaky", "leaky.c"], cwd=t.path("w"), check=True)
     return t.blit(t.path("w/leaky.c"), size="1500x1000", cwd=t.path("w"))
 
 
@@ -169,12 +175,103 @@ def test_a_process_it_starts(t):
     t.write("w/stop", "")
 
 
+RUNS = "command:Show the recent runs;settle;runswait;frame;"
+
+
+def run_to_its_end(t, b, what, until):
+    """A run of leaky, ended once its map has said UNTIL, and kept."""
+    if os.path.exists(t.path("w/stop")):
+        os.remove(t.path("w/stop"))
+    start(b, t, what, until)
+    t.write("w/stop", "")
+    b("heapwait:ended;runsended")
+
+
+def runs(b):
+    """The feed's rows, the newest first."""
+    return b.one("runsdump").split(": ", 1)[1].split(" | ")
+
+
+def compared(t, lines, what):
+    """The comparison's holders: the leak's first, with what each run had; what both hold alike after it."""
+    t.check(what + ": which runs", [bool(re.match(p, l)) or l for p, l in zip((r"Heap maps compared$", r"Before: .* /?.*leaky hold$", r"Now: .* /?.*leaky leak$"), lines)], [True] * 3)
+    rows = [l.split() for l in lines if re.search(r"\b(open_session|load_message) ", l)]
+    first = next((l for l in lines if re.match(r" +[-+\d]", l)), "")
+    t.check(what + ": the leak's holder first", bool(re.match(r" +\+[\d.]+ [KM]?B +0 B +[\d.]+ [KM]?B +\+(\d+) +0 +\1   (grows: )?open_session  leaky\.c:13$", first)) or first, True)
+    t.check(what + ": what both held alike", rows[-1][-4:] if rows else lines, ["2000", "2000", "load_message", "leaky.c:10"])
+
+
+def test_kept_and_compared(t):
+    """The done-when: two runs, a leak planted in the later, and the leak's holder is the comparison's first row."""
+    b = desktop(t)
+    run_to_its_end(t, b, "hold", "load_message")
+    run_to_its_end(t, b, "leak", "Keeps growing")
+    rows = runs(b)
+    t.check("each run once in Recent runs, by what its map held", [bool(re.match(r"profile leaky, heap map [\d.]+ [KM]B held at the end in [\d,]+ blocks", r)) or r for r in rows], [True, True])
+    # The map in front, with the run before it; its own is not offered.
+    out = b("command:Compare with another heap map\u2026;settle;finddump")
+    pick = next((l for l in out if l.startswith("pick")), str(out))
+    t.check("the other run is offered, and no more", (pick.count("leaky hold"), pick.count("leaky leak")), (1, 0))
+    b("key:Return;settle;heapwait:Heap maps compared")
+    compared(t, page(b), "the one just run")
+    b("key:Return")
+    for _ in range(50):
+        said = b.one("wait:50;statusdump")  # (the file is read first)
+        if "Ln 13," in said:
+            break
+    t.check("Enter: the line that allocates it", "leaky.c" in said and "Ln 13," in said or said, True)
+    b.close()
+    left = [n for _, _, names in os.walk(t.path("")) for n in names if n.endswith(".heap")]
+    t.check("the program's own files are gone", left, [])
+
+    # Another blit: the earlier run's map opened from Recent runs, and compared with the later.
+    b = t.blit(t.path("w/leaky.c"), size="1500x1000", cwd=t.path("w"))
+    b("workdir:%s;%skey:Down;key:o;settle;heapwait:kept 2" % (t.path("w"), RUNS))
+    lines = page(b)
+    t.check("opened again: what it held then", ("ended: what it held then" in lines[0], "load_message" in "".join(lines), "open_session" in "".join(lines)), (True, True, False))
+    t.check("its map drawn", holes(b)[1], 0)
+    t.check("a block of it", bool(re.search(r"1000 B.* \u00b7 held for .* \u00b7 load_message \(leaky\.c:10\)$", b.one("heapdump:click:load_message"))), True)
+    t.check("s: its call stack", "main" in b.one("key:s;floatdump"), True)
+    b("key:Escape;key:d;settle;key:Return;settle;heapwait:Heap maps compared")
+    compared(t, page(b), "two kept")
+
+
+def test_kept_by_the_next(t):
+    """blit ends while the program runs: its map is kept as the project is next open."""
+    b = desktop(t)
+    start(b, t, "leak", "Keeps growing")
+    facts = [os.path.join(d, n) for d, _, names in os.walk(t.path("")) for n in names if n == "run.json"]
+    with open(facts[0]) as f:
+        said = f.read()
+    b.close()
+    t.write("w/stop", "")
+    b = t.blit(t.path("w/leaky.c"), size="1500x1000", cwd=t.path("w"))
+    b("workdir:%s;%s" % (t.path("w"), RUNS))
+    rows = runs(b)
+    t.check("in Recent runs, and how it ended", [bool(re.match(r"profile leaky, heap map .*blit ended before it was kept", r)) or r for r in rows], [True])
+    b("key:o;settle;heapwait:blit ended before it was kept")
+    t.check("the leak is in it", "open_session" in "".join(page(b)), True)
+    t.check("nothing to compare it with: said", "No other heap map is kept in this project" in b.one("key:d;settle;toastdump"), True)
+    b("%skey:shift+R;heapwait:ended;runsended" % RUNS)
+    t.check("run again from the list", [r.split(" held")[0].split()[:4] for r in runs(b)], [["profile", "leaky,", "heap", "map"]] * 2)
+    b.close()
+    # A folder left though its run was kept (blit ended in between): not kept twice.
+    again = os.path.join(os.path.dirname(os.path.dirname(facts[0])), "99999999-1-1")
+    os.makedirs(again)
+    with open(again + "/run.json", "w") as f:
+        f.write(said)
+    b = t.blit(t.path("w/leaky.c"), size="1500x1000", cwd=t.path("w"))
+    b("workdir:%s;%s" % (t.path("w"), RUNS))
+    t.check("one the list has already is not kept again", (len(runs(b)), os.path.exists(again)), (2, False))
+
+
 def test_what_cannot_be_mapped(t):
     b = desktop(t)
     t.write("w/stop", "")
     # One that is the shell's own, so nothing is loaded into it: it says so once it has ended.
     b("workdir:%s;command:Run the program with a live heap map\u2026;key:cmd+a;text:true;key:Return;heapwait:never seen" % t.path("w"))
     t.check("its heap was never seen", "never seen" in " ".join(page(b)), True)
+    t.check("and so does its run", b.one("runsended;runsdump"), "runs: profile true, heap map its heap was never seen")
     b("command:Show the board's heap as a map")
     t.check("no board", page(b), ["Board's heap", "No board is being debugged: F5 on a run configuration with a board starts a session, and its heap is read at each stop"])
 

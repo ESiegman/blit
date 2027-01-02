@@ -646,6 +646,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `headermove.cpp, headermove.hpp`: Files moved or renamed
 - `heapdraw.cpp, heapdraw.hpp`: A heap's map laid out and drawn (heapdraw.cpp)
 - `heapfile.cpp, heapfile.hpp`: The live heap map's file read (heapfile.cpp)
+- `heapkept.cpp, heapkept.hpp`: A heap's map kept as a file, and two compared (heapkept.cpp)
 - `heapmap.cpp, heapmap.hpp`: A heap as a map (heapmap.cpp)
 - `heaptarget.cpp, heaptarget.hpp`: A board's heap read through the debugger (heaptarget.cpp), as a HeapView (heapmap.hpp)
 - `heaptrace.cpp, heaptrace.hpp`: ESP-IDF's heap tracing, read (appheaptrace.cpp)
@@ -1415,6 +1416,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apphdlvhdl.cpp, apphdlvhdl.hpp`: "Run this testbench" for a VHDL testbench, an entity with no ports (apphdlvhdl.cpp)
 - `apphdlwave.cpp`: The HDL path map between a design's sources and its waves (hdlindex.hpp maps a dump's names to the places that declare them)
 - `appheadless.cpp`: blit with no window (blit --headless, --lua, --lua-test)
+- `appheapkept.cpp, appheapkept.hpp`: The live heap map's runs kept (appheapkept.cpp)
 - `appheapmap.cpp, appheapmap.hpp`: A heap as a live map (appheapmap.cpp)
 - `appheaptrace.cpp`: "Show the heap trace (ESP-IDF)" (heaptrace.hpp)
 - `apphex.cpp, apphex.hpp`: The hex editor (App's: apphex.cpp), what of it others need

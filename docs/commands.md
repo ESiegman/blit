@@ -1958,6 +1958,7 @@ are show.
 | Record a profile of the Profile tab's program | `\pr` |  |  | Runs the program and records where it spends its time. |
 | Record a memory profile of the Profile tab's program | `\pm` |  |  | Records what memory the program allocates, and where. |
 | Run the program with a live heap map… | `\ph` |  |  | Runs a program with blit's allocator and draws every block it holds, by address, while it runs. |
+| Compare with another heap map… | `\pd` |  |  | Shows who holds more or less memory than in another kept run of a live heap map. |
 | Record a profile of the Profile tab's program's waiting | `\pw` |  |  | Records where the program waits: on locks, files, the network or sleep. |
 | Attach the profiler to a running program… | `\pa` |  |  | Records a profile of a program that is already running. |
 | Profile with Coz: which lines would speed the program up (causal profiling)… | `\pC` |  |  | Finds the lines whose speed would matter most to the whole program, with Coz. |

@@ -1,7 +1,8 @@
 #pragma once
 // A heap as a live map (appheapmap.cpp): a program run with blit's
 // allocator, the heap of the board being debugged, and a GPU's memory at the
-// cursor of a trace, each in a tab of its own. heapmap.hpp is the model, heapfile.hpp and heaptarget.hpp read it,
+// cursor of a trace, each in a tab of its own; and a program's map as it was
+// kept with its run (appheapkept.hpp), opened again. heapmap.hpp is the model, heapfile.hpp and heaptarget.hpp read it,
 // heapdraw.hpp draws it. A feature of its own, through the parts of AppCore
 // it takes.
 #include <SDL3/SDL_events.h>
@@ -24,6 +25,7 @@
 namespace blit {
 
 class Font;
+class HeapKept;
 class UiPaint;
 struct FrameDesc;
 struct Theme;
@@ -36,6 +38,7 @@ public:
     void run_ask();  // "Run the program with a live heap map…"
     void board();    // "Show the board's heap as a map"
     void trace();    // "Show the GPU's memory at the trace's cursor as a map"
+    void compare();  // "Compare with another heap map…"
 
     void stopped(bool stopped);  // (a board's session stopped, or ended)
     u64 board_tab_on_show();     // (0: it is not: kept on show as the session ends)
@@ -54,13 +57,15 @@ private:
     struct Program;
     struct Board;
     struct Trace;
+    struct Kept;
     std::vector<std::shared_ptr<Tab>> tabs() const;
     Tab* front();
     std::shared_ptr<Tab> on_show_at(float x, float y);
     void run(const std::string& command, const std::string& cwd);
+    void program_known();
     void program_read();
     void program_named();
-    void program_forget();
+    void open_kept(const std::string& path);
     void board_layout(std::function<void()> then);
     void board_read();
     void board_round();
@@ -86,6 +91,8 @@ private:
     std::shared_ptr<Program> program_;
     std::shared_ptr<Board> board_;
     std::shared_ptr<Trace> trace_;
+    std::unique_ptr<HeapKept> keeper_;
+    std::vector<Kept> kept_;
     int busy_ = 0;
 };
 

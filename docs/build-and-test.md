@@ -185,8 +185,8 @@ task's have none: those say so.
 
 Some runs keep files beside their entry: a sweep its table (and the
 trade-offs of FPGA builds), an MPI run its whole output by rank, a
-recording its profile, a count its table or report, a comparison of number
-formats its page, and a regression its jobs. **o** opens them, also after a
+recording its profile, a live heap map its map, a count its table or report,
+a comparison of number formats its page, and a regression its jobs. **o** opens them, also after a
 restart: the table as a table, the output by rank again, the profile in the
 Profile tab's view, the regression in its dashboard.
 

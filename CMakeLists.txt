@@ -435,6 +435,10 @@ if(BLIT_DEV)
   add_executable(blit_heapmap_test tests/heapmap_test.cpp src/editor/heapmap.cpp src/editor/heapfile.cpp src/editor/heaptarget.cpp src/editor/heapdraw.cpp)
   target_link_libraries(blit_heapmap_test PRIVATE blit_core)
   add_test(NAME heapmaps COMMAND blit_heapmap_test)
+  # Its maps kept as files, and two compared by holder (tests/heapkept_test.cpp).
+  add_executable(blit_heapkept_test tests/heapkept_test.cpp src/editor/heapkept.cpp src/editor/heapmap.cpp)
+  target_link_libraries(blit_heapkept_test PRIVATE blit_core)
+  add_test(NAME heapkept COMMAND blit_heapkept_test)
   # The RP2040's and RP2350's PIO: instructions disassembled, state machines read, programs found (tests/pio_test.cpp).
   add_executable(blit_pio_test tests/pio_test.cpp)
   target_link_libraries(blit_pio_test PRIVATE blit_core)

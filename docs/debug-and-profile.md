@@ -1404,9 +1404,20 @@ lights what it holds and dims the rest.
 | Colours by age: just handed out is bright, old is dark | `c` |
 | Another process the program started | `p` |
 | Every holder, not the first 40 | `a` |
+| Compared with another run's map | `d` |
 
 When the program ends, or crashes, the map stays as it was then: what is
 held is what was never freed.
+
+The map is then kept with its run in [Recent
+runs](build-and-test.md#recent-runs), one for each process (the 16 that
+held the most), and **o** there opens it again. If blit ends before the
+program does, the map is kept as the project is next opened. "Compare with
+another heap map…" (`\ p d`, or `d` in a map's tab) lists the others the
+project has and sets the earlier run against the later: each holder's bytes
+and blocks in both, and the change. Who keeps growing in the later run comes
+first, then who changed the most. A function whose line moved is still the
+same holder.
 
 - The program is run on this machine, on Linux or macOS. Building it with
   `-g` gives source lines, and `-fno-omit-frame-pointer` whole call stacks.

@@ -344,6 +344,7 @@ target_sources(blit PRIVATE
   headermove.cpp
   heapdraw.cpp
   heapfile.cpp
+  heapkept.cpp
   heapmap.cpp
   heaptarget.cpp
   heaptrace.cpp

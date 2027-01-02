@@ -16,6 +16,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -50,9 +51,16 @@ public:
     // It is over: its status, whether it was stopped, its output (log) and,
     // where its exit status does not say enough, its summary.
     void end(const RunHandle& r);
+    // One that an earlier blit began and could not hand over: as it is, its
+    // times and its commit with it.
+    void over(const RunHandle& r);
     // A terminal that one of these runs in: no run of its own in the feed.
     void in_terminal(u64 doc) { terminals_.insert(doc); }
     bool has_terminal(u64 doc) const { return terminals_.contains(doc); }
+    // The same by the line it runs, for who is not given the terminal
+    // (TaskRunner::run_command): that one run alone.
+    void by_line(std::string line) { lines_.insert(std::move(line)); }
+    bool take_line(const std::string& line) { return lines_.erase(line) > 0; }
     size_t under_way() const { return under_way_; }  // (begun, and not over)
 
     void maker(const std::string& id, RunMaker m) { makers_[id] = std::move(m); }
@@ -64,6 +72,7 @@ public:
 private:
     std::map<std::string, RunMaker> makers_;
     std::set<u64> terminals_;
+    std::set<std::string> lines_;
     size_t under_way_ = 0;
 };
 
