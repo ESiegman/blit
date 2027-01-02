@@ -34,9 +34,11 @@ public:
     virtual ~RefactorAccess() = default;
 
     // All it would change as one diff in a tab, a checkbox for each file and
-    // each change, the cursor on file `file` of it: what is still ticked is
-    // made when asked, one undo taking it back.
-    virtual void refactor_show(RefactorAsk ask, size_t file = 0) = 0;
+    // each change, the cursor on the first change of file `file` of it (none:
+    // on the list of its files, or the one file's first change): what is
+    // still ticked is made when asked, one undo taking it back.
+    static constexpr size_t kNoFile = ~size_t{0};
+    virtual void refactor_show(RefactorAsk ask, size_t file = kNoFile) = 0;
 
     // The list that offers it: `head` and how much it changes (Enter: all of
     // it made), then its files (Enter: the preview, at that file).

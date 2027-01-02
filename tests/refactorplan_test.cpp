@@ -142,7 +142,7 @@ static void test_deleted() {
     e.utf16 = false;
     e.ops = {{LspFileOp::kDelete, "/z", "", false, false, false, 0}, {LspFileOp::kDelete, "/m", "", false, false, false, 0}, {LspFileOp::kDelete, "/gone", "", false, false, false, 0}};
     const std::string text = refactor_lay(refactor_plan(e, "t", reader({{"/z", "bye\n"}, {"/m", many}})), "keys", [](const std::string& path) { return path.substr(1); }).text;
-    check("a deleted file's text", text.substr(text.find("[x] z")), "[x] z  (deleted)\n      1 - bye\n\n[x] m  (deleted)\n" + [] {
+    check("a deleted file's text", text.substr(text.find("[x] z  (deleted)")), "[x] z  (deleted)\n      1 - bye\n\n[x] m  (deleted)\n" + [] {
         std::string s;
         for (int i = 1; i <= 20; ++i) s += (i < 10 ? "       " : "      ") + std::to_string(i) + " - l" + std::to_string(i) + "\n";
         return s;
@@ -158,7 +158,7 @@ static void test_lay() {
     refactor_toggle(p, 0, 1);
     const RefactorText t = refactor_lay(p, "keys", [](const std::string& path) { return path.substr(1); });
     check("the diff", t.text,
-          "Rename q  \xC2\xB7 1 of 2 changes in 1 of 2 files\nkeys\n\n[-] a  (2 changes)\n"
+          "Rename q  \xC2\xB7 1 of 2 changes in 1 of 2 files\nkeys\n\n[-] a  2 changes, 1 ticked\n    b  left out: read only\n\n[-] a  (2 changes)\n"
           "  [x]  1 - 1\n         + A\n       2   2\n       3   3\n           \xE2\x8B\xAF\n       7   7\n       8   8\n"
           "  [ ]  9 - 9\n         + B\n         + C\n      10   10\n\n    b  (left out: read only)");
     size_t lines = 1;
@@ -167,7 +167,61 @@ static void test_lay() {
     std::string boxes;
     for (const RefactorRow& r : t.rows)
         if (r.box != ~0u) boxes += std::to_string(r.file) + "." + std::to_string(r.change) + "@" + std::to_string(r.box) + "/" + std::to_string(r.line == ~0u ? 0 : r.line + 1) + " ";
-    check("its checkboxes", boxes, "0.-1@0/0 0.0@2/1 0.1@2/9 ");
+    check("its checkboxes", boxes, "0.-1@0/0 0.-1@0/0 0.0@2/1 0.1@2/9 ");
+}
+
+// Of more than one file: a list of them first, with how many changes each
+// has, lined up; and where each file's own part starts.
+static void test_list() {
+    Files files;
+    LspWorkspaceEdit e;
+    e.utf16 = false;
+    for (int i = 0; i < 40; ++i) {
+        const std::string path = "/src/f" + std::to_string(i) + ".c";
+        files[path] = "old\nx\nold\n";
+        e.files.push_back({path, {{0, 0, 0, 3, "new"}}});
+        if (i == 7) e.files.back().edits.push_back({2, 0, 2, 3, "new"});
+    }
+    files["/gone"] = "x\n", files["/locked"] = "locked";
+    e.files.push_back({"/locked", {{0, 0, 0, 0, "x"}}});
+    e.ops = {{LspFileOp::kDelete, "/gone", "", false, false, false, 41}};
+    RefactorPlan p = refactor_plan(e, "Rename old", reader(files));
+    refactor_toggle(p, 7, 1);
+    refactor_toggle(p, 3, -1);
+    const RefactorText t = refactor_lay(p, "keys", [](const std::string& path) { return path.substr(1); });
+    std::vector<std::string> lines(1);
+    for (const char c : t.text)
+        if (c == '\n') lines.emplace_back();
+        else lines.back() += c;
+    check("its head", lines[0] + "|" + lines[1] + "|" + lines[2], "Rename old  \xC2\xB7 40 of 42 changes in 40 of 42 files|keys|");
+    check("a file", lines[3], "[x] src/f0.c   1 change");
+    check("one unticked", lines[6], "[ ] src/f3.c   1 change");
+    check("one ticked in part", lines[10], "[-] src/f7.c   2 changes, 1 ticked");
+    check("a longer name", lines[13], "[x] src/f10.c  1 change");
+    check("one that cannot be changed, and one deleted", lines[43] + "|" + lines[44] + "|" + lines[45], "    locked     left out: read only|[x] gone       deleted|");
+    check("then the files' own parts", lines[46], "[x] src/f0.c  (1 change)");
+    std::string what;
+    for (size_t r = 0; r < t.rows.size(); ++r)
+        if (t.rows[r].listed != (r >= 3 && r <= 44)) what += std::to_string(r) + " ";
+    check("which rows are the list's", what, "");
+    check("a row of it", std::to_string(t.rows[10].file) + "/" + std::to_string(t.rows[10].change) + "@" + std::to_string(t.rows[10].box), "7/-1@0");
+    auto at = [&](i64 r) { return r < 0 ? std::string("none") : r < static_cast<i64>(lines.size()) ? lines[static_cast<size_t>(r)] : std::string("past"); };
+    check("from the list, its file's part", at(refactor_file_row(t.rows, 10, true)), "[-] src/f7.c  (2 changes)");
+    check("from above it, the first file's", at(refactor_file_row(t.rows, 0, true)), "[x] src/f0.c  (1 change)");
+    const i64 first = refactor_file_row(t.rows, 0, true);
+    i64 r = first;
+    size_t steps = 0;
+    for (i64 n = r; n >= 0; n = refactor_file_row(t.rows, static_cast<size_t>(n), true)) r = n, ++steps;
+    check("every file in turn", std::to_string(steps) + " " + at(r), "42 [x] gone  (deleted)");
+    check("the one before", at(refactor_file_row(t.rows, static_cast<size_t>(r), false)), "    locked  (left out: read only)");
+    check("from inside a file, its own start", at(refactor_file_row(t.rows, static_cast<size_t>(first) + 2, false)), at(first));
+    check("before the first, the list", at(refactor_file_row(t.rows, static_cast<size_t>(first), false)), lines[3]);
+    check("nothing before the list", at(refactor_file_row(t.rows, 5, false)), "none");
+    // One file: no list, its part at once.
+    e.files.resize(1), e.ops.clear();
+    const RefactorText one = refactor_lay(refactor_plan(e, "Rename old", reader(files)), "keys", [](const std::string& path) { return path.substr(1); });
+    check("one file needs none", one.text.substr(0, one.text.find("  [x] 1")), "Rename old  \xC2\xB7 1 change in 1 file\nkeys\n\n[x] src/f0.c  (1 change)\n");
+    check("and has no other", at(refactor_file_row(one.rows, 3, true)) + at(refactor_file_row(one.rows, 3, false)), "nonenone");
 }
 
 int main() {
@@ -177,6 +231,7 @@ int main() {
     test_files();
     test_deleted();
     test_lay();
+    test_list();
     if (failed == 0) std::printf("refactorplan: all passed\n");
     return failed ? 1 : 0;
 }
