@@ -31,6 +31,7 @@ add_executable(blit
   appbuild.cpp
   appbusregs.cpp
   appcheckpoint.cpp
+  configpick.cpp
   appconcept.cpp
   appcosim.cpp
   appcallorder.cpp
@@ -299,6 +300,7 @@ add_executable(blit
   appprofile.cpp
   appprofiles.cpp
   appproj.cpp
+  appprojfiles.cpp
   appprojmatlab.cpp
   appprojects.cpp
   appprov.cpp

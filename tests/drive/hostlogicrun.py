@@ -241,6 +241,22 @@ def test_set_up(t):
     t.check("the board's side", sorted(os.listdir(p + "/board_calls")), ["blit_board.c", "blit_board.h", "blit_board_calls.c", "blit_wire.h"])
 
 
+def test_choose(t):
+    """Another configuration chosen: the file byte for byte as it was, the choice there at the next start."""
+    t.init(INIT)
+    t.write("p/a.c", "int main(void) { return 0; }\n")
+    one = {"logic": {"sources": ["a.c"]}, "hardware": {"headers": ["hal.h"]}}
+    t.write("p/.blit/hostlogic.json", json.dumps({"configs": [{"name": "bench", "link": "probe", **one}, {"name": "desk", "link": "serial", **one}]}))
+    with open(t.path("p/.blit/hostlogic.json"), "rb") as f:
+        committed = f.read()
+    choose = "workdir:%s;frame;command:Choose the logic that runs here\u2026;frame;finddump" % t.path("p")
+    out = "\n".join(t.once(choose + ";text:desk;frame;key:Return;settle", t.path("p/a.c")))
+    t.check("the first, as the file names none", "\u25cf bench  \u00b7 probe" in out, True)
+    with open(t.path("p/.blit/hostlogic.json"), "rb") as f:
+        t.check("the file as it was", f.read() == committed, True)
+    t.check("still chosen at the next start", "\u25cf desk   \u00b7 serial" in "\n".join(t.once(choose, t.path("p/a.c"))), True)
+
+
 def test_a_folder_not_trusted(t):
     # What .blit/hostlogic.json builds and runs waits for the folder's trust.
     t.init(INIT)

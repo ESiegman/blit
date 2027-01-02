@@ -191,6 +191,8 @@ StateSchema project_state_schema(const std::string& old_runs) {
                             "ALTER TABLE telemetry ADD COLUMN error REAL NOT NULL DEFAULT -1;"
                             "ALTER TABLE telemetry ADD COLUMN samples BLOB NOT NULL DEFAULT x'';",
                             {}});
+    // (The configuration chosen of each of the project's files of them: namedconfigs.hpp.)
+    s.migrations.push_back({7, "CREATE TABLE chosen(file TEXT PRIMARY KEY, name TEXT NOT NULL);", {}});
     s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
     s.caps.push_back({"feed", "id", "length(log) + length(cmd) + length(ask)", 2000, 32u << 20, "pinned"});
     s.caps.push_back({"telemetry", "id", "length(samples)", 50000, 16u << 20});

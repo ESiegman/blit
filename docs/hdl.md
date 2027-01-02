@@ -1643,12 +1643,15 @@ A project says how it is simulated in
 simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs`, `xsim`,
 or for VHDL `ghdl` or `nvc`;
 `modelsim`, `vsim`, `xrun` and `iverilog` are taken for theirs), and
-which of them is active. A name may hold no `/` (it names the folder its
+which of them is used unless you choose another (`active`, else the
+first). A name may hold no `/` (it names the folder its
 build goes in). In a folder you have not [trusted](plugins.md#trusting-a-folder),
 blit shows what a configuration runs and asks first. They run on this machine: in a project on another machine
 the commands here say so. "Edit the simulation configurations" (`\huC`)
 opens it, made first with one to fill in from the project's file list;
-"Choose the simulation configuration…" (`\huc`) picks the active one.
+"New simulation configuration…" (`\huN`) asks for the simulator, a name
+and the top module and adds one;
+"Choose the simulation configuration…" (`\huc`) picks the one in use.
 
 ```json
 { "active": "questa",
@@ -1732,6 +1735,18 @@ in Vivado's xsim, which runs in `.blit/sim/NAME`: give it a whole path.
 
 `blit --memory-image fw/build/fw.elf sim/fw.hex --width 32 --base 0x80000000 --words 16384`
 does the same in a terminal or a Makefile.
+
+#### Which configuration is used
+
+What you choose is kept in blit's own state for
+the project, and the file stays as it is, byte for byte: `active` is the
+default for everyone who has chosen nothing. "Use the file's default" in
+the chooser goes back to it. A configuration you chose that is no longer in
+the file gives way to the default, and is in use again once it is back.
+When blit adds or changes a configuration, it writes that one alone: your
+comments (`//` and `/* */`), a last comma, the order and keys blit does not
+know stay. A file with a mistake in it is never written over. All of this
+holds for `.blit/cosim.json` and `.blit/hostlogic.json` too.
 
 ### Debug RTL line by line
 
@@ -2286,7 +2301,7 @@ C++ source with a `main`. It writes two files, both yours to change:
 | Co-simulate the firmware and the design | `\h&r` | builds both sides, runs them, and opens the waves |
 | Debug the firmware against the simulated design | `\h&d` | the same with the firmware in the debugger |
 | Set up a co-simulation for a module… | `\h&n` | above |
-| Choose the co-simulation… | `\h&c` | which one the others mean, where there are several |
+| Choose the co-simulation… | `\h&c` | which one the others mean, where there are several ([your choice](#which-configuration-is-used), the file left as it is) |
 | Edit the co-simulations | `\h&e` | opens `.blit/cosim.json` |
 | Stop the firmware when the design does… | `\h&s` | a condition on the design's signals, in SystemVerilog, that stops the firmware in its debugger |
 

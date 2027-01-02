@@ -273,6 +273,8 @@ bool accepted_matches(const Accepted& a, const AcceptedFinding& f) {
 
 // ---------------------------------------------------------------- blit's own files
 
+std::string accepted_begun() { return kHead; }
+
 AcceptedText accepted_read(std::string_view text, AcceptedForm form) {
     AcceptedText r;
     std::string_view line;
@@ -318,7 +320,7 @@ std::string accepted_added(std::string_view text, const Accepted& a, std::string
     if (back.list.size() != 1 || back.list[0].kind != a.kind || back.list[0].what != a.what || back.list[0].where != a.where || back.list[0].words != a.words)
         return no("its names cannot be written in .blit/accepted.txt");
     std::string out(text);
-    if (trimmed(out).empty()) out = kHead;
+    if (trimmed(out).empty()) out = accepted_begun();
     if (!out.ends_with('\n')) out += '\n';
     return out + line + "\n";
 }

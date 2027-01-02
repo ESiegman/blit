@@ -673,6 +673,7 @@ New note from a template… -- Makes a new note from one of the notes folder's t
 New note… -- Asks for a name and makes a note with that name as its heading.
 New project… -- Makes a new project from a template, with its build files.
 New scratch tab -- Opens an untitled tab whose text is kept when blit quits.
+New simulation configuration… -- Asks for the simulator, a name and the top module, and adds a configuration that is then the one in use.
 New terminal -- Opens another terminal in the project's folder.
 New terminal on this machine -- Opens a terminal on this machine, whichever machine the project is on.
 Next page of memory -- Shows the memory after the page on show.
@@ -700,6 +701,7 @@ Open a machine… -- Lists every machine you can open: servers, containers, pods
 Open a man page… -- Opens a man page by its name.
 Open a packet capture… -- Opens a network capture as a list of packets.
 Open a profile… -- Opens a profile recorded by `perf`, Instruments or another profiler.
+Open a project settings file… -- Lists every file blit reads from the .blit folder, present, absent or broken, and opens one or makes it from a template.
 Open a register map… -- Shows the registers and fields of a SystemRDL, IP-XACT or other register map.
 Open a report of races between the CPU and the GPU… -- Opens the report of a race checker's run made elsewhere.
 Open a serial port… -- Lists the serial ports and opens one.

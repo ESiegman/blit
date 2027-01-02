@@ -1790,7 +1790,7 @@ the logic's `main`, and how the board is reached. It writes
 | Show the hardware calls | `\hhhh` | the tab of its calls |
 | Keep the recording of the hardware calls… | `\hhhk` | the last run's calls copied into the project |
 | Set up logic to run here, its hardware on the board… | `\hhhs` | above |
-| Choose the logic that runs here… | `\hhhc` | which one the others mean, where there are several |
+| Choose the logic that runs here… | `\hhhc` | which one the others mean, where there are several ([your choice](hdl.md#which-configuration-is-used), the file left as it is) |
 | Edit the logic that runs here | `\hhhe` | opens `.blit/hostlogic.json` |
 | Stop the logic and let go of the board | `\hhhx` | ends the logic and the link |
 

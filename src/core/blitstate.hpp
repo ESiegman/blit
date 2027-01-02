@@ -36,7 +36,8 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
 // commit, the last 50,000 and 16 MB of their runs), runfeed.hpp's; compile_times (each file's
 // compile time at each commit, the last 200,000), compiletimes.hpp's;
 // fpga_runs (each FPGA build's numbers and modules, the last 1,000 and
-// 32 MB), fpgahistory.hpp's.
+// 32 MB), fpgahistory.hpp's; chosen (the configuration in use of each of the
+// project's files of them), namedconfigs.hpp's.
 StateSchema project_state_schema(const std::string& old_runs);
 
 // Where blit's own is (empty: none is kept, as in a run with no window),

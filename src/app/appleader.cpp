@@ -204,6 +204,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f:d", "duplicate", "Duplicate the file");
     cmd("f:n", "rename\xE2\x80\xA6", "Rename the file\xE2\x80\xA6");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
+    cmd("f*", "project's settings files\xE2\x80\xA6", "Open a project settings file\xE2\x80\xA6");
     cmd("fT", "trust folder", "Trust this folder");
     cmd("fy", "stop trusting folder", "Stop trusting this folder");
     cmd("fa", "extract archive to\xE2\x80\xA6", "Extract the archive chosen in Files to\xE2\x80\xA6");
@@ -1352,6 +1353,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hiq", "as a sequence", "Show the serial port as a sequence diagram");
     cmd("huc", "configuration\xE2\x80\xA6", "Choose the simulation configuration\xE2\x80\xA6");
     cmd("huC", "edit configurations", "Edit the simulation configurations");
+    cmd("huN", "new configuration\xE2\x80\xA6", "New simulation configuration\xE2\x80\xA6");
     cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
     cmd("huL", "debug line by line\xE2\x80\xA6", "Debug the simulation line by line\xE2\x80\xA6");
     cmd("huo", "profile (Verilator)", "Profile the simulation (Verilator)");

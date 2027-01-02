@@ -87,6 +87,7 @@ struct AcceptedText {
     bool newer = false;                              // (a later blit wrote it: it is not written to)
 };
 AcceptedText accepted_read(std::string_view text, AcceptedForm form);
+std::string accepted_begun();  // (a new accepted.txt: the comments that say how its lines are written)
 // An entry as its line in accepted.txt.
 std::string accepted_line(const Accepted& a);
 // The file's text with one added (begun with what it is, where it was

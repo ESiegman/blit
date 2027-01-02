@@ -531,6 +531,11 @@ if(BLIT_DEV)
   add_executable(blit_partslist_test tests/partslist_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_partslist_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME partslist COMMAND blit_partslist_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  # JSON somebody wrote, changed in one place with the rest left as it was (tests/jsonedit_test.cpp).
+  add_executable(blit_jsonedit_test tests/jsonedit_test.cpp)
+  target_link_libraries(blit_jsonedit_test PRIVATE blit_base)
+  add_test(NAME jsonedit COMMAND blit_jsonedit_test)
+
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -2405,6 +2410,15 @@ if(BLIT_DEV)
   add_executable(blit_svcov_test tests/svcov_test.cpp src/editor/svcov.cpp src/editor/svcovreport.cpp src/editor/covlines.cpp src/editor/covdb.cpp src/editor/xmltree.cpp src/editor/svmatrix.cpp src/editor/svchecks.cpp src/editor/svtrigger.cpp src/editor/svlog.cpp src/editor/svregress.cpp src/editor/hdltokens.cpp)
   target_link_libraries(blit_svcov_test PRIVATE blit_lsp)
   add_test(NAME svcov COMMAND blit_svcov_test)
+  # A project's named configurations: one in use, chosen without a change to the file (tests/namedconfigs_test.cpp).
+  add_executable(blit_namedconfigs_test tests/namedconfigs_test.cpp src/editor/svconfig.cpp src/editor/filelist.cpp)
+  target_link_libraries(blit_namedconfigs_test PRIVATE blit_lsp blit_core)
+  add_test(NAME namedconfigs COMMAND ${blit_test_home} $<TARGET_FILE:blit_namedconfigs_test>)
+  # Every file blit reads from .blit, listed and begun from its template (tests/projectfiles_test.cpp; the
+  # files' own readers come with blit_shared_lib, below).
+  add_executable(blit_projectfiles_test tests/projectfiles_test.cpp src/editor/projectfiles.cpp)
+  target_link_libraries(blit_projectfiles_test PRIVATE blit_lsp blit_core blit_lua)
+  add_test(NAME projectfileslist COMMAND ${blit_test_home} $<TARGET_FILE:blit_projectfiles_test>)
   # Firmware against the simulated RTL: what blit writes for a run (tests/cosim_test.cpp), and the runs
   # themselves with the simulators and compilers there are (tests/cosim_runs.py).
   add_executable(blit_cosim_test tests/cosim_test.cpp src/editor/cosim.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
@@ -2780,6 +2794,7 @@ if(BLIT_DEV)
   blit_drive_test(hostlogicrun)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
+  blit_drive_test(projectfiles)
   # A simulation with checkpoints and its restarts, with a stand-in for the simulator.
   blit_drive_test(checkpoint)
     blit_drive_test(debug PARTS 2)

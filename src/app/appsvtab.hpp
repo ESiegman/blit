@@ -137,6 +137,7 @@ struct SvFeature::SvUi {
     // The configurations, as last read (.blit/sim.json), and why they could not be.
     std::string cfg_path, cfg_why;
     i64 cfg_stamp = -1;
+    u64 cfg_choice = 0;  // (chosen_changes() as it was read)
     SimConfigs cfgs;
     // The active configuration's lists put together, written flat for the servers.
     std::string fl_key, flat;

@@ -1057,6 +1057,7 @@ void App::menu_create() {
         {"Trust this folder", "Folders"},
         {"Stop trusting this folder", "Folders"},
         {"Open the project's private settings (.blit/local.lua)", "Folders"},
+        {"Open a project settings file\xE2\x80\xA6", "Folders"},
         {"Compare with disk", "Compare"},
         {"Compare with another file\xE2\x80\xA6", "Compare"},
         {"Compare the bytes with another file\xE2\x80\xA6", "Compare"},

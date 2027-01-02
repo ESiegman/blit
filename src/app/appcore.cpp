@@ -233,6 +233,7 @@
 #include "appscriptdebug.hpp"
 #include "appcelldebug.hpp"
 #include "appsimdebug.hpp"
+#include "appprojfiles.hpp"
 #include "appjson.hpp"
 #include "appmessages.hpp"
 #include "appgpu.hpp"
@@ -2615,6 +2616,7 @@ struct App::Features {
     CheckpointFeature checkpoints{core, core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     SimDebugFeature sim_debug{core, core, core, core, core, core, core, core};
+    ProjectFilesFeature project_files{core, core, core, core, core};
     ScriptDebugFeature script_debug{core, core, core, core, core, core};
     CellDebugFeature cell_debug{core, core, core};
     GitHubServer github{core, core, core, core};
@@ -2928,6 +2930,7 @@ DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }
 SimDebugFeature& App::sim_debug() { return features().sim_debug; }
+ProjectFilesFeature& App::project_files() { return features().project_files; }
 ScriptDebugFeature& App::script_debug() { return features().script_debug; }
 CellDebugFeature& App::cell_debug() { return features().cell_debug; }
 CiFeature& App::ci() { return features().ci; }
