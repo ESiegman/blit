@@ -1071,6 +1071,29 @@ bool Builds::build_ready_for(const std::string& root) {
     return u.looked && u.root == root;
 }
 
+std::string Builds::run_refused(const std::string& what, bool waits, bool starts) {
+    const State& u = *s_;
+    if (std::string why = host_.run_elsewhere(what); !why.empty()) return why;
+    const std::string root = host_.root();
+    if (waits)
+        if (std::string why = host_.machine_refuses(what, root, true); !why.empty()) return why;
+    if (build_ready_for(root) || (waits && (!starts || u.tasks.empty()))) return {};
+    std::string why = host_.machine_refuses(what, root, false);
+    return !why.empty() ? why : "Still reading the tasks of " + root.substr(root.rfind('/') + 1) + (what.empty() ? std::string() : ": " + what + " did not start");
+}
+
+const BuildTask* Builds::build_current() const {
+    const State& u = *s_;
+    if (!u.looked || u.root != host_.root()) return nullptr;
+    const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& t) { return task_key(t) == u.current; });
+    return it == u.tasks.end() ? nullptr : &*it;
+}
+
+std::string Builds::build_ran_in() const {
+    const State::Run* const r = s_->run_of(s_->doc);
+    return r ? r->dir : std::string();
+}
+
 bool Builds::build_has_matlab() const {
     return s_->looked && !is_remote(s_->root) && std::ranges::any_of(s_->tasks, [](const BuildTask& t) { return t.system == "MATLAB" || !t.matlab.empty(); });
 }
@@ -1145,6 +1168,11 @@ bool Builds::python_put(BuildTask* t, std::function<void()> then) {
 void Builds::build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) {
     State& u = *s_;
     const std::string root = host_.root();
+    if (const std::string why = host_.run_elsewhere(what); !why.empty()) {
+        host_.notify(why, 1);
+        if (no) no(why);
+        return;
+    }
     if ((!u.looked || u.root != root) && !is_remote(root) && !(u.looking && is_remote(u.looking_at))) build_settle();
     // (One waits already, for a build or for what it needs: that one goes on,
     // and this is not put in its place, whose build may be another's.)
@@ -1604,6 +1632,7 @@ int Builds::default_task() {
 }
 
 void Builds::build_default() {
+    if (const std::string why = run_refused("the build"); !why.empty()) return host_.notify(why, 1);
     const int at = default_task();
     if (at < 0) {
         host_.notify("Nothing here builds: the Build tab lists what this folder has", 1);
@@ -1617,6 +1646,19 @@ void Builds::build_default() {
 // A task of the Build tab's (-1: the one the Run button runs).
 void Builds::build_run(int index, const std::string& chosen) {
     State& u = *s_;
+    // (The tasks known may still be another folder's, and its machine out of
+    // reach: nothing of that folder is run in this one's place. A row is
+    // found again by its name where the folder was read meanwhile.)
+    const BuildTask* const row = index >= 0 && static_cast<size_t>(index) < u.tasks.size() ? &u.tasks[static_cast<size_t>(index)] : nullptr;
+    const std::string key = row ? task_key(*row) : std::string(), name = row ? row->name : std::string("Run");
+    if (const std::string why = run_refused(name); !why.empty()) return host_.notify(why, 1);
+    if (row) {
+        const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& t) { return task_key(t) == key; });
+        index = it == u.tasks.end() ? -1 : static_cast<int>(it - u.tasks.begin());
+        if (index < 0) return host_.notify(name + " is no task of this folder", 1);
+    } else if (u.tasks.empty()) {
+        if (const std::string why = host_.machine_refuses(name, u.root, false); !why.empty()) return host_.notify(why, 1);
+    }
     if (index < 0)
         for (size_t i = 0; i < u.tasks.size(); ++i)
             if (task_key(u.tasks[i]) == u.current) index = static_cast<int>(i);
@@ -2137,6 +2179,9 @@ std::string Builds::clean_task(const BuildTask& t) {
 
 void Builds::run_clean(int index, const std::string& chosen) {
     State& u = *s_;
+    const std::string was = u.root;
+    if (const std::string why = run_refused("the clean run"); !why.empty()) return host_.notify(why, 1);
+    if (u.root != was) return host_.notify("The folder's tasks were read again: choose the one to run clean", 1);  // (`index` was another folder's)
     if (index < 0 || static_cast<size_t>(index) >= u.tasks.size()) return;
     const BuildTask t = u.tasks[static_cast<size_t>(index)];
     if (t.service) return host_.notify(t.name + " goes on running: a task that needs it can be run in a clean environment", 1);
@@ -3555,6 +3600,7 @@ void Builds::build_of_file() {
         const std::string file = host_.vars().file;
         if (file.empty()) return host_.notify("Build the target of a file: a saved file of a CMake or Meson project", 1);
         if (u.owning) return;
+        if (const std::string why = run_refused("the build of " + file.substr(file.rfind('/') + 1)); !why.empty()) return host_.notify(why, 1);
         std::string host, there;
         if (!split_remote(u.root, &host, &there)) there = u.root;
         // The task that builds: the one of the folder nearest the file, then the chosen one, then the first.

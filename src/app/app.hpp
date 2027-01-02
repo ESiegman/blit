@@ -3176,6 +3176,16 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     std::vector<TargetChoice> lab_choices() const;
     size_t lab_selected() const;
     void lab_select(size_t i);
+    RunPlace run_place();  // where what Run runs takes place (and the three below: apptargets.cpp)
+    std::string run_elsewhere(const std::string& what);  // why nothing may be started for the folder worked in ("" it may)
+    std::string machine_refuses(const std::string& what, const std::string& root, bool down_only);  // the same, by its machine's connection alone
+    void run_place_switch();
+    struct FileElsewhere {
+        std::string file, whose;  // its name, and the target's or machine's it belongs to ("" it belongs to what is chosen)
+        std::string folder;       // on another machine: its folder
+        size_t target = 0;        // else the target
+    };
+    FileElsewhere file_elsewhere() const;
     std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) const;
     std::string lab_failed_note() const;  // "3 errors" after a build that failed, else ""
     std::string lab_dump();

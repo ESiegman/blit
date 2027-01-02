@@ -194,7 +194,7 @@ DOMAINS = {
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appincludecost appcpp appruns appfilecompile appspeed appdatalayout appcounters",
+    "runs": "builds destination appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appincludecost appcpp appruns appfilecompile appspeed appdatalayout appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptsetup scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
     "lsp": "refactorplan headermove doclinks signatures signatureedit accessors cacheshare contracts contractparts contractread contractcheck contractexpr codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appfloats appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's

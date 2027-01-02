@@ -2285,6 +2285,10 @@ if(BLIT_DEV)
   add_executable(blit_gotests_test tests/gotests_test.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp)
   target_link_libraries(blit_gotests_test PRIVATE blit_core)
   add_test(NAME gotests COMMAND blit_gotests_test)
+  # What Run does and where, in words, and the task a target's switch takes (tests/destination_test.cpp).
+  add_executable(blit_destination_test tests/destination_test.cpp src/editor/destination.cpp src/editor/fpgaresults.cpp src/editor/flash.cpp src/editor/probes.cpp src/editor/fpgaboards.cpp src/editor/fpgaboarddata.cpp src/editor/mcuboards.cpp src/editor/mcuboarddata.cpp src/editor/zephyrproj.cpp)
+  target_link_libraries(blit_destination_test PRIVATE blit_core)
+  add_test(NAME destinationwords COMMAND blit_destination_test)
   # CMake's and Meson's targets, those a file is built into, Meson's choices in its commands (tests/buildtargets_test.cpp).
   add_executable(blit_buildtargets_test tests/buildtargets_test.cpp src/editor/buildtargets.cpp)
   target_link_libraries(blit_buildtargets_test PRIVATE blit_core)
@@ -2711,6 +2715,8 @@ if(BLIT_DEV)
     blit_drive_test(luaviews)
     blit_drive_test(start)
     blit_drive_test(targets)
+    # Where what Run runs takes place: the toolbar, a file from elsewhere, a machine out of reach (tests/drive/destination.py).
+    blit_drive_test(destination)
     blit_drive_test(toolwindows)
     blit_drive_test(session)
     # Terminals that outlive blit: through a quit, a crash and an update, and the list of them.

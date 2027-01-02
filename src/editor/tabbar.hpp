@@ -13,6 +13,8 @@ struct TabBar {
     // edge (the bar may be scrolled), and where its close mark is.
     struct Span {
         int x0 = 0, x1 = 0, mark = 0;
+        int name = 0;          // where its name starts
+        bool machine = false;  // it is on another machine: a mark of that before its name
     };
     TextBox box;
     std::vector<Span> spans;

@@ -227,6 +227,7 @@ public:
     Debugger& operator=(const Debugger&) = delete;
 
     bool debug_running() const;
+    const std::string& debug_on_host() const;  // the machine its program is on, as paths there start ("ssh://box"; "" this one)
     bool debug_stopped() const;  // (stopped at a breakpoint, a step's end, a fault)
     u64 debug_stops() const;     // (how many times it has stopped: one stop told from the next)
     std::string debug_gpu_focus() const;  // ("wave (3,0,0)/1 lane 5" while stopped in a GPU wave; "" otherwise)

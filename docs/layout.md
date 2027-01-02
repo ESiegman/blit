@@ -486,6 +486,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `debugtext.cpp, debugtext.hpp`: What a debugger says, read (debugger.cpp asks and shows it)
 - `decisions.cpp, decisions.hpp`: A project's decision records (docs/adr/0007-use-dma.md)
 - `dejagnutests.cpp, dejagnutests.hpp`: DejaGnu's tests for the Tests tab, with what GCC's test suites put in them (gcc, g++, gfortran, libstdc++, libgomp ...)
+- `destination.cpp, destination.hpp`: Where what the Run button runs takes place, in words
 - `devicedesk.cpp, devicedesk.hpp`: The desk: who is using each piece of hardware, one owner at a time.
 - `devicelist.cpp, devicelist.hpp`: The hardware on the desk as one list (the Devices tab, appdevices.cpp)
 - `devicetree.cpp, devicetree.hpp`: A devicetree as its sources make it

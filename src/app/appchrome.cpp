@@ -213,9 +213,13 @@ void App::studio_tabs(FrameDesc& fd, bool focused, bool keys) {
         const int is = std::min(pt(14), cw * 9 / 4);  // (its room before the name is in cells)
         // A tab on another machine: that machine's colour in a rule along
         // its foot (remote.host_colors).
-        if (float rgb[4] = {0, 0, 0, 1}; remote().host_rgb(RemoteFeature::doc_host(d), rgb)) ui.rect(a + pt(4), y0 + bar - pt(3), b - a - pt(8), pt(2), rgb, static_cast<float>(pt(1)));
+        // (And a server's icon before its name, so that it is told from one here without the colour.)
+        float rgb[4] = {0, 0, 0, 1};
+        const bool tinted = remote().host_rgb(RemoteFeature::doc_host(d), rgb);
+        if (tinted) ui.rect(a + pt(4), y0 + bar - pt(3), b - a - pt(8), pt(2), rgb, static_cast<float>(pt(1)));
         ui.icon(icon, col_x(sp.x0 + 1), y0 + (bar - is) / 2, is, ink);
-        ui.text(col_x(sp.x0 + 4) - cw / 2, y0, bar, labels[i], 12.5f, front && keys ? c.text : front ? c.text : c.muted, false);
+        if (const int ms = std::min(pt(12), cw * 7 / 4); sp.machine) ui.icon(UiIcon::kServer, col_x(sp.x0 + 4) - cw / 2, y0 + (bar - ms) / 2, ms, tinted ? rgb : c.muted);
+        ui.text(col_x(sp.name) - cw / 2, y0, bar, labels[i], 12.5f, front && keys ? c.text : front ? c.text : c.muted, false);
         const int mx = col_x(sp.mark) + cw / 2;
         if (d.ed.modified() && !under) {
             ui.icon(UiIcon::kDot, mx - pt(5), y0 + (bar - pt(10)) / 2, pt(10), c.accent);
@@ -257,6 +261,8 @@ std::string App::layout_dump() {
             for (size_t i = 0; i < t.spans.size() && i < labels.size(); ++i)  // (each tab's left and right edges, and its close mark's middle)
                 out += " " + labels[i] + "@" + w(col_x(t.spans[i].x0)) + "-" + w(col_x(t.spans[i].x1)) + "~" + w(col_x(t.spans[i].mark) + cw / 2);
             out += " +@" + w(col_x(t.plus) + cw / 2);
+            for (size_t i = 0; i < t.spans.size() && i < p.docs.size(); ++i)  // (the tabs marked as another machine's, by their number)
+                if (t.spans[i].machine) out += " there " + std::to_string(i + 1) + "=" + RemoteFeature::doc_host(*p.docs[i]);
         }
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0, lp = 0;
         double top = 0;

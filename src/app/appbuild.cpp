@@ -75,6 +75,8 @@ struct App::BuildUi final : Builds::Host {
     bool front() override { return app.front_; }
     bool toolbar() override { return app.studio_on(); }
     std::string root() override { return app.build_root(); }
+    std::string run_elsewhere(const std::string& what) override { return app.run_elsewhere(what); }
+    std::string machine_refuses(const std::string& what, const std::string& root, bool down_only) override { return app.machine_refuses(what, root, down_only); }
     bool several_folders() override { return app.panel_has_extras(); }
     TaskVars vars() override { return app.build_vars(); }
     bool notify_runs() override { return app.cfg_.build_notify; }
