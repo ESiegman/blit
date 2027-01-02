@@ -67,7 +67,7 @@ static void test_store(const std::string& dir) {
     std::unique_ptr<StateDb> db = StateDb::open(path, project_state_schema(""), &why);
     check("opens", db != nullptr);
     if (!db) return;
-    check("version", db->version(), 5);
+    check("version", db->version(), 6);
     check("runs kept", db->one("SELECT count(*) FROM runs")->integer(), 1);
 
     FeedRun a = run("build", "app", "aaaa", 100, 0, 12.5, 3);
@@ -176,6 +176,34 @@ static void test_last(const std::string& dir) {
     check("sizes: the next build's", sizes(c), "size: FLASH 6; ");
 }
 
+// A number's spread, kept with it: and a project's numbers from before there
+// was one, which say they have none.
+static void test_spread(const std::string& dir) {
+    const std::string path = dir + "/spread.db";
+    std::string why;
+    {
+        StateSchema old = project_state_schema("");
+        old.migrations.resize(5);
+        std::unique_ptr<StateDb> db = StateDb::open(path, old, &why);
+        if (!db) return check("spread: old schema opens", why, "");
+        db->exec("INSERT INTO telemetry(commit_id, branch, run_id, at, metric, value, unit) VALUES ('aaaa', 'main', 0, 1, 'bench: fft', 100, 'ms')");
+    }
+    std::unique_ptr<StateDb> db = StateDb::open(path, project_state_schema(""), &why);
+    if (!db) return check("spread: brought up", why, "");
+    const std::vector<FeedMetric> was = feed_metrics_of(*db, "aaaa");
+    check("spread: an old number kept, with none", was.size() == 1 && was[0].value == 100 && was[0].error == -1 && was[0].samples.empty());
+    std::vector<double> many(5000, 2.5);
+    many[7] = 1, many[9] = 9;
+    check("spread: added", feed_metrics_add(*db, "bbbb", "main", 0, 2, {{"bench: fft", 104, "ms", 0.25}, {"bench: ls", 1.5, "s", -1, {1.5, 1.25, 1.75}}, {"bench: many", 2.5, "s", -1, many}}, &why));
+    const std::vector<FeedMetric> m = feed_metrics_of(*db, "bbbb");
+    check("spread: all three", static_cast<i64>(m.size()), 3);
+    for (const FeedMetric& x : m) {
+        if (x.name == "bench: fft") check("spread: its error", x.error == 0.25 && x.samples.empty());
+        if (x.name == "bench: ls") check("spread: its runs", x.error == -1 && x.samples == std::vector<double>{1.5, 1.25, 1.75});
+        if (x.name == "bench: many") check("spread: many runs, 1,000 of them", x.samples.size() == 1000 && x.samples.front() == 1 && x.samples.back() == 9);
+    }
+}
+
 static void test_git(const std::string& dir) {
     const std::string repo = dir + "/repo";
     write(repo + "/.git/HEAD", "ref: refs/heads/main\n");
@@ -258,7 +286,7 @@ static void test_summary() {
 
 static void test_digest() {
     const std::vector<FeedMetric> before = {{"build time: app", 10, "s"}, {"size: FLASH", 4096, "B"}, {"warnings: app", 2, ""}, {"gone", 1, ""}};
-    const std::vector<FeedMetric> now = {{"build time: app", 12.5, "s"}, {"size: FLASH", 4096, "B"}, {"warnings: app", 0, ""}, {"bench: fft", 3.5, "ms"}};
+    const std::vector<FeedMetric> now = {{"build time: app", 13.5, "s"}, {"size: FLASH", 4096, "B"}, {"warnings: app", 0, ""}, {"bench: fft", 3.5, "ms"}};
     const std::vector<FeedRun> rb = {run("build", "app", "a", 1, 0, 1), run("test", "unit", "a", 2, 1, 1), run("test", "lint", "a", 3, 0, 1), run("run", "old", "a", 3, 0, 1)};
     std::vector<FeedRun> rn = {run("build", "app", "b", 4, 0, 1), run("test", "unit", "b", 5, 1, 1), run("test", "unit", "b", 6, 0, 1), run("test", "lint", "b", 7, 2, 1),
                                run("sim", "tb", "b", 8, 0, 1), run("flash", "board", "b", 9, 3, 1)};
@@ -266,7 +294,7 @@ static void test_digest() {
     const FeedDigest d = feed_digest("bbbbbbbbbbbbbbbb", now, rn, "aaaaaaaaaaaaaaaa", before, rb);
     check("metric names", static_cast<i64>(d.metrics.size()), 5);
     for (const FeedDelta& x : d.metrics) {
-        if (x.name == "build time: app") check("delta", x.now - x.before == 2.5);
+        if (x.name == "build time: app") check("delta", x.now - x.before == 3.5);
         if (x.name == "gone") check("gone", x.had && !x.has);
         if (x.name == "bench: fft") check("new", !x.had && x.has);
     }
@@ -282,10 +310,10 @@ static void test_digest() {
     const std::string md = feed_digest_markdown(d);
     check("title", md.starts_with("# What changed"));
     check("commits short", md.find("`bbbbbbbbbb` against `aaaaaaaaaa`") != std::string::npos);
-    check("percent row", md.find("| build time: app | 10 s | 12.5 s | +25.0% |") != std::string::npos);
-    check("zero base row", md.find("| warnings: app | 2 | 0 | -100.0% |") != std::string::npos);
-    check("new row", md.find("| bench: fft | - | 3.5 ms | new |") != std::string::npos);
-    check("gone row", md.find("| gone | 1 | - | gone |") != std::string::npos);
+    check("percent row", md.find("| build time: app | 10 s | 13.5 s | +35.0% | **worse** |") != std::string::npos);
+    check("zero base row", md.find("| warnings: app | 2 | 0 | -100.0% | better |") != std::string::npos);
+    check("new row", md.find("| bench: fft | - | 3.5 ms | new | |") != std::string::npos);
+    check("gone row", md.find("| gone | 1 | - | gone | |") != std::string::npos);
     check("same counted", md.find("1 number is the same at both.") != std::string::npos);
     check("run row", md.find("| test: lint | ok | failed (2) |") != std::string::npos);
     check("new run row", md.find("| sim: tb | not run | ok |") != std::string::npos);
@@ -296,6 +324,34 @@ static void test_digest() {
     check("alone", alone.find("Nothing was kept at a commit before") != std::string::npos);
     check("alone: no numbers", alone.find("No numbers were measured") != std::string::npos);
     check("alone: no runs changed", alone.find("No task's outcome changed.") != std::string::npos);
+}
+
+// Numbers that moved within the noise are named, not listed; units people
+// read; and a slack that no longer meets timing, however little it moved.
+static void test_digest_noise() {
+    const auto page = [](const std::vector<FeedMetric>& before, const std::vector<FeedMetric>& now) { return feed_digest_markdown(feed_digest("b", now, {}, "a", before, {})); };
+    std::string md = page({{"bench: fft", 100, "ms"}, {"build time: app", 10, "s"}, {"size: RAM", 5, "B"}}, {{"bench: fft", 101, "ms"}, {"build time: app", 9.5, "s"}, {"size: RAM", 5, "B"}});
+    check("noise: no row", md.find("None changed.") != std::string::npos && md.find("| bench") == std::string::npos);
+    check("noise: named", md.find("2 numbers moved by no more than the noise: bench: fft (+1.0%), build time: app (-5.0%).\n\n1 number is the same at both.") != std::string::npos);
+    std::vector<FeedMetric> a, b;
+    for (char c = 'a'; c <= 'h'; ++c) a.push_back({std::string("bench: ") + c, 100, "ms"}), b.push_back({std::string("bench: ") + c, 101, "ms"});
+    md = page(a, b);
+    check("noise: no more than six named", md.find("bench: f (+1.0%) and 2 more.") != std::string::npos);
+
+    md = page({{"synth: WNS", 0.01, "ns"}, {"energy a pass: radio", 0.000165, "J", 0.000001}, {"energy: fft (pkg)", 12.5, "J", 0.1}, {"line coverage", 75, "%"}, {"bench: a | b", 1, "s"}, {"size: new", 0, "B"}},
+              {{"synth: WNS", -0.01, "ns"}, {"energy a pass: radio", 0.00018, "J", 0.000001}, {"energy: fft (pkg)", 10, "J", 0.1}, {"line coverage", 72.5, "%"}, {"bench: a | b", 2, "s"}, {"size: new", 8, "B"}});
+    const auto row = [&](const char* what, const char* line) { check(what, md.find(line) != std::string::npos ? std::string(line) : md, line); };
+    row("slack that fails now", "| synth: WNS | 0.01 ns | -0.01 ns | -200.0% | **worse** |");
+    row("microjoules", "| energy a pass: radio | 165 \xC2\xB5J | 180 \xC2\xB5J | +9.1% | **worse** |");
+    row("joules", "| energy: fft (pkg) | 12.5 J | 10 J | -20.0% | better |");
+    row("points", "| line coverage | 75 % | 72.5 % | -2.5 points | **worse** |");
+    row("a command with a pipe", "| bench: a \\| b | 1 s | 2 s | +100.0% | **worse** |");
+    row("from none", "| size: new | 0 B | 8 B | +8 | **worse** |");
+
+    // (Another unit is another number, not one 1,000 times the other.)
+    md = page({{"bench: x", 1, "ms"}}, {{"bench: x", 1000, "us"}});
+    row("another unit: gone", "| bench: x | 1 ms | - | gone | |");
+    row("another unit: new", "| bench: x | - | 1000 us | new | |");
 }
 
 static void test_fpga() {
@@ -400,10 +456,12 @@ int main() {
     const std::string dir = made;
     test_store(dir);
     test_last(dir);
+    test_spread(dir);
     test_git(dir);
     test_kinds();
     test_summary();
     test_digest();
+    test_digest_noise();
     test_again();
     test_environment();
     test_elsewhere(dir);

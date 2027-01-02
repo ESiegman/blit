@@ -12,6 +12,8 @@
 
 namespace blit {
 
+struct FeedMetric;  // (runfeed.hpp)
+
 struct RaplCount {
     std::string event;  // "power/energy-pkg/"
     double value = 0;   // per run (perf's mean over -r runs)
@@ -41,5 +43,11 @@ std::string rapl_script(const std::string& program, const std::string& args, int
 std::string rapl_why(const RaplMeasure& m);
 // before: the last measurement's run (empty: none).
 std::string rapl_markdown(const RaplMeasure& m, const std::string& name, const RaplRun& before, int repeats);
+
+// A run's joules as numbers kept at a commit, a domain each ("energy: fft
+// (pkg)" 12.5 "J", with perf's spread): what the machine drew, idle and all,
+// as the page's "Per run". None of a program that failed, nor of a counter
+// that read 0 (a virtual machine's).
+std::vector<FeedMetric> rapl_metrics(const RaplMeasure& m, const std::string& name);
 
 }  // namespace blit

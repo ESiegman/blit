@@ -1441,7 +1441,11 @@ took. RAPL measures the whole machine, so the idle reading is subtracted.
 The page shows, for each domain, the joules per run and their spread, the
 idle's share, the program's own share, and its mean power. When the same
 program was measured before, it also shows the change since then, so a
-change can be judged in joules as well as in time. Counting the whole
+change can be judged in joules as well as in time. Each domain's joules per
+run and their spread are kept at the commit checked out as well, unless the
+program failed, so ["What changed since the last
+commit"](build-and-test.md#what-changed-since-a-commit) lists them
+(`energy: app (pkg)`). Counting the whole
 machine needs `kernel.perf_event_paranoid` at 0 or lower, or root; when
 it isn't, the page says so. Virtual machines often expose the counters
 but read them as 0. (The script's parsing was tested with perf 7.0's own
@@ -1681,7 +1685,9 @@ times the last ones once more. The page then sets each command against its
 results at up to ten earlier commits, the newest of each, and says at the
 top, and in a message, when a command is slower than at the commit before.
 As the machine itself may be slower at another time, that has to be by more
-than twice what the command's runs usually vary by.
+than twice what the command's runs usually vary by ([the
+rule](build-and-test.md#when-a-number-has-changed) for every number kept by
+commit).
 It also says when the machine's power state was different then. The times
 are among the numbers of "What changed since the last commit" as well.
 **Show the last benchmark of commands** (`\` p L) opens the page again.

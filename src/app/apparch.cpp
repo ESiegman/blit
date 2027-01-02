@@ -1,7 +1,7 @@
 // The project's shape (archmodel.hpp reads it): what changes with the file
 // in front (a quiet line in the status bar), the pairs of files that change
-// together with no link between them, the folders' dependency structure
-// matrix, the code checked against a sketch of its architecture (a
+// together with no link between them, the dependency structure matrix
+// of its layers or folders, the code checked against a sketch of its architecture (a
 // reflexion model), the hotspot map (lines as area, commits as heat), and
 // Markdown's code references that no longer resolve, with decision
 // records (docs/adr) and the code that cites them. Each a Markdown report
@@ -50,7 +50,7 @@ struct ArchFeature::ArchUi {
     std::vector<std::pair<std::string, std::function<void()>>> after;  // (what waits for the reading, each with its folder)
     // What a report's blit-arch: links name.
     std::vector<std::vector<ArchDep>> cells;  // (the matrix's, r * n + c)
-    std::map<std::string, std::vector<ArchDep>> edges;  // (the reflexion's divergent edges, "A>B")
+    std::vector<std::pair<std::string, std::vector<ArchDep>>> edges;  // (the reflexion's listed arrows, each with its title)
     u64 arch_problems = 0, doc_problems = 0;
     u64 pic_doc = 0;
     std::string picture;
@@ -66,6 +66,7 @@ namespace {
 
 std::string leaf_of(const std::string& p) { return std::string(path_base(p)); }
 
+constexpr const char* kNoDeps = "No file of the project depends on another (no #include, import, call or instance between them)";
 constexpr const char* kReadingFiles = "Reading the project's files\xE2\x80\xA6";
 
 i64 arch_now() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
@@ -148,7 +149,7 @@ std::string ArchFeature::note(const std::string& path) {
 }
 
 // Writes a report and shows it in the preview.
-void ArchFeature::report(const std::string& name, const std::string& text) {
+void ArchFeature::report(const std::string& name, const std::string& text, u32 line) {
     const std::string* root = workspace_.open_folder();
     if (!root) return;
     const std::string dir = project_state(*root, "arch");
@@ -157,6 +158,9 @@ void ArchFeature::report(const std::string& name, const std::string& text) {
     const std::string path = dir + "/" + name + ".md";
     if (!fs_write(path, text, &err)) return status_.notify("Could not write " + path + ": " + err, 1);
     if (!panels_.open_report(path, nullptr)) return;
+    if (!line) return;
+    for (Doc* d : docs_.open_docs())  // (the preview follows the cursor in its source)
+        if (d->ed.path == path) d->ed.move_to(d->ed.buf.line_start(std::min<u64>(line, d->ed.buf.line_count() ? d->ed.buf.line_count() - 1 : 0)), false);
 }
 
 void ArchFeature::coupling_show() {
@@ -199,34 +203,10 @@ void ArchFeature::coupling_show() {
 void ArchFeature::dsm_show() {
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return status_.notify("The dependency matrix: a project folder on this machine", 1);
-    read_files(*root, [this](const std::vector<ArchFile>& files) -> std::function<void()> {
-        const std::vector<ArchDep> deps = arch_deps(files);
-        if (deps.empty()) return [this] { status_.notify("No file of the project depends on another (no #include, import, call or instance between them)", 1); };
-        std::vector<std::string> paths;
-        for (const ArchFile& f : files) paths.push_back(f.path);
-        const int depth = arch_depth(paths);
-        const ArchDsm m = arch_dsm(deps, depth);
-        const size_t n = m.names.size();
-        std::string md = "# Dependency structure matrix\n\nEach row's dependencies on each column (#includes, imports, calls, instances), by folder. In this order what is depended on comes before what depends on it, "
-                         "so dependencies fall below the diagonal; one above it is part of a cycle (marked \xE2\x86\xBB). Each number links to the dependencies behind it.\n\n|   | module |";
-        for (size_t c = 0; c < n; ++c) md += " " + std::to_string(c + 1) + " |";
-        md += "\n|---|---|";
-        for (size_t c = 0; c < n; ++c) md += "---|";
-        md += "\n";
-        u32 above = 0;
-        for (size_t r = 0; r < n; ++r) {
-            md += "| " + std::to_string(r + 1) + " | " + (m.cycle[r] >= 0 ? "**" + md_escape(m.names[r]) + "** \xE2\x86\xBB" : md_escape(m.names[r])) + " |";
-            for (size_t c = 0; c < n; ++c) {
-                if (r == c) md += " \xE2\x96\xA0 |";
-                else if (m.cells[r][c]) {
-                    md += " [" + std::to_string(m.cells[r][c]) + "](blit-arch:dsm:" + std::to_string(r * n + c) + ")" + (c > r ? " \xE2\x86\xBB" : "") + " |";
-                    above += c > r;
-                } else md += "   |";
-            }
-            md += "\n";
-        }
-        md += "\n" + std::to_string(n) + " modules, " + std::to_string(deps.size()) + " dependencies between files" + (above ? ", " + std::to_string(above) + " above the diagonal (in a cycle)" : ", no cycles") + ".\n";
-        return [this, md, cells = m.why] {
+    read_modules(*root, [this](const ArchModules& m, const std::vector<ArchFile>&) -> std::function<void()> {
+        if (m.deps.empty()) return [this] { status_.notify(kNoDeps, 1); };
+        const ArchDsm d = arch_dsm(m);
+        return [this, md = arch_matrix_page(m, d), cells = d.why] {
             ui().cells = cells;
             report("matrix", md);
         };
@@ -236,6 +216,7 @@ void ArchFeature::dsm_show() {
 void ArchFeature::reflexion_show() {
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return status_.notify("Checking the architecture: a project folder on this machine", 1);
+    if (rules_layers(*root)) return rules_reflexion(*root);  // (layers.toml says the parts and what may use what)
     std::string sketch_path, text;
     for (const char* c : {"docs/architecture.md", "docs/ARCHITECTURE.md", "ARCHITECTURE.md", "architecture.md", ".blit/architecture.md"})
         if (fs_read(*root + "/" + c, &text)) {
@@ -271,36 +252,42 @@ void ArchFeature::reflexion_show() {
     std::string why;
     if (!arch_sketch(text, &s, &why)) return status_.notify(leaf_of(sketch_path) + ": " + why, 1);
     read_files(*root, [this, s, root = *root, sketch_path](const std::vector<ArchFile>& files) -> std::function<void()> {
-        return [this, s, root, sketch_path, r = arch_reflexion(s, arch_deps(files))] { reflexion_draw(root, sketch_path, s, r); };
+        return [this, s, root, sketch_path, r = arch_reflexion(s, arch_deps(files))] { reflexion_draw(root, sketch_path, s, r, nullptr); };
     });
 }
 
-void ArchFeature::reflexion_draw(const std::string& root, const std::string& sketch_path, const ArchSketch& s, const ArchReflexion& r) {
+void ArchFeature::reflexion_draw(const std::string& root, const std::string& sketch_path, const ArchSketch& s, const ArchReflexion& r, const ArchModules* rules) {
     ArchUi& u = ui();
+    const std::string not_in = rules ? "not allowed" : "not in the sketch";
     u.edges.clear();
     std::vector<BuildProblem> problems;
     DiagramPage page;
     page.title = page.heading = "The architecture, checked";
-    page.diagrams.push_back({"", arch_reflexion_mermaid(s, r), {}, "Red: not allowed by the sketch \xC2\xB7 dotted: allowed, never used."});
+    page.diagrams.push_back({"", arch_reflexion_mermaid(s, r), {}, std::string(rules ? "Red: not allowed by layers.toml" : "Red: not allowed by the sketch") + " \xC2\xB7 dotted: allowed, never used."});
     for (const std::string& b : s.boxes) {  // (each part: what it may depend on, and what it does that it may not)
         std::string allowed, not_allowed;
         for (const auto& e : s.edges)
             if (e.first == b) allowed += (allowed.empty() ? "" : ", ") + e.second;
         for (const auto& [e, ds] : r.divergent)
             if (e.first == b) not_allowed += (not_allowed.empty() ? "" : ", ") + e.second + " (" + std::to_string(ds.size()) + ")";
-        page.nodes.push_back({0, b, b + ": may depend on " + (allowed.empty() ? std::string("nothing") : allowed) + (not_allowed.empty() ? "" : "; not in the sketch: " + not_allowed), {}, 0, -1});
+        page.nodes.push_back({0, s.id(b), b + ": may depend on " + (allowed.empty() ? std::string("nothing") : allowed) + (not_allowed.empty() ? "" : "; " + not_in + ": " + not_allowed) + (rules && rules->cycle_of(b) >= 0 ? " \xC2\xB7 in a cycle" : ""), {}, 0, -1});
     }
     std::string& md = page.details;
-    md = "# The architecture, checked\n\nThe sketch in " + md_file_link(leaf_of(sketch_path), sketch_path, 0) + " against the code.\n\n";
-    md += std::to_string(r.convergent.size()) + " as sketched, " + std::to_string(r.divergent.size()) + " not in the sketch, " + std::to_string(r.absent.size()) + " never used.\n\n";
+    md = "# The architecture, checked\n\n" + std::string(rules ? "The layers of " : "The sketch in ") + md_file_link(leaf_of(sketch_path), sketch_path, 0) + " against the code.\n\n";
+    md += std::to_string(r.convergent.size()) + (rules ? " as allowed, " : " as sketched, ") + std::to_string(r.divergent.size()) + " " + not_in + ", " + std::to_string(r.absent.size()) + " never used.\n\n";
+    auto listed = [&](const std::string& title, const std::pair<std::string, std::string>& e, const std::vector<ArchDep>& ds) {
+        md += "- **" + md_escape(e.first) + " \xE2\x86\x92 " + md_escape(e.second) + "**: [" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + "](blit-arch:edge:" + std::to_string(u.edges.size()) + ")";
+        for (size_t k = 0; k < ds.size() && k < 3; ++k) md += (k ? ", " : " (") + arch_line_link(root, ds[k].from, ds[k].line);
+        md += ds.size() > 3 ? ", \xE2\x80\xA6)\n" : ")\n";
+        u.edges.emplace_back(title + ": " + e.first + " \xE2\x86\x92 " + e.second, ds);
+    };
+    if (rules) md += arch_cycles_section(*rules) + "\n";
     if (!r.divergent.empty()) {
-        md += "## Not in the sketch\n\n";
+        const std::string title = rules ? "Not allowed" : "Not in the sketch";
+        md += "## " + title + "\n\n";
         for (const auto& [e, ds] : r.divergent) {
-            const std::string key = e.first + ">" + e.second;
-            u.edges[key] = ds;
-            md += "- **" + md_escape(e.first) + " \xE2\x86\x92 " + md_escape(e.second) + "**: [" + std::to_string(ds.size()) + (ds.size() == 1 ? " dependency" : " dependencies") + "](blit-arch:edge:" + key + ")";
-            for (size_t k = 0; k < ds.size() && k < 3; ++k) md += (k ? ", " : " (") + arch_line_link(root, ds[k].from, ds[k].line);
-            md += ds.size() > 3 ? ", \xE2\x80\xA6)\n" : ")\n";
+            listed(title, e, ds);
+            if (rules) continue;  // (in Problems as one types: apparchrules.cpp)
             for (const ArchDep& d : ds) {
                 BuildProblem b;
                 b.path = root + "/" + d.from, b.line = d.line, b.severity = 2;
@@ -311,19 +298,27 @@ void ArchFeature::reflexion_draw(const std::string& root, const std::string& ske
         }
         md += "\n";
     }
+    if (!r.excepted.empty()) {
+        md += "## Allowed as an exception\n\nAn `[[allow]]` of the rules lets these be; they close no cycle.\n\n";
+        for (const auto& [e, ds] : r.excepted) listed("Allowed as an exception", e, ds);
+        md += "\n";
+    }
     if (!r.absent.empty()) {
         md += "## Never used\n\n";
         for (const auto& e : r.absent) md += "- " + md_escape(e.first) + " \xE2\x86\x92 " + md_escape(e.second) + "\n";
         md += "\n";
     }
     if (!r.unmapped.empty()) {
-        md += "## In no part\n\nNo glob of the map matches these:\n\n";
+        md += rules ? "## In no layer\n\nNo layer's `files` match these:\n\n" : "## In no part\n\nNo glob of the map matches these:\n\n";
         for (size_t k = 0; k < r.unmapped.size() && k < 50; ++k) md += "- " + md_escape(r.unmapped[k]) + "\n";
     }
     if (!u.arch_problems) u.arch_problems = layout_.new_id();
-    build_.build_crashes(u.arch_problems, "Architecture", std::move(problems));
+    if (rules) build_.forget_problems(u.arch_problems);
+    else build_.build_crashes(u.arch_problems, "Architecture", std::move(problems));
     panels_.open_diagram(std::move(page));
-    status_.notify(r.divergent.empty() ? "The code keeps to the architecture's sketch" : std::to_string(r.divergent.size()) + (r.divergent.size() == 1 ? " dependency between parts is" : " dependencies between parts are") + " not in the sketch");
+    const std::string parts = rules ? "layers" : "parts";
+    status_.notify(r.divergent.empty() ? std::string(rules ? "The code keeps to the arrows between its layers" : "The code keeps to the architecture's sketch")
+                                       : std::to_string(r.divergent.size()) + (r.divergent.size() == 1 ? " dependency between " + parts + " is " : " dependencies between " + parts + " are ") + not_in);
 }
 
 void ArchFeature::link(const std::string& link) {
@@ -336,10 +331,11 @@ void ArchFeature::link(const std::string& link) {
         const size_t k = static_cast<size_t>(std::atoll(link.c_str() + 14));
         if (k < u.cells.size()) ds = u.cells[k];
         title = "Dependencies behind the cell";
+    } else if (link.starts_with("blit-arch:cuts:")) {
+        return cuts_show(std::atoi(link.c_str() + 15));
     } else if (link.starts_with("blit-arch:edge:")) {
-        const auto it = u.edges.find(link.substr(15));
-        if (it != u.edges.end()) ds = it->second;
-        title = "Not in the sketch: " + link.substr(15);
+        const size_t k = static_cast<size_t>(std::atoll(link.c_str() + 15));
+        if (k < u.edges.size()) title = u.edges[k].first, ds = u.edges[k].second;
     }
     if (ds.empty()) return status_.notify("Nothing behind it now: show the report again", 1);
     std::vector<ResultHit> hits;
