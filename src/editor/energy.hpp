@@ -19,6 +19,8 @@
 
 namespace blit {
 
+struct FeedMetric;  // (runfeed.hpp)
+
 struct EnergyRegion {
     int channel = 0;     // D0..D7
     std::string name;    // as the board names it ("D3" where it doesn't)
@@ -26,6 +28,7 @@ struct EnergyRegion {
     double high_us = 0;  // time spent high (passes' and one still under way)
     double uj = 0;       // energy while high
     double passes_uj = 0;  // of that, the passes' that ended (not one still under way)
+    double error_uj = -1;  // the standard error of one's mean energy, from how the passes differ (-1: fewer than two)
     double longest_us = 0, shortest_us = 0;
 };
 
@@ -68,6 +71,7 @@ private:
     // Energy of the passes that ended, and of the one under way so far: a
     // pass the recording stops in is not one of each's (mean) passes.
     std::array<double, 8> passes_uj_{}, open_uj_{};
+    std::array<double, 8> squares_{};  // (each ended pass's energy, squared)
 };
 
 // A recording's samples as CSV, read a piece at a time as EnergyReader does:
@@ -97,5 +101,9 @@ private:
 EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<std::string, 8>& names);
 // As a Markdown report.
 std::string energy_markdown(const EnergyReport& r, const std::string& what);
+// As numbers kept at a commit, none of which depends on how long it was
+// recorded: each region's joules a pass ("energy a pass: radio send" "J"),
+// or the mean power of a recording with no region ("power: the board" "W").
+std::vector<FeedMetric> energy_metrics(const EnergyReport& r);
 
 }  // namespace blit

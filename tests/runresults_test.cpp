@@ -83,7 +83,7 @@ static void test_old_form(const std::string& dir) {
     }
     const std::unique_ptr<StateDb> db = StateDb::open(path, project_state_schema(""), &why);
     if (!db) return check("opens", why, "");
-    check("version", db->version(), 5);
+    check("version", db->version(), 6);
     const std::vector<FeedRun> runs = feed_recent(*db, 10);
     check("its run is there", static_cast<i64>(runs.size()), 1);
     if (runs.empty()) return;

@@ -867,6 +867,12 @@ if(BLIT_DEV)
   target_link_libraries(blit_kernelkeep_test PRIVATE blit_agentcore Threads::Threads)
   add_test(NAME kernelkeep COMMAND blit_kernelkeep_test)
 
+  # The rule for a number that changed, and what every comparison by commit says (tests/numberchange_test.cpp).
+  add_executable(blit_numberchange_test tests/numberchange_test.cpp src/editor/benchres.cpp src/editor/cmdbench.cpp src/editor/fpgahistory.cpp
+                 src/editor/sourcestate.cpp src/editor/moduleuse.cpp src/editor/moduleuseyosys.cpp src/editor/fpgaresults.cpp)
+  target_link_libraries(blit_numberchange_test PRIVATE blit_core)
+  add_test(NAME numberchange COMMAND blit_numberchange_test)
+
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
   add_test(NAME patchfiles COMMAND blit_patchfiles_test)
