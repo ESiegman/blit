@@ -2693,8 +2693,8 @@ struct App::Features {
     Ppk2Feature ppk2{core, core, core, core, core, core, core};
     PowerFeature power{core, core, core, core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core, core, core, core};
-    OscilloscopeFeature oscilloscope{core, core, core, core, core};
-    RailsFeature rails{core, core, core, core, core, core};
+    OscilloscopeFeature oscilloscope{core, core, core, core, core, core};
+    RailsFeature rails{core, core, core, core, core, core, core};
     DevicesFeature device_list{core, core, core, core, core, core, core, core};
     FarmFeature board_farm{core, core, core, core, core, core};
     CanFeature can_bus{core, core, core, core, core, core};

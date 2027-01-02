@@ -526,7 +526,7 @@ static bool project_plan(const InstallHost& h, const std::string& key, const std
     std::string list, shown;
     for (const std::string& k : packages) list += " " + sh_quote(k), shown += (shown.empty() ? "" : " ") + k;
     if (!h.home.empty() && prefix.starts_with(h.home + "/")) prefix.replace(0, h.home.size(), "~");
-    p->froms.push_back(shown + " from PyPI, into " + (venv ? "the project's environment, " : "") + prefix);
+    p->froms.push_back("PyPI's " + shown + ", into " + (venv ? "the project's environment, " : "") + prefix);
     if (pip) p->steps.push_back({"python -m pip install " + shown, sh_quote(exe) + " -m pip install --disable-pip-version-check" + list, false});
     else p->steps.push_back({"uv pip install " + shown, "uv pip install --python " + sh_quote(exe) + list, false});
     p->programs.push_back(p->key);

@@ -259,7 +259,7 @@ def test_python_packages_offered_where_missed(t):
         got = run(t, "workdir:%s;frame;%s;messagewait:%s;frame;toastdump;toastclick;installwait;finddump;key:Return;installwait;installdump" % (t.path("p"), does, "cocotb is not installed on" if package == "cocotb" else "installed on"), t.path("p/" + file), cwd=t.path("p"))
         shown = [m for l in got.split(" ;; ") for m in l.split(" | ") if m.endswith(" [Install]") and not m.startswith("verilator is")]  # (the linter's, for the .v file)
         t.check(package + ": one message says so, with Install on it", [package in m.lower() and "installed on " + t.machine in m for m in shown] or got, [True])
-        t.check(package + ": where from, and where to, asked first", package + " from PyPI, into the project's environment, " in got and ">Install Not now" in got, True)
+        t.check(package + ": where from, and where to, asked first", "PyPI's " + package + ", into the project's environment, " in got and ">Install Not now" in got, True)
         t.check(package + ": installed", "%s on %s (installed)" % (package, t.machine) in got, True)
         t.check(package + ": by the project's own pip, and nothing else", log(t), "python -m pip install --disable-pip-version-check " + package)
         shutil.rmtree(t.path("p"))
@@ -268,12 +268,12 @@ def test_python_packages_offered_where_missed(t):
 def test_python_packages_where_to(t):
     python_project(t)
     key = "installplan:mutmut in " + t.path("p/.venv/bin/python")
-    t.check("the project's environment, by its pip", run(t, key), "from mutmut from PyPI, into the project's environment, @/p/.venv | python -m pip install mutmut")
+    t.check("the project's environment, by its pip", run(t, key), "from PyPI's mutmut, into the project's environment, @/p/.venv | python -m pip install mutmut")
     t.write("p/.venv/no-pip", "")
     got = run(t, key)
     t.check("an environment with no pip, and no uv: said", "has no pip, and there is no uv on " + t.machine in got, True)
     t.write("bin/uv", UV, 0o755)
-    t.check("by uv", run(t, key), "from mutmut from PyPI, into the project's environment, @/p/.venv | uv pip install mutmut")
+    t.check("by uv", run(t, key), "from PyPI's mutmut, into the project's environment, @/p/.venv | uv pip install mutmut")
     # The system's own Python takes none (PEP 668): another way where there is one, else what to do.
     got = run(t, "installplan:mutmut in python3")
     t.check("the system's Python: left alone", "no way: " in got and "is the system's own Python" in got and "python3 -m venv .venv" in got, True)
