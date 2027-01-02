@@ -1983,7 +1983,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_tclsession_test PRIVATE blit_core)
   add_test(NAME tclsession COMMAND blit_tclsession_test)
   # Clock domain crossings in yosys's netlist, and names in yosys's scripts (tests/cdc_test.cpp).
-  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/cdcsource.cpp src/editor/rtlwidth.cpp src/editor/accepted.cpp src/editor/acceptedmarks.cpp src/editor/misra.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdc_test PRIVATE blit_lsp blit_core)
   add_test(NAME cdc COMMAND blit_cdc_test)
   # A module as a schematic: which nets are stubs and by what name, a tri-state bus's drivers; a state machine's names (tests/schematic_test.cpp).
