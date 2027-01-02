@@ -42,6 +42,8 @@ struct NotebookCell;
 struct NotebookPage;
 struct PinnedCell;
 struct CellToDebug;
+struct DatabaseAsk;   // (kernelsql.hpp)
+struct DatabaseSaid;
 
 // What is done to a script's "# %%" cells (a notebook's, or any): run and
 // stay, run those above or from here down, insert, delete, move, split,
@@ -151,6 +153,9 @@ public:
     // on the machine of the file `of`, in a table: here, read where they
     // are. False: on another machine, to be asked of its kernel.
     bool rows_shown(const std::string& of, const std::string& path, const std::string& title);
+    // A SQL cell that names a database (kernelsql.hpp), for any that has cells.
+    void database_run(DatabaseAsk ask);
+    u64 database_rows(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows);
     // What MATLAB printed, its error or a figure, as Jupyter's JSON has an output ("" none).
     std::string matlab_output(const MatlabSaid& e) const;
     u64 variables_shown(const std::string& of, const std::string& json_line, u64 tab, std::function<void(const std::string&)> enter);
@@ -181,6 +186,8 @@ private:
     bool matlab_here(const Doc& d);  // a MATLAB script with %% sections (run in MATLAB, as a notebook's cells)
     bool matlab_begin(Doc& d);
     void matlab_said(u64 doc, u64 key, const MatlabSaid& e);
+    void database_begin(Doc& d);
+    void database_said(u64 doc, const std::stop_source& run, const DatabaseSaid& said);
     void value_shown(Doc& d, const std::string& json_line);
     void variables_shown(Doc& d, const std::string& csv);
     bool runs(const Doc& d);

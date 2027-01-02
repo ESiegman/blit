@@ -256,6 +256,11 @@ const Format* format_of(std::string_view path) {
 
 bool constraint_file(std::string_view path) { return format_of(path) != nullptr; }
 
+bool constraint_times(std::string_view path) {
+    const Format* f = format_of(path);
+    return f && f->read;
+}
+
 void constraints_read(const std::string& path, std::string_view text, Constraints* into) {
     const Format* f = format_of(path);
     if (!f) return;

@@ -75,6 +75,8 @@ struct App::BuildUi final : Builds::Host {
     bool front() override { return app.front_; }
     bool toolbar() override { return app.studio_on(); }
     std::string root() override { return app.build_root(); }
+    std::string run_elsewhere(const std::string& what) override { return app.run_elsewhere(what); }
+    std::string machine_refuses(const std::string& what, const std::string& root, bool down_only) override { return app.machine_refuses(what, root, down_only); }
     bool several_folders() override { return app.panel_has_extras(); }
     TaskVars vars() override { return app.build_vars(); }
     bool notify_runs() override { return app.cfg_.build_notify; }
@@ -210,9 +212,9 @@ struct App::BuildUi final : Builds::Host {
     void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) override { app.testing().output(task, key, results); }
     bool ran_there(const std::string& dir) override { return app.ran_there(dir); }
     void git_look() override { app.git().command("look", {}); }
-    std::vector<Job> jobs() override { return app.slurm().jobs_rows(); }
-    void job_follow(size_t i) override { app.slurm().job_follow(i); }
-    void job_cancel(size_t i) override { app.slurm().job_cancel(i); }
+    std::vector<BuildJobRow> jobs() override { return app.slurm().jobs_drawn(); }
+    void job_ask(const std::string& key, JobAsk what) override { app.slurm().job_ask(key, what); }
+    void jobs_again() override { app.slurm().jobs_again(); }
 };
 
 void App::build_create() { buildui_ = std::make_shared<BuildUi>(*this); }

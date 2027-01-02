@@ -78,7 +78,7 @@ std::vector<TimingPath> vivado(std::string_view text) {
             // ("Setup (Max at Slow Process Corner)", "Removal (Min at ...)"; with no clock "Max at ...")
             p->setup = !v.starts_with("Hold") && !v.starts_with("Removal") && !v.starts_with("Min");
         } else if (field(t, "Requirement:", &v)) {
-            if (!str_words(v).empty()) number(str_words(v)[0], &p->requirement);
+            p->has_requirement = !str_words(v).empty() && number(str_words(v)[0], &p->requirement);
         } else if (field(t, "Data Path Delay:", &v)) {
             const std::vector<std::string_view> w = str_words(v);
             if (!w.empty()) number(w[0], &p->delay);
@@ -178,7 +178,7 @@ std::vector<TimingPath> opensta(std::string_view text) {
             const double when = nums.empty() ? 0 : nums.back(), delay = nums.size() < 2 ? 0 : nums[nums.size() - 2];
             const std::string_view what = t.substr(static_cast<size_t>(w[i].data() - t.data()));
             if (at == kRequired) {
-                if (what.starts_with("clock ") && what.ends_with("edge)") && p->requirement == 0) p->requirement = when - launch;
+                if (what.starts_with("clock ") && what.ends_with("edge)") && !p->has_requirement) p->requirement = when - launch, p->has_requirement = true;
                 continue;
             }
             const auto ends_at = [&](const std::string& pin) { return pin.starts_with(p->to) && pin.size() > p->to.size() && pin[p->to.size()] == '/'; };
@@ -288,7 +288,7 @@ double period_of(const ClockEdge& from, const ClockEdge& to, double mhz) {
 // (A path that takes all its time has 0 left, whatever its delays' sum is rounded to.)
 void slack_from(TimingPath* p, double requirement) {
     if (!(requirement > 0)) return;
-    p->requirement = requirement;
+    p->requirement = requirement, p->has_requirement = true;
     if (p->has_slack) return;  // (the tool's own)
     const double left = requirement - p->delay;
     p->slack = std::abs(left) < 1e-6 ? 0 : left, p->has_slack = true;
@@ -462,6 +462,15 @@ std::vector<TimingPath> timing_paths(std::string_view text) {
     }
     std::ranges::stable_sort(out, timing_before);
     return out;
+}
+
+int timing_worst_of(const std::vector<TimingPath>& paths, bool setup, std::string_view clock) {
+    for (size_t i = 0; i < paths.size(); ++i) {  // (they come worst first)
+        const TimingPath& p = paths[i];
+        if (!p.timed || p.setup != setup) continue;
+        if (clock.empty() || p.group == clock || (p.group.starts_with(clock) && std::string_view(p.group).substr(clock.size()).starts_with(" ("))) return static_cast<int>(i);
+    }
+    return -1;
 }
 
 std::string timing_cell(std::string_view pin) {

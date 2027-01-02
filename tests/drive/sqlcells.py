@@ -9,6 +9,10 @@ that answers what blit's R code would. The buffers are real Arrow files, so
 the cases need pyarrow. The kernels' own code was tried with the real
 things: DuckDB, pandas, Polars, R. Which kernel runs a query is
 tests/kernelsql_test.cpp, a file read in place tests/arrowtable_test.cpp.
+
+A cell that names a database (-- blit: query ADDRESS) is run there instead,
+with no Python at all: on SQLite, on sql.py's stand-in for psql, and on a
+PostgreSQL server of the test's own where one is installed.
 """
 
 import glob
@@ -18,8 +22,10 @@ import re
 import sys
 import time
 
+import celltools
 import data
 import noterun
+import sql
 from noterun import DUMP, at, cell, cells, kernels, read, run
 
 DUCK = r'''
@@ -279,3 +285,192 @@ def test_notebook(t):
         outs = [c["outputs"] for c in json.load(f)["cells"]]
     t.check("its rows", ["<td style=\"text-align: right;\">8</td>" in "".join(outs[1][0]["data"]["text/html"]), "".join(outs[1][1]["text"])] if len(outs[1]) == 2 else outs[1], [True, "2 rows × 1 column, kept as twice\n"])
     t.check("used in the next cell", "".join(outs[2][0]["text"]) if outs[2] else outs, "[6, 8]\n")
+
+
+def db_cell(address, query, fence="sql"):
+    return "```%s\n-- blit: query %s\n%s\n```\n\n" % (fence, address, query)
+
+
+def notebook(t, name, *codes):
+    """A notebook of these code cells: its path."""
+    code = [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": s} for s in codes]
+    return t.write("Notes/" + name, json.dumps({"cells": code, "metadata": {}, "nbformat": 4, "nbformat_minor": 5}))
+
+
+def outs(path):
+    """What is saved under each of a notebook's cells: a table's text, a stream's, an error's."""
+    with open(path) as f:
+        cs = [c for c in json.load(f)["cells"] if c["cell_type"] == "code"]
+    return ["".join("".join(o.get("text", "") or o.get("data", {}).get("text/plain", "") or o.get("evalue", "")) + "\n" for o in c["outputs"]) for c in cs]
+
+
+def on_each(t, address, env, ask, name, missing):
+    """Rows, several statements, a write, an error and the cells after it, in
+    a note and in a notebook, and a column completed in both: what every
+    database does."""
+    ordered = "SELECT c.name, count(*) AS n FROM people p JOIN cities c ON c.id = p.city_id GROUP BY c.name ORDER BY c.name"
+    p = noterun.setup(t, db_cell(address, ordered) + db_cell(address, "INSERT INTO cities VALUES (4, 'Bonn');\nSELECT count(*) AS n FROM cities")
+                      + db_cell(address, "UPDATE people SET score = 1 WHERE id < 3") + db_cell(address, "SELECT 1;\nSELECT nme FROM cities") + db_cell(address, "SELECT 2 AS two"))
+    out = run(t, "command:Run all the cells;" + DUMP + ";asked", p, env=env)
+    text = read(p)
+    t.check("a note: the rows under the cell", cell(text, "sql", 0), "```output md run:X\n| name | n |\n| --- | ---: |\n| Oslo | 1 |\n| Paris | 1 |\n| Rome | 2 |\n```\n```output\n3 rows × 2 columns\n```\n")
+    t.check("several statements: the last one's", cell(text, "sql", 1), "```output md run:X\n| n |\n| ---: |\n| 4 |\n```\n```output\n1 row × 1 column\n```\n")
+    t.check("rows changed: how many", cell(text, "sql", 2), "```output run:X\n2 rows changed\n```\n")
+    t.check("asked before each that writes, and of no other", ["\n".join(out).count(w) for w in ("on %s? It writes to the database." % name, "UPDATE people SET score = 1", "ORDER BY c.name")], [1, 1, 0])
+    t.check("and done", (ask("SELECT count(*) FROM cities"), ask("SELECT count(*) FROM people WHERE score = 1")), ("4", "2"))
+    t.check("an error: its line, in the database's words, and what ran before it", ["%s, line 3: %s" % (name, missing) in cell(text, "sql", 3), "1 statement before it ran" in cell(text, "sql", 3)], [True, True])
+    t.check("the cell after it: not run", cell(text, "sql", 4), "")
+    t.check("no kernel started", [k for k in kernels(out) if not k.startswith("database none ")], [])
+
+    q = notebook(t, "db.ipynb", "%%sql\n-- blit: query " + address + "\n" + ordered, "%%sql\n-- blit: query " + address + "\nDELETE FROM cities WHERE id = 4",
+                 "%%sql\n-- blit: query " + address + "\nSELECT nme FROM cities", "%%sql\n-- blit: query " + address + "\nSELECT 2 AS two")
+    out = t.once("frame;command:Run all the cells;nbwait;frame;nbkernel;save;asked", q, env=env)
+    got = outs(q)
+    t.check("a notebook: the same", got[:2], ["name   n\nOslo   1\nParis  1\nRome   2\n3 rows × 2 columns\n\n", "1 row changed\n\n"])
+    t.check("its error, and the cell after it", ("%s, line 3: %s" % (name, missing) in got[2], got[3]), (True, ""))
+    t.check("its write asked about, and done", ("DELETE FROM cities WHERE id = 4" in "\n".join(out), ask("SELECT count(*) FROM cities")), (True, "3"))
+
+    typed = "key:End;text: p.;frame;compdump"
+    p = t.write("Notes/Typed.md", "Text\n\n" + db_cell(address, "SELECT 1 FROM people p WHERE"))
+    # (Not by Down: a long address wraps, and a row is not a line.)
+    out = run(t, "vim:/WHERE<CR>;settle;sqldump;" + typed, p, env=env)
+    t.check("a note's cell: its columns completed", [x.split()[0] for x in out[-1].split(" | ")], ["id", "name", "score", "city_id"])
+    q = notebook(t, "typed.ipynb", "x = 1", "%%sql\n-- blit: query " + address + "\nSELECT 1 FROM people p WHERE")
+    out = t.once("frame;vim:/WHERE<CR>;settle;sqldump;" + typed, q, env=env)
+    t.check("a notebook's: the same", [x.split()[0] for x in out[-1].split(" | ")], ["id", "name", "score", "city_id"])
+
+
+def asker(t, path):
+    return lambda q: str(sql.rows(t, path, q)[0][0])
+
+
+def test_on_sqlite(t):
+    noterun.setup(t)
+    p = sql.sqlite(t, "Notes/shop.db")
+    on_each(t, "shop.db", None, asker(t, p), "shop.db", "no such column: nme")
+
+
+def test_through_psql(t):
+    noterun.setup(t)
+    env, address = sql.fake_psql(t)
+    on_each(t, address, env, asker(t, env["FAKE_PG"]), "shop on shop.example", 'column "nme" does not exist')
+    with open(env["FAKE_PG"] + ".args") as f:
+        t.check("what reads is asked read only", "default_transaction_read_only" in f.read(), True)
+    # One that the database says writes, and one that takes too long.
+    p = noterun.setup(t, db_cell(address, "SELECT nextval('s') AS n") + db_cell(address, "SELECT 5 AS five") + db_cell(address, "SELECT pg_sleep(60)"))
+    out = run(t, at(2) + ";command:Run the cell and stay;" + DUMP + ";asked", p, env=env)
+    t.check("a SELECT the database says writes: asked about, then run", ("PostgreSQL says it writes to the database." in "\n".join(out), "| 7 |" in cell(read(p), "sql", 0)), (True, True))
+    script = "%s;command:Run the cell and stay;settle:500;command:Interrupt the kernel;noterunwait;%s;command:Run the cell and stay;"
+    run(t, script % (on(p, "SELECT pg_sleep(60)"), on(p, "SELECT 5 AS five")) + DUMP, p, env=env, timeout=50)
+    t.check("one interrupted, and the next run", ("interrupted" in cell(read(p), "sql", 2), "| 5 |" in cell(read(p), "sql", 1)), (True, True))
+    q = notebook(t, "slow.ipynb", "%%sql\n-- blit: query " + address + "\nSELECT pg_sleep(60)")
+    t.once("frame;command:Run all the cells;settle:500;command:Interrupt the kernel;nbwait;frame;save", q, env=env, timeout=50)
+    t.check("a notebook's interrupted", "interrupted" in outs(q)[0], True)
+
+
+def test_on_postgres(t):
+    noterun.setup(t)
+    s = sql.Server(t)
+    try:
+        s.ask(sql.CITIES)
+        on_each(t, s.address, None, s.ask, "postgres", 'column "nme" does not exist')
+    finally:
+        s.stop()
+
+
+def test_a_write_refused(t):
+    # Cancelled: nothing is done, what the cell gave before stays, and the
+    # cells run with it do not run.
+    p = noterun.setup(t, db_cell("shop.db", "SELECT count(*) AS n FROM cities") + db_cell("shop.db", "SELECT 3 AS three"))
+    db = sql.sqlite(t, "Notes/shop.db")
+    run(t, at(2) + ";command:Run the cell and stay;" + DUMP, p)
+    before = read(p).replace("SELECT count(*) AS n FROM cities", "DELETE FROM cities")
+    with open(p, "w") as f:
+        f.write(before)
+    out = run(t, "answer:no;command:Run all the cells;" + DUMP + ";asked;toastdump", p)
+    t.check("asked", "every row is deleted" in "\n".join(out) or "DELETE FROM cities" in "\n".join(out), True)
+    t.check("said", "Not run: it writes to shop.db" in "\n".join(out), True)
+    t.check("nothing done, nothing changed in the note", (sql.rows(t, db, "SELECT count(*) FROM cities"), read(p)), ([(3,)], before))
+    q = notebook(t, "no.ipynb", "%%sql\n-- blit: query shop.db\nDELETE FROM cities", "%%sql\n-- blit: query shop.db\nSELECT 1")
+    t.once("frame;answer:no;command:Run all the cells;nbwait;frame;save", q)
+    t.check("a notebook: the same", (sql.rows(t, db, "SELECT count(*) FROM cities"), outs(q)), ([(3,)], ["", ""]))
+
+
+def test_another_machine_not_asked(t):
+    # A note of a folder that is not trusted: the cursor in its cell does not
+    # ask another machine's database for its tables. Running the cell does.
+    noterun.setup(t)
+    env, address = sql.fake_psql(t)
+    env["BLIT_TRUST_PROJECTS"] = "1"
+    p = t.write("clone/c.md", db_cell(address, "SELECT name FROM cities"))
+    log = env["FAKE_PG"] + ".args"
+    out = run(t, at(3) + ";settle;sqldump", p, env=env)
+    t.check("not asked by itself", (out[-1], os.path.exists(log)), ("sql cell: PostgreSQL shop on shop.example", False))
+    out = run(t, at(3) + ";command:Run the cell and stay;noterunwait;sqldump", p, env=env)
+    t.check("once the cell has been run there: it is", (out[-1], os.path.exists(log)), ("sql cell: PostgreSQL shop on shop.example 2 tables", True))
+
+
+def test_a_name_refused(t):
+    p = noterun.setup(t, "```sql\n-- blit: as few\n-- blit: query shop.db\nSELECT 1\n```\n")
+    sql.sqlite(t, "Notes/shop.db")
+    out = run(t, at(4) + ";command:Run the cell and stay;" + DUMP + ";toastdump", p)
+    t.check("a name for a database's rows: why not", ("rows stay under its cell" in "\n".join(out), cell(read(p), "sql", 0)), (True, ""))
+
+
+def test_beside_a_language_server(t):
+    # A notebook that Python's server completes: the SQL cell's words are its
+    # database's, the Python cell's the server's.
+    celltools.setup(t)
+    t.write("Notes/.root", "")
+    sql.sqlite(t, "Notes/shop.db")
+    q = notebook(t, "served.ipynb", "x = 1", "%%sql\n-- blit: query shop.db\nSELECT 1 FROM people p WHERE")
+    b = t.blit(q)
+    b("frame;lspwait;vim:/WHERE<CR>;key:End;settle;sqldump")
+    first = b("text: p.;lspwait;frame;compdump")[-1]
+    t.check("typed in the SQL cell: the database's columns", [x.split()[0] for x in first.split(" | ")], ["id", "name", "score", "city_id"])
+    asked = b("key:Escape;frame;key:ctrl+space;lspwait;frame;compdump")[-1]
+    t.check("asked for there: the same", [x.split()[0] for x in asked.split(" | ")], ["id", "name", "score", "city_id"])
+    there = b("key:Escape;frame;vim:/x = 1<CR>;key:End;key:Return;text:al;lspwait;frame;compdump")[-1]
+    t.check("in the Python cell: the server's", "alpha" in there, True)
+
+
+def test_between_the_kernel_s(t):
+    # Between a notebook's Python cells: each in its turn, and a kernel's
+    # restart leaves no cell of it running.
+    noterun.setup(t)
+    sql.sqlite(t, "Notes/shop.db")
+    q = notebook(t, "mixed.ipynb", "x = 20\nprint('a')", "%%sql\n-- blit: query shop.db\nSELECT count(*) AS n FROM people", "print(x + 1)")
+    out = t.once("frame;command:Run all the cells;nbwait;frame;nbcells;save;command:Close the tab;frame;nbwait", q)
+    t.check("each in its turn", outs(q), ["a\n\n", "n\n4\n1 row × 1 column\n\n", "21\n\n"])
+    with open(q) as f:
+        t.check("the kernel counts its own", [c["execution_count"] for c in json.load(f)["cells"]], [1, None, 2])
+    env, address = sql.fake_psql(t)
+    q = notebook(t, "slow.ipynb", "print('a')", "%%sql\n-- blit: query " + address + "\nSELECT pg_sleep(60)", "print('b')")
+    out = t.once("frame;command:Run all the cells;settle:1500;command:Restart the kernel;nbwait;frame;nbcells;save", q, env=env, timeout=50)
+    t.check("restarted while one runs on a database: that one ended too, the next not run", (outs(q)[1:], [l for l in out if "[*]" in l]), (["", ""], []))
+
+
+def test_all_its_rows(t):
+    p = noterun.setup(t, db_cell("shop.db", "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 300) SELECT n FROM c"))
+    sql.sqlite(t, "Notes/shop.db")
+    show = "command:Show the value at the cursor;tablewait;frame;tabledump"
+    out = run(t, at(3) + ";command:Run the cell and stay;noterunwait;frame;" + show + ";save", p)
+    t.check("20 under the cell, every one in a table", ("300 rows × 1 column" in cell(read(p), "sql", 0) or read(p), any("300 rows 1 cols" in l for l in out) or out), (True, True))
+    q = notebook(t, "all.ipynb", "%%sql\n-- blit: query shop.db\nWITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 300) SELECT n FROM c")
+    out = t.once("frame;command:Run all the cells;nbwait;frame;vim:/SELECT<CR>;" + show, q)
+    t.check("a notebook's too", any("300 rows 1 cols" in l for l in out) or out, True)
+
+
+def test_out_of_date_on_a_database(t):
+    # A cell that writes changed: those that read the same database are out
+    # of date, not one on another, nor Python's. What wrote before this blit
+    # began is not done again for one that reads.
+    p = noterun.setup(t, "```python\nx = 1\n```\n\n" + db_cell("shop.db", "INSERT INTO cities VALUES (4, 'Bonn')") + db_cell("shop.db", "SELECT count(*) AS n FROM cities") + db_cell("other.db", "SELECT 1 AS one") + "```python\nprint(x)\n```\n")
+    db = sql.sqlite(t, "Notes/shop.db")
+    sql.sqlite(t, "Notes/other.db")
+    run(t, "command:Run all the cells;" + DUMP, p)
+    t.check("the cells ran in their order", "| 4 |" in cell(read(p), "sql", 1), True)
+    out = run(t, on(p, "SELECT count(*) AS n FROM cities") + ";key:End;text: WHERE id > 1;command:Run the stale cells;" + DUMP, p)
+    t.check("the reading cell alone run again", (sql.rows(t, db, "SELECT count(*) FROM cities"), "| 3 |" in cell(read(p), "sql", 1)), ([(4,)], True))
+    out = run(t, on(p, "INSERT INTO cities VALUES (4, 'Bonn')") + ";key:End;text:,(5,1);frame;noterundump:cells", p)
+    t.check("the writing one changed: it and the one that reads what it wrote", len([l for l in cells(out) if " stale" in l]), 2)

@@ -62,6 +62,15 @@ struct PrintFaces {
 };
 PrintFaces print_faces(const std::string& family);
 
+// The families installed that code can be set in, by name: scalable, and
+// every letter as wide as the next (measured, not as the font says of
+// itself: some good ones do not). Each can be FontSpec's family. It opens a
+// face of each family, so call it off the main thread; any thread may.
+std::vector<std::string> mono_families();
+// Whether two names are one family's, as FontSpec's family is looked for:
+// "Victor Mono" and "VictorMono".
+bool same_family(std::string_view a, std::string_view b);
+
 struct FontSpec {
     std::string family;             // family name or a font file path; empty = a system monospace font
     std::string style = "Regular";  // "Italic", "Medium", "Bold Italic", ...

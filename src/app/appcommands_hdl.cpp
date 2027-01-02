@@ -59,6 +59,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     // SystemVerilog verification (appsv.cpp).
     cmds.own("Choose the simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_pick(); }).needs |= kNeedHdl;
     cmds.own("Edit the simulation configurations", {}, [this] { sv().config_edit(); }).needs |= kNeedHdl;
+    cmds.own("New simulation configuration\xE2\x80\xA6", {}, [this] { sv().config_new(); }).needs |= kNeedHdl;
     cmds.own_main("Run the simulation\xE2\x80\xA6", {}, [this] { sv().run_ask(); }, kNeedHdl);
     cmds.own("Debug the simulation line by line\xE2\x80\xA6", {}, [this] { sim_debug().ask(); }).needs |= kNeedHdl;
     cmds.own("Step to the next clock edge", {}, [this] { sim_debug().step_clock(); }).needs |= kNeedHdl;
@@ -140,6 +141,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Show the interrupt latency", {}, [this] { custom_insns().latency(); });
     cmds.own("Show what the build reads", {}, [this] { design_graphs().sources(); }).needs |= kNeedHdl;
     cmds.own("Show what the constraints cover", {}, [this] { design_graphs().constraints(); }).needs |= kNeedFpga;
+    cmds.own("Constrain a clock\xE2\x80\xA6", {}, [this] { design_graphs().constrain_clock(); }).needs |= kNeedFpga;
     cmds.own("Show the VIO probes", {}, [this] { ila().show(true); }).needs |= kNeedFpga;
     cmds.own_main("Run the HLS C simulation", {}, [this] { hls().step(0); }, kNeedHls);
     cmds.own("Run HLS synthesis", {}, [this] { hls().step(1); }).needs |= kNeedHls;

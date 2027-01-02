@@ -556,6 +556,7 @@ are show.
 | Choose a theme… | `\ft` |  |  | Lists the colour themes and shows each as you move through them. |
 | Open the settings screen's overrides (overrides.conf) | `\fYo` |  |  | Opens the file where the settings screen keeps what you change. |
 | Show active profiles | `\fYp` |  |  | Lists the setting profiles and whether each applies now. |
+| Save this look as a profile… | `\fYs` |  |  | Saves the theme, font and text size as they are now under a name, for a display or a time of day. |
 | Open this machine's own settings (machines/NAME.lua) | `\fYm` |  |  | Opens your settings for the machine the working folder is on, made if there are none. |
 | Start a temporary session | `\fYt` |  |  | Makes what you map, set and make with : from now on temporary, over everything else. |
 | End the temporary session | `\fYe` |  |  | Takes out all that was mapped, set and made since the temporary session started. |
@@ -570,6 +571,7 @@ are show.
 | Duplicate the file | `\f:d` |  |  | Copies the file in front, or what is chosen in Files, beside itself under a free name. |
 | Rename the file… | `\f:n` |  |  | Renames the file in front, or moves it when you type a path. |
 | Open the project's private settings (.blit/local.lua) | `\fL` |  |  | Opens the project's own settings that git ignores. |
+| Open a project settings file… | `\f*` |  |  | Lists every file blit reads from the .blit folder, present, absent or broken, and opens one or makes it from a template. |
 | Trust this folder | `\fT` |  |  | Lets this folder's own settings, scripts and tasks run. |
 | Stop trusting this folder | `\fy` |  |  | No longer lets this folder's own settings, scripts and tasks run. |
 | Extract the archive chosen in Files to… | `\fa` |  |  | Unpacks the archive chosen in the Files tab, or a part of it. |
@@ -1174,7 +1176,8 @@ are show.
 | Freeze a live result at a run… | `\NF` |  |  | Keeps the embedded result at the cursor on one run you pick. |
 | Edit this note's properties… | `\NE` |  |  | Shows what the note's front matter says as fields, to change, add to or take out. |
 | Insert a query of the notes… | `\NQ` |  |  | Puts a list of matching notes or tasks in the note, which keeps itself current. |
-| Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it. |
+| Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it, or as one of its own profiles says if it has any. |
+| Export to HTML | `\N5` |  |  | Writes the Markdown file or note in front as one HTML page beside it, and leaves the document unchanged. |
 | Export the note as a Jupyter notebook… | `\NX` |  |  | Writes the note as a `.ipynb`: its text, its cells and what they gave. |
 | Import a Jupyter notebook as a note… | `\NJ` |  |  | Makes a note of the notebook in front, or of one you choose: its text, its cells and what they gave, in order. |
 | Export with a profile… | `\NW` |  |  | Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one. |
@@ -1616,6 +1619,7 @@ are show.
 | Show the VIO probes | `\hvv` |  |  | Shows the VIO's inputs in the FPGA and sets its outputs. |
 | Show what the build reads | `\hv<` |  |  | Draws the source files and constraints that the design's build reads. |
 | Show what the constraints cover | `\hv>` |  |  | Shows which clocks and ports each timing constraint applies to. |
+| Constrain a clock… | `\hv+` |  |  | Writes the speed of a clock no constraint covers into its constraint file, from the board or as you type it. |
 | Trigger on one event after another… | `\hvS` |  |  | Edits an ILA trigger that waits for one event, then another. |
 | Run the HLS C simulation | `\hvj` |  |  | Runs the HLS function's C testbench. |
 | Run HLS synthesis | `\hvy` |  |  | Makes RTL from the C or C++ function with Vitis HLS. |
@@ -1670,6 +1674,7 @@ are show.
 | Read the schematic from Vivado | `\h$v` |  |  | Has the Tcl console's Vivado write the netlist that the schematic is drawn from. |
 | Show Targets | `\hT` | `Cmd+Option+G` | `Ctrl+Alt+G` | Opens the Targets tab: what the project's build systems can build and run. |
 | Look for targets again | `\hN` |  |  | Asks the build systems for their targets again. |
+| Switch to the open file's target | `\h>` |  |  | Chooses the target the open file belongs to, which the toolbar names beside what Run does; for a file on another machine, asks for the folder there. |
 | Stop plotting the tab's numbers | `\hX` |  |  | Ends the plot of the serial port's numbers. |
 | Save the plot's numbers as CSV… | `\hZ` |  |  | Saves the numbers plotted from the port as a CSV file. |
 | Stop the board's RTT server | `\hJ` |  |  | Ends the server that reads the board's RTT channels. |
@@ -1694,6 +1699,7 @@ are show.
 | Show the serial port as a sequence diagram | `\hiq` |  |  | Draws the lines sent to and from the serial port as a sequence diagram. |
 | Choose the simulation configuration… | `\huc` |  |  | Chooses which simulation the run commands use. |
 | Edit the simulation configurations | `\huC` |  |  | Opens the file that describes the project's simulations. |
+| New simulation configuration… | `\huN` |  |  | Asks for the simulator, a name and the top module, and adds a configuration that is then the one in use. |
 | Run the simulation… | `\hur` |  |  | Runs the simulation chosen, with a test and a seed. |
 | Debug the simulation line by line… | `\huL` |  |  | Runs the Verilog or VHDL simulation in a debugger, with breakpoints and stepping. |
 | Profile the simulation (Verilator) | `\huo` |  |  | Shows which lines of the design take the most time to simulate. |
@@ -1952,6 +1958,7 @@ are show.
 | Record a profile of the Profile tab's program | `\pr` |  |  | Runs the program and records where it spends its time. |
 | Record a memory profile of the Profile tab's program | `\pm` |  |  | Records what memory the program allocates, and where. |
 | Run the program with a live heap map… | `\ph` |  |  | Runs a program with blit's allocator and draws every block it holds, by address, while it runs. |
+| Compare with another heap map… | `\pd` |  |  | Shows who holds more or less memory than in another kept run of a live heap map. |
 | Record a profile of the Profile tab's program's waiting | `\pw` |  |  | Records where the program waits: on locks, files, the network or sleep. |
 | Attach the profiler to a running program… | `\pa` |  |  | Records a profile of a program that is already running. |
 | Profile with Coz: which lines would speed the program up (causal profiling)… | `\pC` |  |  | Finds the lines whose speed would matter most to the whole program, with Coz. |
@@ -2094,6 +2101,8 @@ are show.
 | Fetch the build's files from the project's machine | `\Rf` |  |  | Copies the remote build's files that changed to this machine. |
 | Choose which files a remote build sends back | `\RF` |  |  | Opens the file that says what a remote build copies here, and when. |
 | Slurm: An interactive allocation… | `\Ra` |  |  | Asks Slurm for an interactive allocation and opens a terminal in it. |
+| HTCondor: Submit the file as a job | `\RJ` |  |  | Submits the submit description in front to HTCondor. |
+| Show the batch jobs | `\Rj` |  |  | Lists every Slurm and HTCondor job of yours on the file's machine in the Build tab, to follow its log, cancel it or open its node. |
 | Open a job's node… | `\Rn` |  |  | Lists the machines you can open, the nodes of your running batch jobs first. |
 | Open a WSL distribution… | `\RL` |  |  | Lists the machines you can open, a Windows machine's Linux distributions first. |
 | Keep a token in the keychain… | `\Rt` |  |  | Keeps a server's token in the system's keychain, for the tools that need it. |
@@ -2119,6 +2128,7 @@ are show.
 |---|---|---|---|---|
 | Distraction-free mode (on or off) | `\uz` |  |  | Fills the screen with the text alone. |
 | Presentation mode (on or off) | `\up` |  |  | Hides all but the text and makes it larger, for showing to others. |
+| Choose a font… | `\uY` |  |  | Lists the monospace fonts installed and shows the text in each as you move through them. |
 | Preview beside the file (Markdown, a notebook, or an SVG's picture) | `\uv` | `Cmd+Shift+V` | `Ctrl+Alt+V` | Shows the finished page beside the text, and keeps it up to date. |
 | Preview in place of the file (on or off) | `\uV` | `Cmd+Option+V` | `Ctrl+Alt+Shift+V` | Shows the finished page in the file's own place, or the text again. |
 | Run the state machine | `\um` |  |  | Steps through a Mermaid state diagram, event by event. |

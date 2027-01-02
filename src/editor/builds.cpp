@@ -26,6 +26,7 @@
 #include <cstring>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <unordered_map>
 
@@ -550,6 +551,8 @@ struct Builds::State {
         u32 count = 0;  // a heading's: its tasks
     };
     std::vector<Row> rows;
+    std::vector<BuildJobRow> jobs;  // (the batch jobs its rows are, as last drawn)
+    const BuildJobRow* job_chosen() const;  // (the row chosen's; null: it is no job's)
     u32 sel = 0, top = 0;
     u32 body = 0;  // the rows of tasks the tab last had room for
     // The Run button, where it was drawn, and what its cells were made from.
@@ -643,6 +646,14 @@ bool is_job(int task) { return task <= kJobRow; }
 size_t job_of(int task) { return static_cast<size_t>(kJobRow - task); }
 bool option_row(int task) { return task == kTypeRow || task == kTargetRow || task == kEnvRow || task == kOptionsRow || task == kMesonTypeRow || task == kMesonTargetRow; }
 bool choosable(int task) { return task >= 0 || option_row(task) || is_job(task); }
+
+}  // namespace
+
+const BuildJobRow* Builds::State::job_chosen() const {
+    return sel < rows.size() && is_job(rows[sel].task) && job_of(rows[sel].task) < jobs.size() ? &jobs[job_of(rows[sel].task)] : nullptr;
+}
+
+namespace {
 
 // A CMake task's command with the build type and target chosen: a
 // configure given -DCMAKE_BUILD_TYPE (and, where a build is all it does, a
@@ -1071,6 +1082,29 @@ bool Builds::build_ready_for(const std::string& root) {
     return u.looked && u.root == root;
 }
 
+std::string Builds::run_refused(const std::string& what, bool waits, bool starts) {
+    const State& u = *s_;
+    if (std::string why = host_.run_elsewhere(what); !why.empty()) return why;
+    const std::string root = host_.root();
+    if (waits)
+        if (std::string why = host_.machine_refuses(what, root, true); !why.empty()) return why;
+    if (build_ready_for(root) || (waits && (!starts || u.tasks.empty()))) return {};
+    std::string why = host_.machine_refuses(what, root, false);
+    return !why.empty() ? why : "Still reading the tasks of " + root.substr(root.rfind('/') + 1) + (what.empty() ? std::string() : ": " + what + " did not start");
+}
+
+const BuildTask* Builds::build_current(bool known) const {
+    const State& u = *s_;
+    if ((!u.looked && !known) || u.root != host_.root()) return nullptr;
+    const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& t) { return task_key(t) == u.current; });
+    return it == u.tasks.end() ? nullptr : &*it;
+}
+
+std::string Builds::build_ran_in() const {
+    const State::Run* const r = s_->run_of(s_->doc);
+    return r ? r->dir : std::string();
+}
+
 bool Builds::build_has_matlab() const {
     return s_->looked && !is_remote(s_->root) && std::ranges::any_of(s_->tasks, [](const BuildTask& t) { return t.system == "MATLAB" || !t.matlab.empty(); });
 }
@@ -1145,6 +1179,11 @@ bool Builds::python_put(BuildTask* t, std::function<void()> then) {
 void Builds::build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) {
     State& u = *s_;
     const std::string root = host_.root();
+    if (const std::string why = host_.run_elsewhere(what); !why.empty()) {
+        host_.notify(why, 1);
+        if (no) no(why);
+        return;
+    }
     if ((!u.looked || u.root != root) && !is_remote(root) && !(u.looking && is_remote(u.looking_at))) build_settle();
     // (One waits already, for a build or for what it needs: that one goes on,
     // and this is not put in its place, whose build may be another's.)
@@ -1604,6 +1643,7 @@ int Builds::default_task() {
 }
 
 void Builds::build_default() {
+    if (const std::string why = run_refused("the build"); !why.empty()) return host_.notify(why, 1);
     const int at = default_task();
     if (at < 0) {
         host_.notify("Nothing here builds: the Build tab lists what this folder has", 1);
@@ -1617,6 +1657,19 @@ void Builds::build_default() {
 // A task of the Build tab's (-1: the one the Run button runs).
 void Builds::build_run(int index, const std::string& chosen) {
     State& u = *s_;
+    // (The tasks known may still be another folder's, and its machine out of
+    // reach: nothing of that folder is run in this one's place. A row is
+    // found again by its name where the folder was read meanwhile.)
+    const BuildTask* const row = index >= 0 && static_cast<size_t>(index) < u.tasks.size() ? &u.tasks[static_cast<size_t>(index)] : nullptr;
+    const std::string key = row ? task_key(*row) : std::string(), name = row ? row->name : std::string("Run");
+    if (const std::string why = run_refused(name); !why.empty()) return host_.notify(why, 1);
+    if (row) {
+        const auto it = std::ranges::find_if(u.tasks, [&](const BuildTask& t) { return task_key(t) == key; });
+        index = it == u.tasks.end() ? -1 : static_cast<int>(it - u.tasks.begin());
+        if (index < 0) return host_.notify(name + " is no task of this folder", 1);
+    } else if (u.tasks.empty()) {
+        if (const std::string why = host_.machine_refuses(name, u.root, false); !why.empty()) return host_.notify(why, 1);
+    }
     if (index < 0)
         for (size_t i = 0; i < u.tasks.size(); ++i)
             if (task_key(u.tasks[i]) == u.current) index = static_cast<int>(i);
@@ -2137,6 +2190,9 @@ std::string Builds::clean_task(const BuildTask& t) {
 
 void Builds::run_clean(int index, const std::string& chosen) {
     State& u = *s_;
+    const std::string was = u.root;
+    if (const std::string why = run_refused("the clean run"); !why.empty()) return host_.notify(why, 1);
+    if (u.root != was) return host_.notify("The folder's tasks were read again: choose the one to run clean", 1);  // (`index` was another folder's)
     if (index < 0 || static_cast<size_t>(index) >= u.tasks.size()) return;
     const BuildTask t = u.tasks[static_cast<size_t>(index)];
     if (t.service) return host_.notify(t.name + " goes on running: a task that needs it can be run in a clean environment", 1);
@@ -3076,6 +3132,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     u.drawn_rows.clear();
     u.drawn_shown.clear();
 #endif
+    const std::string job = u.job_chosen() ? u.job_chosen()->key : std::string();  // (chosen still, wherever its row is now)
     u.rows.clear();
     u.body = 0;
     size_t heading = 0;
@@ -3112,12 +3169,14 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         u.rows.push_back({static_cast<int>(i), t.name, 0});
     }
     // The batch jobs, under the tasks.
-    const std::vector<Host::Job> jobs = host_.jobs();
-    if (!jobs.empty()) {
-        u.rows.push_back({-1, "Jobs", static_cast<u32>(jobs.size())});
-        for (size_t i = 0; i < jobs.size(); ++i) u.rows.push_back({kJobRow - static_cast<int>(i), jobs[i].id, 0});
+    u.jobs = host_.jobs();
+    for (size_t i = 0; i < u.jobs.size(); ++i) {
+        if (i == 0 || u.jobs[i].on != u.jobs[i - 1].on) heading = u.rows.size(), u.rows.push_back({-1, job_heading(u.jobs[i]), 0});
+        ++u.rows[heading].count;
+        if (u.jobs[i].key == job) u.sel = static_cast<u32>(u.rows.size());
+        u.rows.push_back({kJobRow - static_cast<int>(i), u.jobs[i].id, 0});
     }
-    if (u.tasks.empty() && jobs.empty()) {
+    if (u.tasks.empty() && u.jobs.empty()) {
         if (looking) {
             put(box, font, 1, 0, "Looking at " + fit_text(where, cols > 12 ? cols - 12 : 1, true) + "\xE2\x80\xA6", ink::kMuted);
             return;
@@ -3154,16 +3213,16 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     }
     // At the bottom, the keys: on one line where they fit, else on two (the
     // second said more briefly where the panel is narrow).
-    Hint keys[2] = {{"Enter", "run"}, {"Space", "make it the Run button's task"}};
-    if (u.sel < u.rows.size() && is_job(u.rows[u.sel].task)) keys[0] = {"Enter", "follow its log"}, keys[1] = {"Delete", "cancel it"};
+    std::vector<Hint> keys = {{"Enter", "run"}, {"Space", "make it the Run button's task"}};
+    if (const BuildJobRow* j = u.job_chosen()) keys = job_row_keys(*j, cols, font);
     if (const State::Run* going = u.sel < u.rows.size() && u.rows[u.sel].task >= 0 ? u.running_of(task_key(u.tasks[static_cast<size_t>(u.rows[u.sel].task)])) : nullptr; going && going->lasting) keys[1] = {"Delete", "stop it"};
     std::string brief;
     u32 foot = 1;
     if (hints_width(keys, font) > cols) {
         foot = 2;
-        if (hints_width({keys + 1, 1}, font) > cols) {
+        if (keys.size() == 2 && hints_width(std::span(keys).subspan(1), font) > cols) {
             if (keys[1].first == std::string_view("Space")) keys[1].second = "choose for the Run button";
-            if (hints_width({keys + 1, 1}, font) > cols) keys[1].second = brief = fit_text(keys[1].second, cols > 6 ? cols - 6 : 1);
+            if (hints_width(std::span(keys).subspan(1), font) > cols) keys[1].second = brief = fit_text(keys[1].second, cols > 6 ? cols - 6 : 1);
         }
     }
     // The chosen row: a task (the Run button's, after the folder was looked at).
@@ -3192,15 +3251,11 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
             put(box, font, y, 2, row.text, ink::kError);
             continue;
         }
-        if (is_job(row.task)) {  // a batch job: its id, its state (squeue's short form), its name
-            const Host::Job& j = jobs[job_of(row.task)];
-            u32 c = put(box, font, y, 2, j.id, ink::kText);
-            const bool bad = j.state == "F" || j.state == "CA" || j.state == "TO" || j.state == "OOM" || j.state == "NF" || j.state == "BF";
-            if (c + 1 < cols) c = put(box, font, y, c + 1, j.state, bad ? ink::kError : j.state == "R" || j.state.ends_with(" R") ? ink::kAccent : ink::kMuted);
-            if (c + 2 < cols && !j.name.empty()) put(box, font, y, c + 1, fit_text(j.name, cols - c - 1), ink::kMuted);
+        if (is_job(row.task)) {  // a batch job
+            [[maybe_unused]] const std::string said = job_row_draw(box, font, y, u.jobs, job_of(row.task));
 #if BLIT_DEV
-            u.drawn_rows.push_back(j.id + " " + j.state + " " + j.name);
-            u.drawn_shown.push_back(j.id + " " + j.state + " " + j.name);
+            u.drawn_rows.push_back(job_row_text(u.jobs[job_of(row.task)]));
+            u.drawn_shown.push_back(said);
 #endif
             if (u.top + r == u.sel) light_row(box, y, focused);
             continue;
@@ -3301,20 +3356,21 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     if (foot == 1) {
         put_hints(box, font, rows - 1, 0, keys);
     } else if (rows > 3) {
-        put_hints(box, font, rows - 2, 0, {keys, 1});
-        put_hints(box, font, rows - 1, 0, {keys + 1, 1});
+        put_hints(box, font, rows - 2, 0, std::span(keys).first(1));
+        put_hints(box, font, rows - 1, 0, std::span(keys).subspan(1));
     }
 }
 
 void Builds::build_panel_click(int row, int col, const SDL_MouseButtonEvent& b) {
     (void)col;
     State& u = *s_;
-    if (b.button != SDL_BUTTON_LEFT || row < 2 || static_cast<u32>(row - 2) >= u.body) return;
+    if (row < 2 || static_cast<u32>(row - 2) >= u.body) return;
     const u32 i = u.top + static_cast<u32>(row - 2);
-    if (i >= u.rows.size() || !choosable(u.rows[i].task)) return;
+    if (i >= u.rows.size() || !choosable(u.rows[i].task) || (b.button != SDL_BUTTON_LEFT && !(b.button == SDL_BUTTON_RIGHT && is_job(u.rows[i].task)))) return;
     u.sel = i;
-    if (is_job(u.rows[i].task)) {  // a batch job: chosen, and its log followed with a second click
-        if (b.clicks >= 2) host_.job_follow(job_of(u.rows[i].task));
+    if (const BuildJobRow* j = u.job_chosen()) {  // a batch job: chosen, its log followed with a second click; the right button: what there is to do with it
+        if (b.button == SDL_BUTTON_RIGHT) host_.job_ask(j->key, JobAsk::kMenu);
+        else if (b.clicks >= 2) host_.job_ask(j->key, JobAsk::kLog);
         ++c_.gen;
         host_.redraw();
         return;
@@ -3336,10 +3392,12 @@ bool Builds::build_panel_key(const SDL_KeyboardEvent& k) {
     const bool cmd = k.mod & kPrimaryMod;
     if (cmd && k.key == SDLK_R) {  // the folder looked at again
         build_changed();
+        host_.jobs_again();
         ++c_.gen;
         return true;
     }
     if (cmd || u.rows.empty()) return false;
+    const BuildJobRow* const job = u.job_chosen();
     const u32 n = static_cast<u32>(u.rows.size());
     auto step = [&](int by) {
         u32 at = u.sel < n ? u.sel : 0;
@@ -3366,13 +3424,17 @@ bool Builds::build_panel_key(const SDL_KeyboardEvent& k) {
             break;
         case SDLK_DELETE:
         case SDLK_BACKSPACE:
-            if (u.sel < n && is_job(u.rows[u.sel].task)) host_.job_cancel(job_of(u.rows[u.sel].task));
+            if (job) host_.job_ask(job->key, JobAsk::kCancel);
             else if (const State::Run* r = u.sel < n && u.rows[u.sel].task >= 0 ? u.running_of(task_key(u.tasks[static_cast<size_t>(u.rows[u.sel].task)])) : nullptr) build_stop_run(r->doc);
             else return false;
             break;
+        case SDLK_N:
+            if (!job) return false;
+            host_.job_ask(job->key, JobAsk::kNode);
+            break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (u.sel < n && is_job(u.rows[u.sel].task)) host_.job_follow(job_of(u.rows[u.sel].task));
+            if (job) host_.job_ask(job->key, JobAsk::kLog);
             else if (u.sel < n && u.rows[u.sel].task >= 0) build_run(u.rows[u.sel].task);
             else if (u.sel < n && choosable(u.rows[u.sel].task)) build_option(u.rows[u.sel].task);
             break;
@@ -3555,6 +3617,7 @@ void Builds::build_of_file() {
         const std::string file = host_.vars().file;
         if (file.empty()) return host_.notify("Build the target of a file: a saved file of a CMake or Meson project", 1);
         if (u.owning) return;
+        if (const std::string why = run_refused("the build of " + file.substr(file.rfind('/') + 1)); !why.empty()) return host_.notify(why, 1);
         std::string host, there;
         if (!split_remote(u.root, &host, &there)) there = u.root;
         // The task that builds: the one of the folder nearest the file, then the chosen one, then the first.

@@ -319,9 +319,11 @@ for a project in its state folder, `~/.local/state/blit`
 (`$XDG_STATE_HOME`; `~/Library/Application Support/blit` on a Mac):
 `projects/NAME-HASH/`, named for the project's folder and a hash of its
 whole path, holds its kept profiles, benchmark results, kept builds, ILA
-captures, wave views, GPU dumps and captures, and the files [a build on
+captures, GPU dumps and captures, and the files [a build on
 another machine sent back](remote.md#files-a-build-sends-back). Nothing of that is written
-into the project, so there is nothing to keep out of git.
+into the project, so there is nothing to keep out of git. `state.db` beside
+`projects/` has what blit keeps of files wherever they are: undo histories,
+and how you left a [wave](hdl.md#waves), table or trace tab.
 
 Older blits kept these in the project's own `.blit/` folder. Where that
 folder is there already (`.blit/profiles`, `.blit/bench`, ...), blit goes on
@@ -331,6 +333,22 @@ another machine keeps it in its `.blit/` there. `.blit/run.json`,
 `.blit/tasks.json`, `.blit/sync.toml`, `.blit/init.lua` and `.blit/env` are the project's own
 settings, written by you, and stay where they are. `blit --doctor` prints
 the folders and, for the folder it is started in, its state folder.
+
+### The project's settings files
+
+"Open a project settings file…" (`\f*`) lists every file blit reads from
+the project's `.blit` folder, with what it is for, and says whether each is
+present, absent or broken:
+
+- Enter on one that is present opens it.
+- One that is broken is at the top. What is wrong is said under it, and
+  Enter opens it at that line, where the line is known.
+- One that is absent is made first, from a template to fill in, and then
+  opened. A file that is there already is never written over.
+
+Files in the folders `.blit/translators`, `rules`, `instruments`, `triggers`
+and `refactors` are listed too, where there are any. Nothing in a file is
+run to list it: a Lua script is only parsed.
 
 ### Environment variables
 

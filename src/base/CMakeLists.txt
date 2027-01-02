@@ -13,6 +13,7 @@ add_library(blit_base STATIC
   entities.cpp
   escapes.cpp
   json.cpp
+  jsonedit.cpp
   mainqueue.cpp
   match.cpp
   mdtext.cpp

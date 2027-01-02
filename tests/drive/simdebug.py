@@ -140,6 +140,16 @@ def test_cannot(t):
     t.check("nvc", any("nvc has no way to stop at a line of the sources: breakpoints and steps need another simulator (GHDL for VHDL)" in l for l in out) or out, True)
     out = run(t, "workdir:%s;command:Step to the next clock edge;settle" % p, p + "/counter.vhd")
     t.check("no simulation debugged", said(out)[-1:], ["No simulation is being debugged: \"Debug the simulation line by line…\" starts one"])
+    # The one you chose is the one debugged, though the file's default is another.
+    with open(p + "/.blit/sim.json") as f:
+        config = json.load(f)
+    with open(p + "/.blit/sim.json", "w") as f:
+        json.dump({"configs": [{**config["configs"][0], "name": "first", "simulator": "xcelium"}, *config["configs"]]}, f)
+    nvc = "nvc has no way to stop at a line"
+    out = run(t, "workdir:%s;key:F5;debugwait:idle;settle;debugdump" % p, p + "/counter.vhd")
+    t.check("the file's default", any(nvc in l for l in out), False)
+    out = run(t, "workdir:%s;command:Choose the simulation configuration…;frame;text:count;frame;key:Return;settle;key:F5;debugwait:idle;settle;debugdump" % p, p + "/counter.vhd")
+    t.check("the chosen one", any(nvc in l for l in out) or out, True)
     os.remove(p + "/.blit/sim.json")
     out = run(t, "workdir:%s;command:Debug the simulation line by line…;settle" % p, p + "/counter.vhd")
     t.check("no configuration", said(out)[-1:], ["no .blit/sim.json: \"Edit the simulation configurations\" makes one"])

@@ -322,9 +322,37 @@ static void sql() {
     check("SQL that uses one cell: that alone", due(says, 2, false), "0 2 ");
 }
 
+// SQL on a database: none of the kernels', and after those cells alone that
+// write to the same one.
+static void databases() {
+    const std::string text =
+        "```python\ndf = 1\n```\n\n"                                                  // 0
+        "```sql\n-- blit: query shop.db\nINSERT INTO t VALUES (1)\n```\n\n"          // 1
+        "```sql\n-- blit: query shop.db\nSELECT * FROM t\n```\n\n"                   // 2
+        "```sql\n-- blit: query other.db\nSELECT * FROM t\n```\n\n"                  // 3
+        "```sql\nSELECT * FROM df\n```\n\n"                                          // 4
+        "```sql\n-- blit: query shop.db\nSELECT count(*) FROM t\n```\n\n"            // 5
+        "```python\ndf\n```\n\n"                                                     // 6
+        "```sql\n<<db>>\nSELECT 1\n```\n\n```sql name=db\n-- blit: query shop.db\n```\n";  // 7, 8
+    const std::vector<NoteRunCell> cells = note_run_cells(text);
+    std::string kernels, above;
+    for (size_t k = 0; k < cells.size(); ++k) {
+        kernels += (k ? ", " : "") + cells[k].kernel + " " + std::to_string(cells[k].nth);
+        above += (k ? " | " : "") + std::to_string(k) + ":";
+        for (const size_t c : note_run_above(cells, k)) above += " " + std::to_string(c);
+    }
+    check("where each runs", kernels, "python 1, sql shop.db 1, sql shop.db 2, sql other.db 1, sql 1, sql shop.db 3, python 2, sql shop.db 4, sql shop.db 5");
+    check("what each depends on", above, "0: | 1: | 2: 1 | 3: | 4: 0 | 5: 1 | 6: 0 | 7: 1 | 8: 1");
+    check("a database is none of the kernels with data frames; its cells' language",
+          std::to_string(note_database("sql shop.db")) + std::to_string(note_database("sql")) + std::to_string(note_frames("sql shop.db")) + std::to_string(note_frames("sql")) + " " + note_cell_language("sql shop.db") + " " +
+              note_cell_language("python"),
+          "1001 sql python");
+}
+
 int main() {
     kernels();
     sql();
+    databases();
     saved();
     parts();
     uses();

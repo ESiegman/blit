@@ -3,7 +3,8 @@
 // GPU's memory at the cursor of a trace (gpumemory.hpp): a few lines of
 // text at the top (what heap it is, how much is held, how broken up its free
 // room is, who keeps growing), the map under them, and under that everyone
-// who holds memory, in the map's colours.
+// who holds memory, in the map's colours. A program's, kept with its run as
+// it ended (appheapkept.cpp), has a tab of its own once it is opened again.
 //
 // The program runs in a terminal, its allocator keeping its blocks in a file
 // it shares (heapshare.h), which a worker reads four times a second while
@@ -26,7 +27,9 @@
 #include <utility>
 
 #include "amount.hpp"
+#include "appheapkept.hpp"
 #include "doc.hpp"
+#include "finishedruns.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "gpumemory.hpp"
@@ -77,6 +80,9 @@ struct Drawn {
 }  // namespace
 
 struct HeapMapFeature::Tab {
+    enum Of : u8 { kProgram, kBoard, kTrace, kKept };
+    explicit Tab(Of what) : of(what) {}
+    Of of;
     u64 doc = 0;
     const char* title = "";
     std::shared_ptr<const HeapView> view;
@@ -116,24 +122,28 @@ struct HeapMapFeature::Tab {
 // A program run with blit's allocator, and what its reader keeps from one
 // read to the next (one read at a time, each on a worker).
 struct HeapMapFeature::Program {
-    struct Reader {
-        HeapTrend trend;
-        std::shared_ptr<const HeapNames> named;  // (what the last view was told with)
-    };
-    std::shared_ptr<Tab> tab = std::make_shared<Tab>();
-    std::string dir, command;
+    std::shared_ptr<Tab> tab = std::make_shared<Tab>(Tab::kProgram);
+    std::shared_ptr<HeapMapRun> run;  // (null: none begun, or its tab closed)
+    std::string command;
     bool running = false;   // (its command, in the terminal)
     int status = 0;
     long pid = 0;           // the process on the map (0: the first with a heap)
     std::vector<std::pair<long, std::string>> processes;
-    std::shared_ptr<Reader> reader = std::make_shared<Reader>();
+    std::shared_ptr<HeapReader> reader = std::make_shared<HeapReader>();
     std::shared_ptr<const HeapNames> names = std::make_shared<HeapNames>();
     size_t frames = 0;      // (those asked for a name)
     std::string to_name;    // (those to ask for)
     bool naming = false, reading = false, done = false;
     std::string missing;    // what names the lines is not installed
     u64 next = 0;           // (when it is read again)
-    u64 run = 0, turn = 0;  // (counted: what is said of the last run, or read of another process, is dropped)
+    u64 turn = 0;           // (counted: what is read of the last run, or of another process, is dropped)
+};
+
+// A kept one opened again.
+struct HeapMapFeature::Kept {
+    std::shared_ptr<Tab> tab = std::make_shared<Tab>(Tab::kKept);
+    std::string path;
+    std::shared_ptr<const HeapKeptMap> map;
 };
 
 struct HeapMapFeature::Board {
@@ -143,7 +153,7 @@ struct HeapMapFeature::Board {
         std::string why;                 // (mu)
         u64 gen = 0;                     // (mu)
     };
-    std::shared_ptr<Tab> tab = std::make_shared<Tab>();
+    std::shared_ptr<Tab> tab = std::make_shared<Tab>(Tab::kBoard);
     RtosLayout layout;
     RtosMemory memory;
     HeapTrend trend;
@@ -161,7 +171,7 @@ struct HeapMapFeature::Board {
 
 // A trace's memory as it was at the trace tab's cursor, which it follows.
 struct HeapMapFeature::Trace {
-    std::shared_ptr<Tab> tab = std::make_shared<Tab>();
+    std::shared_ptr<Tab> tab = std::make_shared<Tab>(Tab::kTrace);
     u64 of = 0;  // the trace's tab
     std::shared_ptr<const TraceIndex> ix;
     std::shared_ptr<const GpuUse> use;
@@ -174,10 +184,12 @@ struct HeapMapFeature::Trace {
 };
 
 HeapMapFeature::HeapMapFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame, BuildAccess& build, DebugAccess& debug, PerfAccess& perf)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame), build_(build), debug_(debug), perf_(perf) {}
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame), build_(build), debug_(debug), perf_(perf), keeper_(std::make_unique<HeapKept>(docs, panels, tasks, status, workspace, debug)) {
+    finished_runs().maker("heap map", {.again = [this](const FeedRun& r) { run(r.cmd, r.dir); }, .open = [this](const FeedRun&, const RunFile& f) { open_kept(f.path); }});
+}
 
 HeapMapFeature::~HeapMapFeature() {
-    if (program_) program_forget();
+    if (program_) keeper_->leave(program_->run);
 }
 
 std::vector<std::shared_ptr<HeapMapFeature::Tab>> HeapMapFeature::tabs() const {
@@ -185,6 +197,7 @@ std::vector<std::shared_ptr<HeapMapFeature::Tab>> HeapMapFeature::tabs() const {
     if (program_) out.push_back(program_->tab);
     if (board_) out.push_back(board_->tab);
     if (trace_) out.push_back(trace_->tab);
+    for (const Kept& k : kept_) out.push_back(k.tab);
     return out;
 }
 
@@ -202,7 +215,7 @@ std::shared_ptr<HeapMapFeature::Tab> HeapMapFeature::on_show_at(float x, float y
 
 bool HeapMapFeature::busy() const {
     const auto drawing = [](const Tab& t) { return t.drawing || t.refill || (t.w > 0 && t.drawn_turn != t.want.turn); };
-    return busy_ > 0 || (program_ && drawing(*program_->tab)) || (board_ && (board_->reading || drawing(*board_->tab))) || (trace_ && (trace_->reading || drawing(*trace_->tab)));
+    return busy_ > 0 || keeper_->busy() || std::ranges::any_of(kept_, [&](const Kept& k) { return drawing(*k.tab); }) || (program_ && drawing(*program_->tab)) || (board_ && (board_->reading || drawing(*board_->tab))) || (trace_ && (trace_->reading || drawing(*trace_->tab)));
 }
 
 // ---------------------------------------------------------------- a program
@@ -222,34 +235,31 @@ void HeapMapFeature::run_ask() {
     });
 }
 
-// The files of a run let go (a process still running keeps its own until it ends).
-void HeapMapFeature::program_forget() {
-    if (program_->dir.empty()) return;
-    for (const std::string& f : heap_files(program_->dir)) (void)::unlink(f.c_str());
-    (void)::rmdir(program_->dir.c_str());
-}
-
 void HeapMapFeature::run(const std::string& command, const std::string& cwd) {
     std::string err;
     const std::string library = alloc_library(&err);
     if (library.empty()) return status_.notify("No live heap map: " + err, 1);
     const std::string* const open = workspace_.open_folder();
     const std::string root = open ? *open : workspace_.default_workdir();
-    if (program_) program_forget();
+    const std::shared_ptr<HeapMapRun> run = keeper_->begin(root, command, cwd, &err);
+    if (!run) return status_.notify("No live heap map: " + err, 1);
+    if (program_) program_known(), keeper_->leave(program_->run);
     else program_ = std::make_shared<Program>();
     Program& p = *program_;
-    const u64 run = ++p.run;
     ++p.turn;
-    p.dir = project_state(root, "heap") + "/" + std::to_string(::getpid()) + "-" + std::to_string(run);
-    if (!fs_mkdirs(p.dir, &err)) return status_.notify("No live heap map: " + err, 1);
+    p.run = run;
     p.command = command, p.running = true, p.status = 0, p.pid = 0, p.done = false, p.reading = false, p.naming = false, p.next = 0, p.frames = 0;
     p.processes.clear(), p.to_name.clear(), p.missing.clear();
-    p.reader = std::make_shared<Program::Reader>(), p.names = std::make_shared<HeapNames>();
+    p.reader = std::make_shared<HeapReader>(), p.names = std::make_shared<HeapNames>();
     // (Set for what is run, in a shell of its own: a program the shell
     // starts gets them on a Mac too, where env would drop them.)
-    const std::string cmd = "(export " + std::string(kAllocPreload) + "=" + sh_word(library) + " BLIT_HEAP_DIR=" + sh_word(p.dir) + "; " + command + "\n)";
-    tasks_.run_command(cwd.empty() ? root : cwd, cmd, "Heap map: " + command.substr(0, 60), [this, run](int status) {
-        if (!program_ || program_->run != run) return;
+    const std::string cmd = "(export " + std::string(kAllocPreload) + "=" + sh_word(library) + " BLIT_HEAP_DIR=" + sh_word(run->dir) + "; " + command + "\n)";
+    finished_runs().by_line(cmd);  // (its entry in Recent runs is the map's, not a terminal's)
+    tasks_.run_command(run->cwd, cmd, "Heap map: " + command.substr(0, 60), [this, run](int status) {
+        const bool here = program_ && program_->run == run;  // (else its tab shows another run by now)
+        if (here) program_known();
+        keeper_->over(run, status);
+        if (!here) return;
         program_->running = false, program_->status = status, program_->next = 0;
         status_.redraw();
     });
@@ -261,6 +271,13 @@ void HeapMapFeature::run(const std::string& command, const std::string& cwd) {
     if (Doc* const d = panels_.view_open(&t.doc, t.title)) d->no_minimap = true;
     t.text.clear();
     fill(t);
+}
+
+// What the reads so far have told goes with the run, to be kept with its map
+// (until it has ended: a worker has it from then on).
+void HeapMapFeature::program_known() {
+    const Program& p = *program_;
+    if (p.run && p.running) p.run->pid = p.pid, p.run->names = p.names, p.run->reader = p.reader;
 }
 
 void HeapMapFeature::program_read() {
@@ -275,7 +292,7 @@ void HeapMapFeature::program_read() {
         std::vector<std::pair<long, std::string>> processes;
         u64 took = 0;
     };
-    tasks_.job([this, turn = p.turn, dir = p.dir, chosen = p.pid, running = p.running, frames = p.frames, names = p.names, reader = p.reader](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, turn = p.turn, dir = p.run->dir, chosen = p.pid, running = p.running, frames = p.frames, names = p.names, reader = p.reader](std::stop_token) -> std::function<void()> {
         auto r = std::make_shared<Read>();
         const u64 began = now_ns();
         std::string path;
@@ -294,6 +311,7 @@ void HeapMapFeature::program_read() {
             HeapRaw raw;
             if (heap_file_read(dir + "/" + std::to_string(r->pid) + ".heap", &raw, &r->why)) {
                 r->view = std::make_shared<HeapView>(heap_file_view(raw, *names));
+                std::lock_guard lock(reader->mu);
                 if (reader->named && reader->named != names) reader->trend.renamed(heap_file_view(raw, *reader->named), *r->view);
                 reader->named = names;
                 r->view->ended = raw.head.ended || !running || !alive(r->pid);
@@ -353,6 +371,36 @@ void HeapMapFeature::program_named() {
             now.next = 0, now.done = false;
         };
     });
+}
+
+// ---------------------------------------------------------------- one kept
+
+void HeapMapFeature::open_kept(const std::string& path) {
+    if (const auto k = std::ranges::find(kept_, path, &Kept::path); k != kept_.end() && panels_.tab_open(k->tab->doc)) return docs_.show_doc(k->tab->doc);
+    keeper_->read(path, [this, path](const std::shared_ptr<const HeapKeptMap>& m) {
+        Kept k;
+        k.path = path, k.map = m;
+        Tab& t = *k.tab;
+        t.title = "Kept heap map";
+        t.state = "kept " + heap_when(m->started) + (m->how.empty() ? "" : kDot + m->how);
+        Doc* const d = panels_.view_open(&t.doc, t.title);
+        if (!d) return;
+        d->no_minimap = true;
+        kept_.push_back(k);
+        show(t, std::shared_ptr<const HeapView>(m, &m->view));
+    });
+}
+
+// The map in front held against another kept one of the project's.
+void HeapMapFeature::compare() {
+    const Tab* const t = front();
+    if (t && t->of == Tab::kKept) {
+        const auto k = std::ranges::find(kept_, t, [](const Kept& x) { return x.tab.get(); });
+        return keeper_->choose({std::shared_ptr<const HeapView>(k->map, &k->map->view), k->map->command, k->map->how, k->map->started}, k->path, workspace_.build_root());
+    }
+    if (!t || t->of != Tab::kProgram || !t->view || !program_->run) return status_.notify("A program's heap map is what is compared: run it with one, or open one kept in Recent runs (o)");
+    const Program& p = *program_;
+    keeper_->choose({t->view, p.command, p.running ? "still running" : p.status ? "exit status " + std::to_string(p.status) : "", p.run->started}, p.run->kept_as(p.pid), p.run->root);
 }
 
 // ---------------------------------------------------------------- the board
@@ -579,13 +627,19 @@ void HeapMapFeature::trace_step(int by) {
 // ---------------------------------------------------------------- the page
 
 void HeapMapFeature::tick() {
+    keeper_->tick();
+    std::erase_if(kept_, [&](const Kept& k) {
+        if (panels_.tab_open(k.tab->doc) || k.tab->drawing) return false;
+        if (k.tab->image && k.tab->device == frame_.renderer().device_generation()) frame_.renderer().image_drop(k.tab->image);
+        return true;
+    });
     if (program_) {
         Program& p = *program_;
-        if (p.tab->doc && !panels_.tab_open(p.tab->doc) && !p.running && !p.reading) program_forget(), p.dir.clear(), p.done = true;
+        if (p.tab->doc && !panels_.tab_open(p.tab->doc) && !p.running && !p.reading) keeper_->leave(std::exchange(p.run, nullptr)), p.done = true;
         const bool shown = p.tab->doc && panels_.tab_open(p.tab->doc);
         const u64 now = now_ns();
         // (Not on show, once a second: whose share grows is told from all of its run.)
-        if (shown && !p.done && !p.reading && now >= p.next + (panels_.on_show(p.tab->doc) ? 0 : 3 * kSecond / 4)) program_read();
+        if (shown && p.run && !p.done && !p.reading && now >= p.next + (panels_.on_show(p.tab->doc) ? 0 : 3 * kSecond / 4)) program_read();
     }
     if (board_ && board_->tab->doc) board_live();
     if (trace_ && trace_->tab->doc && panels_.on_show(trace_->tab->doc)) trace_read();
@@ -638,7 +692,7 @@ void HeapMapFeature::fill(Tab& t) {
         text += s;
         rows.push_back(group);
     };
-    const bool of_board = board_ && &t == board_->tab.get(), of_trace = trace_ && &t == trace_->tab.get(), of_program = !of_board && !of_trace;
+    const bool of_board = t.of == Tab::kBoard, of_trace = t.of == Tab::kTrace, of_program = t.of == Tab::kProgram, of_kept = t.of == Tab::kKept;
     const LiveRegs* const regs = of_board ? &debug_.board_regs() : nullptr;
     if (!t.view) {
         line(t.title, kAccentStyle);
@@ -667,7 +721,7 @@ void HeapMapFeature::fill(Tab& t) {
         if (of_board && !board_->why.empty()) line(board_->why, kFaultStyle);
         if (of_board && regs->running && regs->how.empty()) line("Not live: " + regs->why_not, kMutedStyle);
         if (of_program && !program_->missing.empty()) line("No source lines: " + not_installed(program_->missing, ""), kMutedStyle);
-        line("+ - zoom" + std::string(kDot) + "0 all of it" + kDot + (t.ages ? "c colours by holder" : "c colours by age") + (of_board || (of_trace && std::ranges::none_of(v.groups, [](const HeapGroup& g) { return !g.place.file.empty(); })) ? "" : std::string(kDot) + "Enter the holder's line") + (of_program ? std::string(kDot) + "s its call stack" : "") +
+        line("+ - zoom" + std::string(kDot) + "0 all of it" + kDot + (t.ages ? "c colours by holder" : "c colours by age") + (of_board || (of_trace && std::ranges::none_of(v.groups, [](const HeapGroup& g) { return !g.place.file.empty(); })) ? "" : std::string(kDot) + "Enter the holder's line") + (of_program || of_kept ? std::string(kDot) + "s its call stack" + kDot + "d compare" : "") +
                  (of_trace ? std::string(kDot) + ", . change before, after" + kDot + "m the peak" + (trace_->pools.size() > 1 ? std::string(kDot) + "p other memory" : "") : "") +
                  (of_board && !regs->running ? std::string(kDot) + "r reads again" : "") + (of_program && program_->processes.size() > 1 ? std::string(kDot) + "p process" : ""),
              kMutedStyle);
@@ -729,9 +783,10 @@ void HeapMapFeature::stack(const Tab& t) {
 }
 
 bool HeapMapFeature::key(const SDL_KeyboardEvent& k) {
+    if (keeper_->key(k)) return true;
     Tab* const t = front();
     if (!t || k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI) || !panels_.view_keys()) return false;
-    const bool shift = k.mod & SDL_KMOD_SHIFT, of_board = board_ && t == board_->tab.get(), of_trace = trace_ && t == trace_->tab.get();
+    const bool shift = k.mod & SDL_KMOD_SHIFT, of_board = t->of == Tab::kBoard, of_trace = t->of == Tab::kTrace, of_program = t->of == Tab::kProgram;
     if (of_board && k.key == SDLK_R && !shift) {
         panels_.key_taken();
         if (board_->live) return true;  // (read all the time)
@@ -762,6 +817,9 @@ bool HeapMapFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_S:
             if (shift || of_board || of_trace) return false;
             return panels_.key_taken(), stack(*t), true;
+        case SDLK_D:
+            if (shift || of_board || of_trace) return false;
+            return panels_.key_taken(), compare(), true;
         case SDLK_COMMA: case SDLK_PERIOD: case SDLK_M:
             if (shift || !of_trace) return false;
             return panels_.key_taken(), trace_step(k.key == SDLK_M ? 0 : k.key == SDLK_COMMA ? -1 : 1), true;
@@ -773,12 +831,12 @@ bool HeapMapFeature::key(const SDL_KeyboardEvent& k) {
                 t->picked.clear(), t->spot.clear(), t->block = t->hole = 0, t->zoom = 0, t->want.top = 0;
                 return true;
             }
-            if (of_trace || shift || of_board || program_->processes.size() < 2) return false;
+            if (!of_program || shift || program_->processes.size() < 2) return false;
             panels_.key_taken();
             Program& p = *program_;
             const size_t at = static_cast<size_t>(std::ranges::find(p.processes, p.pid, &std::pair<long, std::string>::first) - p.processes.begin());
             p.pid = p.processes[(at + 1) % p.processes.size()].first;
-            p.reader = std::make_shared<Program::Reader>(), p.names = std::make_shared<HeapNames>();  // (its addresses are its own)
+            p.reader = std::make_shared<HeapReader>(), p.names = std::make_shared<HeapNames>();  // (its addresses are its own)
             ++p.turn, p.reading = p.naming = false;
             p.frames = 0, p.to_name.clear(), p.next = 0, p.done = false;
             t->picked.clear(), t->spot.clear(), t->block = t->hole = 0, t->zoom = 0, t->want.top = 0, t->inks = {};
@@ -981,6 +1039,7 @@ void HeapMapFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const
 // "picture": how much of the map each colour has; "click:TEXT", a press on
 // the first block whose words have TEXT ("hole", the largest hole).)
 std::string HeapMapFeature::dump(const std::string& arg) {
+    if (keeper_->in_front()) return arg.empty() ? keeper_->dump() : "nothing to draw";
     Tab* const t = front();
     if (!t) return "no heap map";
     if (arg == "picture" || arg.starts_with("click:")) {

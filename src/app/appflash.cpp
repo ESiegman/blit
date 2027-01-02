@@ -616,6 +616,12 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
         if (then) then(false);
         return;
     }
+    // (Its machine out of reach, or another chosen: nothing is flashed from here in its place.)
+    if (const std::string why = build_.run_held({}, RunWait::kWaits); !why.empty()) {
+        status_.notify("Not flashed: " + why, 1);
+        if (then) then(false);
+        return;
+    }
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (running()) {  // (another would take its terminal, and end the tool in the middle of a write)
         status_.notify("A flash is under way");
@@ -695,6 +701,7 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
         status_.notify(why, 1);
         over(false, why);
     };
+    if (const std::string why = build_.run_held({}, RunWait::kNone); !why.empty()) return no("Not flashed: " + why);  // (a script's; or the machine lost since)
     if (tool.empty() && !guessed) return no(who + "'s board has no flash tool, and its probe says none");
     if (!guessed && !flash_tool(tool)) return no("No flash tool called " + tool);
     const bool fpga = !guessed && fpga_tool(tool);

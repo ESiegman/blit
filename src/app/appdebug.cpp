@@ -363,6 +363,11 @@ void DebugFeature::session_take(const std::vector<std::string>& lines) {
     if (ui_) ui_->dbg.debug_session_take(lines);
 }
 void DebugFeature::start() {
+    // (Its machine out of reach, or the configuration known still the last folder's: this one's are waited for.)
+    if (!dbg().debug_running()) {
+        if (const std::string why = build_.run_held("Debug", RunWait::kWaits); !why.empty()) return status_.notify(why, 1);
+        if (!build_.run_held("Debug", RunWait::kStarts).empty()) return build_.build_when_ready([this] { start(); });
+    }
     // (Another tool's launch configuration: debugged only in a trusted folder.)
     if (const BuildTask* c = build_.run_config(); c && c->foreign && !dbg().debug_running() && !build_.trusted_for(workspace_.build_root(), *c)) return;
     // (The folder's .gdbinit or .lldbinit, in a folder not trusted: asked,

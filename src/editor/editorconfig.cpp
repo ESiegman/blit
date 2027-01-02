@@ -186,7 +186,37 @@ bool editorconfig_apply(std::string_view text, const std::string& file, std::str
     return root;
 }
 
-EditorConfig editorconfig_for(const std::string& path) {
+std::vector<EditorConfigWin> editorconfig_wins(const EditorConfig& ec, std::string_view path) {
+    std::vector<EditorConfigWin> out;
+    const auto place = [&](std::string_view property) -> std::string {
+        for (const auto& [key, where] : ec.from) {
+            if (key != property) continue;
+            const size_t name = where.rfind('/');
+            if (name == std::string::npos) return where;
+            // (Its folder is the file's or one above it: a ".." for each between.)
+            std::string up;
+            for (size_t i = name + 1; i < path.size(); ++i)
+                if (path[i] == '/') up += "../";
+            return up + where.substr(name + 1);
+        }
+        return {};
+    };
+    const auto add = [&](const char* setting, std::string value, std::string where) {
+        if (!where.empty()) out.push_back({setting, std::move(value), std::move(where)});
+    };
+    const std::string style = place("indent_style"), size = place("indent_size");
+    if (ec.indent_tabs == 1) add("editor.indent_width", "tabs", style);
+    else if (ec.indent_size > 0 && !size.empty()) add("editor.indent_width", std::to_string(ec.indent_size), size);
+    else if (ec.indent_tabs == 0) add("editor.indent_width", ec.tab_width > 0 ? std::to_string(ec.tab_width) : "spaces", style);
+    if (ec.tab_width > 0) add("editor.tab_width", std::to_string(ec.tab_width), place("tab_width").empty() ? size : place("tab_width"));
+    if (ec.max_line_length >= 0) add("editor.ruler", ec.max_line_length ? std::to_string(ec.max_line_length) : "no ruler", place("max_line_length"));
+    if (ec.final_newline >= 0) add("editor.final_newline", ec.final_newline ? "true" : "false", place("insert_final_newline"));
+    if (ec.trim_trailing >= 0) add("editor.trim_trailing", ec.trim_trailing ? "true" : "false", place("trim_trailing_whitespace"));
+    return out;
+}
+
+EditorConfig editorconfig_for(const std::string& file) {
+    const std::string path = full_path(file);  // ("blit main.c": the folders above it are looked in too)
     EditorConfig ec;
     // The files from the nearest up, to the first that is root; applied from the farthest down.
     std::vector<std::pair<std::string, std::string>> files;  // (folder, text)

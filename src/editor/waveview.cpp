@@ -678,6 +678,8 @@ std::string dump_stem(const std::string& dump) {
 }
 }  // namespace
 
+std::string wave_kept_file(const std::string& dump) { return dump_stem(dump); }
+
 std::string wave_view_path_before(const std::string& root, const std::string& dump) {
     const std::string stem = dump_stem(dump);
     return project_state(root, "waves") + "/" + stem.substr(stem.find_last_of('/') + 1) + ".json";

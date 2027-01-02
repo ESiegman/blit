@@ -51,7 +51,8 @@ task away.
 
 Each task is a command run by the shell. Enter runs the one chosen; Space
 makes it the one the **Run button** on the toolbar runs
-(`▶ Build (debug)`, or `■ Stop` while it runs), and **Cmd+Shift+B** runs
+(`▶ Build (debug)`, or `■ Stop` while it runs; the toolbar names [the
+machine too](editing.md#where-a-run-takes-place)), and **Cmd+Shift+B** runs
 that one from anywhere. Only Space (and a folder's first run, when none is
 chosen yet) changes what the button runs: a task run with Enter, a
 configure blit runs for a CMake configuration, or the tests' build leave
@@ -184,8 +185,8 @@ task's have none: those say so.
 
 Some runs keep files beside their entry: a sweep its table (and the
 trade-offs of FPGA builds), an MPI run its whole output by rank, a
-recording its profile, a count its table or report, a comparison of number
-formats its page, and a regression its jobs. **o** opens them, also after a
+recording its profile, a live heap map its map, a count its table or report,
+a comparison of number formats its page, and a regression its jobs. **o** opens them, also after a
 restart: the table as a table, the output by rank again, the profile in the
 Profile tab's view, the regression in its dashboard.
 

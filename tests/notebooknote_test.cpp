@@ -169,6 +169,9 @@ static void changed() {
     back = exported(replaced(note, "\none\n", "\none\n\n```sql\nSELECT 2\n```\n"), kFull);
     check("a query's cell", line(cells(back), 4), "c[%%sql/SELECT 2]");
     check("is one again", imported(back).find("\n```sql\nSELECT 2\n```\n") != std::string::npos ? "sql" : imported(back), "sql");
+    back = exported(replaced(note, "\none\n", "\none\n\n```sql\n-- blit: query shop.db\nSELECT 2\n```\n"), kFull);
+    check("one on a database: the same", line(cells(back), 4), "c[%%sql/-- blit: query shop.db/SELECT 2]");
+    check("is one again, a block of sql", imported(back).find("\n```sql\n-- blit: query shop.db\nSELECT 2\n```\n") != std::string::npos ? "sql" : imported(back), "sql");
     // The note's own front matter goes along, and comes back.
     back = exported(replaced(note, "---\nnotebook", "---\ntags: dsp\nnotebook"), kFull);
     check("the front matter", imported(back).substr(0, 40), "---\ntags: dsp\nnotebook: Lab 3.ipynb\n---\n");

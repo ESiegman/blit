@@ -117,6 +117,7 @@ Check the timing diagram -- Checks a WaveDrom timing diagram against the constra
 Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
 Check this file against MISRA C (cppcheck) -- Checks the file in front against the MISRA C rules with `cppcheck`.
 Check this file against the project's rules (semgrep, ast-grep) -- Checks the file in front with the rules the project keeps for `semgrep` or `ast-grep`.
+Choose a font… -- Lists the monospace fonts installed and shows the text in each as you move through them.
 Choose a log, trace or waves to check against the specification… -- Asks which log, trace or waveform dump is checked, among those open or any other file.
 Choose a theme… -- Lists the colour themes and shows each as you move through them.
 Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.
@@ -177,6 +178,7 @@ Compare two memory snapshots… -- Shows which bytes and variables changed betwe
 Compare utilization by module with… -- Shows which modules grew or shrank against an earlier build or another report.
 Compare with a profile… -- Shows what got slower or faster against another profile.
 Compare with another file… -- Compares the file in front with another one you choose.
+Compare with another heap map… -- Shows who holds more or less memory than in another kept run of a live heap map.
 Compare with disk -- Compares the text in front with the file as it is on disk.
 Compile this file -- Compiles the file in front with its own command and lists its problems.
 Configure the project (Kconfig) -- Shows an ESP-IDF project's Kconfig options in a tab, to change them.
@@ -184,6 +186,7 @@ Confirm the device's running image -- Keeps the image the device runs, so that i
 Connect the instance's ports to same-named signals -- Connects the ports the instance leaves out to signals of the same name.
 Connect to a server… -- Lists the machines you can open, SSH's hosts first, and opens a folder on the one you pick or type.
 Connect to an instrument (SCPI)… -- Opens a console to a bench instrument on the network, USB or a serial port.
+Constrain a clock… -- Writes the speed of a clock no constraint covers into its constraint file, from the board or as you type it.
 Continue backwards (rr) -- Runs backwards to the last breakpoint before this point.
 Continue every MPI rank -- Lets every MPI rank being debugged go on.
 Convert the struct to another layout… -- Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays.
@@ -273,7 +276,8 @@ Explain the file's loops (on or off) -- Says after each loop whether the compile
 Export the figure… -- Saves the MATLAB figure on show as PNG, SVG or PDF.
 Export the note as a Jupyter notebook… -- Writes the note as a `.ipynb`: its text, its cells and what they gave.
 Export the profile… -- Writes the profile in front as speedscope's JSON or as collapsed stacks, for other viewers.
-Export to PDF -- Writes the Markdown file or note in front as a PDF beside it.
+Export to HTML -- Writes the Markdown file or note in front as one HTML page beside it, and leaves the document unchanged.
+Export to PDF -- Writes the Markdown file or note in front as a PDF beside it, or as one of its own profiles says if it has any.
 Export with a profile… -- Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one.
 Extract the archive chosen in Files to… -- Unpacks the archive chosen in the Files tab, or a part of it.
 Fetch the Git LFS file -- Downloads the contents of the file in front from Git LFS.
@@ -525,6 +529,7 @@ Go to the test, header or binding file… -- Goes to the test, header, source or
 Go to the type definition -- Goes to where the type of what is at the cursor is defined.
 Go to why the ASIC flow failed -- Opens the source line, setting, timing paths or report behind the last chip flow's failure.
 Group the table's rows by this column -- Opens a table of each value, how many rows have it and the sums of the number columns.
+HTCondor: Submit the file as a job -- Submits the submit description in front to HTCondor.
 Hide the contended cache lines' marks -- Takes the marks of contended fields off the source.
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
 Hide the problem's rule -- Leaves problems of the same rule out of Problems and F8.
@@ -672,6 +677,7 @@ New note from a template… -- Makes a new note from one of the notes folder's t
 New note… -- Asks for a name and makes a note with that name as its heading.
 New project… -- Makes a new project from a template, with its build files.
 New scratch tab -- Opens an untitled tab whose text is kept when blit quits.
+New simulation configuration… -- Asks for the simulator, a name and the top module, and adds a configuration that is then the one in use.
 New terminal -- Opens another terminal in the project's folder.
 New terminal on this machine -- Opens a terminal on this machine, whichever machine the project is on.
 Next page of memory -- Shows the memory after the page on show.
@@ -699,6 +705,7 @@ Open a machine… -- Lists every machine you can open: servers, containers, pods
 Open a man page… -- Opens a man page by its name.
 Open a packet capture… -- Opens a network capture as a list of packets.
 Open a profile… -- Opens a profile recorded by `perf`, Instruments or another profiler.
+Open a project settings file… -- Lists every file blit reads from the .blit folder, present, absent or broken, and opens one or makes it from a template.
 Open a register map… -- Shows the registers and fields of a SystemRDL, IP-XACT or other register map.
 Open a report of races between the CPU and the GPU… -- Opens the report of a race checker's run made elsewhere.
 Open a serial port… -- Lists the serial ports and opens one.
@@ -978,6 +985,7 @@ Save the rows shown as CSV… -- Saves a table's rows as they are sorted and fil
 Save the schematic as a picture… -- Saves the schematic or netlist on show as an SVG or a PNG.
 Save the script as a live script (.mlx)… -- Writes the MATLAB script as a live script, its sections as headings and comments as text.
 Save the waves as CSV or a picture… -- Saves the signals and the stretch of time on show as CSV, SVG or PNG.
+Save this look as a profile… -- Saves the theme, font and text size as they are now under a name, for a display or a time of day.
 Save with sudo -- Saves a file you may not write to, with an administrator's rights.
 Save workspace as… -- Gives the folders open now a name, to open them together again.
 Scan for BLE devices… -- Lists the Bluetooth Low Energy devices nearby and connects to one.
@@ -1126,6 +1134,7 @@ Show the assembly beside the file -- Shows the assembly the compiler makes of th
 Show the assembly's names mangled or demangled -- Switches the assembly tab between mangled and demangled C++ names.
 Show the assertions -- Lists the assertions that passed and failed in the last run.
 Show the assertions across seeds -- Shows which assertions passed, failed or never ran in each job of a regression.
+Show the batch jobs -- Lists every Slurm and HTCondor job of yours on the file's machine in the Build tab, to follow its log, cancel it or open its node.
 Show the bit fields of the number at the cursor -- Splits the number at the cursor, or the register it is written to, into its named bit fields.
 Show the bits of the CAN messages (on or off) -- Shows each CAN message's bits and highlights those that changed.
 Show the block design… -- Draws a Vivado block design's blocks and connections.
@@ -1402,6 +1411,7 @@ Switch clangd between the host's and the GPU's view of HIP files -- Has clangd r
 Switch my farm board's power off and on -- Switches the power of the farm board you have reserved off and on.
 Switch perspective… -- Puts a saved arrangement of splits and tabs back.
 Switch the variant… -- Chooses which of a block's alternative versions runs; the others are commented out.
+Switch to the open file's target -- Chooses the target the open file belongs to, which the toolbar names beside what Run does; for a file on another machine, asks for the folder there.
 Take a memory snapshot… -- Keeps a copy of a stretch of the board's memory, to compare later.
 Take back the last caret added -- Takes away the caret that was added last.
 Take the struct off the bytes -- Takes away the struct laid over a hex view's bytes.

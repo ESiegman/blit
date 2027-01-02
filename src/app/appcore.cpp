@@ -233,6 +233,7 @@
 #include "appscriptdebug.hpp"
 #include "appcelldebug.hpp"
 #include "appsimdebug.hpp"
+#include "appprojfiles.hpp"
 #include "appjson.hpp"
 #include "appmessages.hpp"
 #include "appgpu.hpp"
@@ -652,6 +653,7 @@ struct App::Lent final : AppCore {
     bool diagram_drop() override { return app.sys_canvas().up(); }
     void diagram_beside() override { app.diagram_tabs().beside(); }
     u64 diagram_follows(std::string* node) override { return app.diagram_tabs().follows(node); }
+    std::string diagram_chosen() override { return app.diagram_tabs().chosen_about(); }
     void open_waves(const std::string& path, Pane* in, size_t in_at) override { app.wave_open(path, in, in_at); }
     void open_trace(const std::string& path) override { app.profiling().trace_open(path); }
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
@@ -789,6 +791,7 @@ struct App::Lent final : AppCore {
     std::shared_ptr<const FileList> hdl_project_list(std::string* path, const std::string& folder) override { return app.hdl().hdl_project_list(path, folder); }
     void find_preview_item(const std::string& prompt, std::vector<std::string> items, size_t at, std::function<void(int)> moved, std::function<void(int)> chose, std::function<void()> cancelled) override { app.find_preview_item(prompt, std::move(items), at, std::move(moved), std::move(chose), std::move(cancelled)); }
     void set_language(Doc& d, const std::string& lang) override { app.set_language(d, lang); }
+    void panel_show_problems() override { app.panel_show_problems(); }
     void panel_problem_seen(size_t i) override { app.panel_problem_seen(i); }
     void library_sync(bool again) override { app.doc_library().sync(again); }
     bool reread_text(u64 id, const std::string& text) override {
@@ -1091,6 +1094,7 @@ struct App::Lent final : AppCore {
     void find_notes(std::vector<std::string> notes) override { app.find_notes(std::move(notes)); }
     void find_reasons(std::vector<std::string> why) override { app.find_reasons(std::move(why)); }
     void timing_show(std::vector<TimingPath> paths, const std::string& source, const std::string& dir) override { app.fpga_runs().timing_set(std::move(paths), source, dir, false); }
+    void fpga_modules(const std::string& kind) override { app.fpga_use().modules(kind); }
     void floorplan_path(size_t which) override { app.floorplan().show_path(which); }
     void netlist_path(size_t which) override { app.netlist().show_path(which); }
     bool vim_idle() override { return app.vim_->mode() == Vim::kNormal && !app.vim_->pending() && app.vim_->showcmd().empty(); }
@@ -1780,6 +1784,7 @@ struct App::Lent final : AppCore {
         app.pane_ = keys;
     }
     bool library_link(const std::string& url) override { return app.highlights().follow(url) || app.doc_library().link(url); }
+    void results_link(const std::string& page, const std::string& link) override { app.fpga_runs().open_entry(page, link); }
     bool devdocs_open(const std::string& slug, const std::string& path) override { return app.dev_docs().open(slug, path); }
     bool devdocs_lookup(const std::vector<std::string>& slugs, const std::string& name) override { return app.dev_docs().lookup(slugs, name); }
     bool docset_lookup(const std::string& name) override { return app.docset_pages().lookup(name); }
@@ -2174,6 +2179,9 @@ struct App::Lent final : AppCore {
     size_t lab_selected() override { return app.lab_selected(); }
     void lab_select(size_t i) override { app.lab_select(i); }
     std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) override { return app.lab_menu(i); }
+    RunPlace run_place() override { return app.run_place(); }
+    std::string run_held(const std::string& what, RunWait wait) override { return app.builds().run_refused(what, wait != RunWait::kNone, wait == RunWait::kStarts); }
+    void run_place_switch() override { app.run_place_switch(); }
     bool lab_allows(std::string_view command) override { return app.lab_allows(command); }
     bool lab_ready(int kind) override { return app.lab_ready(kind); }
     bool lab_run(const std::string& command) override { return app.lab_run(command); }
@@ -2310,6 +2318,7 @@ struct App::Lent final : AppCore {
     bool note_names(bool begin, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.note_links().complete(begin, from, tail, out) || app.cites().complete(begin, from, tail, out); }
     std::vector<std::string> cite_hover(u64 off) override { return app.cites().hover(off); }
     bool sql_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.sql().names(asked, from, tail, out); }
+    bool sql_cell() override { return app.sql().in_cell(); }
     bool matlab_names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) override { return app.matlab_code().names(asked, from, tail, out); }
     bool matlab_signature(SignatureInfo* out) override { return app.matlab_code().signature(out); }
     std::vector<std::string> matlab_hover(u64 off) override { return app.matlab_code().hover(off); }
@@ -2464,6 +2473,8 @@ struct App::Lent final : AppCore {
     }
     bool gutter_shown() override { return app.gutter_px() != 0; }
     std::string nb_expr_at_cursor() override { return app.notebooks().expr_at_cursor(); }
+    void sql_cell_run(DatabaseAsk ask) override { app.sql().cell_run(std::move(ask)); }
+    u64 sql_cell_rows(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows) override { return app.sql().cell_rows(tab, title, std::move(rows)); }
     void nb_value_at_cursor(bool picture) override { app.note_run().here() ? app.note_run().value_at_cursor(picture) : app.notebooks().value_at_cursor(picture); }
     const std::vector<std::string>* messages_kept() override { return app.script_ ? &app.script_->messages : nullptr; }
     u64 front_split_id() override { return app.pane_ ? app.pane_->id : 0; }
@@ -2600,7 +2611,7 @@ struct App::Features {
     PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core, core};
     ThrowawayFeature throwaways{core, core, core, core, core, core};
-    SlurmFeature slurm{core, core, core, core, core, core};
+    SlurmFeature slurm{core, core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core, core};
@@ -2615,6 +2626,7 @@ struct App::Features {
     CheckpointFeature checkpoints{core, core, core, core, core, core};
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     SimDebugFeature sim_debug{core, core, core, core, core, core, core, core};
+    ProjectFilesFeature project_files{core, core, core, core, core};
     ScriptDebugFeature script_debug{core, core, core, core, core, core};
     CellDebugFeature cell_debug{core, core, core};
     GitHubServer github{core, core, core, core};
@@ -2928,6 +2940,7 @@ DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }
 SimDebugFeature& App::sim_debug() { return features().sim_debug; }
+ProjectFilesFeature& App::project_files() { return features().project_files; }
 ScriptDebugFeature& App::script_debug() { return features().script_debug; }
 CellDebugFeature& App::cell_debug() { return features().cell_debug; }
 CiFeature& App::ci() { return features().ci; }

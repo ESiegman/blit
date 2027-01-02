@@ -30,6 +30,32 @@ struct TargetChoice {
     std::string name, detail;
 };
 
+// A machine, as its tabs and the toolbar show it: its name in words, and
+// its colour (remote.host_colors) where it has one.
+struct MachineShown {
+    std::string host;  // ssh's name for it ("" this one)
+    std::string name;  // "My Mac", "box", "box (offline)"
+    bool tinted = false;
+    float rgb[4] = {0, 0, 0, 1};
+};
+
+// Where what the Run button runs takes place (the toolbar's action), as it
+// is now: the file in front does not change it.
+struct RunPlace {
+    std::string verb, what;   // what Run does, and to what: "Build" "app" (both empty: nothing chosen)
+    MachineShown on;          // the machine it is done on
+    bool up = true;           // that machine can be run on now
+    std::string board;        // what the Flash button does: "Program Basys 3" ("" no board chosen)
+    MachineShown board_on;    // and where that is done
+    std::string held;         // why Run would start nothing ("" it would)
+    std::string file, whose;  // the file in front, and the target or machine it belongs to, where that is another ("" it is not)
+    MachineShown last, debug;  // the machines the last run ran on, and the debugger's program is on (this one's has no name here)
+};
+// What may be done while the folder's tasks are still being read, or its
+// machine is being connected to: nothing; wait for them, with what is
+// asked for shown as waiting (a flash); be started without them (F5).
+enum class RunWait : u8 { kNone, kWaits, kStarts };
+
 class BuildAccess {
 public:
     virtual ~BuildAccess() = default;
@@ -177,6 +203,13 @@ public:
     virtual size_t lab_selected() = 0;
     virtual void lab_select(size_t i) = 0;
     virtual std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) = 0;
+    // Where a run takes place; why one may not start now ("" it may: what
+    // is chosen to run on is not connected, or is not where the folder is),
+    // never done here in its place; and the switch to where the file in
+    // front belongs, made only when the user asks for it.
+    virtual RunPlace run_place() = 0;
+    virtual std::string run_held(const std::string& what, RunWait wait) = 0;
+    virtual void run_place_switch() = 0;
     virtual bool lab_allows(std::string_view command) = 0;
     virtual bool lab_ready(int kind) = 0;
     virtual bool lab_run(const std::string& command) = 0;

@@ -18,6 +18,11 @@
 // being run (sqldb.hpp), and what is wrong is marked where it is. A database
 // on another machine is not asked anything by itself for a file from a
 // folder that is not trusted: only once the user has run something there.
+//
+// A notebook's or a note's SQL cell that has such a line is run by the same
+// code (cell_run): asked about, refused and run again as a file's statement
+// is. Its database's tables are listed once the cursor is in it, for its
+// completion; it is not checked as it is typed.
 #include "appsql.hpp"
 
 #include <SDL3/SDL.h>
@@ -34,6 +39,10 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "mainqueue.hpp"
+#include "notebook.hpp"
+#include "notemd.hpp"
+#include "noteoutput.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -46,6 +55,7 @@ namespace {
 
 constexpr u64 kTextMost = 2u << 20;         // a file checked and completed (a dump of a database is only run)
 constexpr u64 kRowsMost = 5'000'000;        // the rows of an answer kept
+constexpr u64 kCellRowsMost = 1'000'000;    // (and of a cell's, as a kernel keeps)
 constexpr u64 kPause = 350'000'000;         // typing paused: looked at
 constexpr u64 kSchemaAgain = 60'000'000'000;  // a database's tables listed again, when it is asked anyway
 constexpr u32 kViewsMost = 16;
@@ -248,7 +258,7 @@ void SqlFeature::run(bool file) {
     start(std::move(r));
 }
 
-std::string SqlFeature::line_of(const Run& r, size_t at) const { return "line " + std::to_string(lines_to(r.text, at) + 1); }
+std::string SqlFeature::line_of(const Run& r, size_t at) const { return "line " + std::to_string(lines_to(r.text, at) + 1) + (r.cell ? " of the cell" : ""); }
 
 // What writes, asked about: which database, and what will be done to it.
 bool SqlFeature::run_asked(const Run& r, const std::string& whose) const {
@@ -294,11 +304,7 @@ void SqlFeature::ended(const std::shared_ptr<Run>& r, SqlRun got) {
     if (run_ == r) run_.reset();
     status_.redraw();
     const bool wrote = r->write && got.why.empty();
-    if (wrote) {  // (what is known of it may be so no more)
-        schemas_.erase(r->to.address);
-        for (auto& [id, l] : looks_)
-            if (l.address == r->to.address) l.looked = false;
-    }
+    if (wrote) written_to(r->to.address);
     forced_ = true;
     look_soon(0);
     if (r->stop.stop_requested()) {
@@ -336,6 +342,142 @@ void SqlFeature::ended(const std::shared_ptr<Run>& r, SqlRun got) {
         return status_.notify(said, 2);
     }
     if (wrote && sql_left_open(r->text, r->all)) status_.notify("The transaction has no COMMIT: what was written in it was not kept", 1);
+}
+
+// What is known of a database that was written to may be so no more.
+void SqlFeature::written_to(const std::string& address) {
+    schemas_.erase(address);
+    for (auto& [id, l] : looks_)
+        if (l.address == address) l.looked = false;
+}
+
+// ---------------------------------------------------------------- cells
+
+// A file that has not been saved has the folder being worked in.
+std::string SqlFeature::file_of(const std::string& path) const { return path.empty() ? workspace_.default_workdir() + "/x.sql" : path; }
+
+// (Later, from the main loop: it may ask, and who calls is going through the cells that wait.)
+void SqlFeature::cell_run(DatabaseAsk ask) {
+    auto c = std::make_shared<Cell>();
+    c->ask = std::move(ask);
+    tasks_.main_queue().post([this, c] { cell_begin(c); });
+}
+
+void SqlFeature::cell_begin(const std::shared_ptr<Cell>& c) {
+    DatabaseSaid no;
+    Run& r = c->run;
+    if (c->ask.stop.stop_requested()) return no.why = "interrupted", c->ask.done(no);
+    if (!database_sql_read(c->ask.code, &c->sql, &no.why)) return c->ask.done(no);
+    r.to = where(c->sql.address, file_of(c->ask.path));
+    if (!r.to.kind) {
+        std::string password;
+        return no.why = "no database blit knows: " + sql_address_bare(c->sql.address, &password) + " (" + addresses() + ")", c->ask.done(no);
+    }
+    r.cell = true;
+    r.text = c->sql.code, r.all = c->sql.all, r.statements = c->sql.statements;
+    r.write = std::ranges::any_of(r.statements, [](const std::string& s) { return sql_writes(s); });
+    chosen_.insert(r.to.address);
+    if (r.write && !run_asked(r, "")) return no.why = "it writes to " + r.to.shown, c->ask.done(no);
+    cell_start(c);
+}
+
+void SqlFeature::cell_start(const std::shared_ptr<Cell>& c) {
+    c->ask.began(c->run.to.shown);
+    tasks_.job(JobFacts{.name = "SQL on " + c->run.to.shown, .kind = "query", .stop = [stop = c->ask.stop]() mutable { stop.request_stop(); }}, [this, c](std::stop_token closing) -> std::function<void()> {
+        const std::stop_callback both(closing, [&] { c->ask.stop.request_stop(); });
+        const Run& r = c->run;
+        const u64 began = now_ns();
+        auto got = std::make_shared<SqlRun>(r.to.kind->run({r.to.address, r.to.password}, r.statements, r.write, kCellRowsMost, c->ask.stop.get_token()));
+        const double ms = static_cast<double>(now_ns() - began) / 1e6;
+        if (closing.stop_requested()) return {};
+        return [this, c, got, ms] { cell_ended(c, *got, ms); };
+    });
+    status_.redraw();
+}
+
+void SqlFeature::cell_ended(const std::shared_ptr<Cell>& c, const SqlRun& got, double ms) {
+    Run& r = c->run;
+    const bool stopped = c->ask.stop.stop_requested();
+    if (r.write && (stopped || got.why.empty())) written_to(r.to.address), tables_.database_changed(r.to.address);
+    DatabaseSaid said;
+    said.ms = ms;
+    if (!stopped && got.writes) {  // (read only it was refused: nothing of it was done)
+        if (!run_asked(r, std::string(r.to.kind->name) + " says it writes to the database.")) return said.why = "it writes to " + r.to.shown, c->ask.done(said);
+        r.write = true;
+        return cell_start(c);
+    }
+    if (stopped) {
+        SqlRun ended;
+        ended.why = r.write ? "interrupted: what was done before that stays done" : "interrupted";
+        said.outputs = database_outputs(c->sql, r.to.shown, ended, r.write);
+        return c->ask.done(said);
+    }
+    if (got.missing && r.to.kind->program) status_.install_offer(r.to.kind->program, "");
+    said.ok = got.why.empty() && !got.failed;
+    said.outputs = database_outputs(c->sql, r.to.shown, got, r.write);
+    if (said.ok && !got.answers.empty() && got.answers.back().rows) {
+        said.rows = got.answers.back().rows;
+        said.title = r.to.shown + ": " + cut_at(sql_shown(r.statements.back()), 40);
+    }
+    c->ask.done(said);
+}
+
+u64 SqlFeature::cell_rows(u64 tab, const std::string& title, std::shared_ptr<TableSource> rows) { return tables_.answer_in(tab, title, std::move(rows)); }
+
+const SqlFeature::InCell& SqlFeature::cell_here(const Doc& d) {
+    const Buffer& b = d.ed.buf;
+    const u64 line = b.line_of(d.ed.cursor());
+    InCell& c = in_cell_;
+    if (c.doc == d.id && c.revision == d.ed.revision() && c.line == line) return c;
+    c = {d.id, d.ed.revision(), line, {}, 0, {}, false};
+    if (d.table || d.term || d.loading || b.size() > kTextMost || !d.has_own_text()) return c;
+    const bool note = !d.nb && (note_file(d.ed.path) || docs_.doc_language(d) == "markdown");
+    if (!d.nb && !note) return c;
+    const std::string text = b.text(0, b.size());
+    if (text.find(sql_header_line({})) == std::string::npos) return c;
+    u64 from = 0, to = 0;
+    if (note) {
+        for (const NoteRunCell& k : note_run_cells(text))
+            if (note_database(k.kernel) && line > k.cell.line && line + 1 < k.cell.end) c.address = sql_cell_database(k.code), from = k.cell.from, to = k.cell.to;
+    } else {
+        for (const CellLines& k : notebook_cell_lines(text)) {
+            if (!k.code || line < k.first || line >= k.end) continue;
+            from = b.line_start(k.first), to = k.end < b.line_count() ? b.line_start(k.end) : b.size();
+            if (const std::string code = text.substr(from, to - from); is_sql_magic(code)) c.address = sql_cell_database(code);
+        }
+    }
+    if (c.address.empty()) return c;
+    c.from = from + sql_cell_start(std::string_view(text).substr(from, to - from));
+    c.text = text.substr(c.from, to - c.from);
+    c.head = b.text(b.line_start(line), d.ed.line_end(line) - b.line_start(line)).find(sql_header_line({})) != std::string::npos;
+    return c;
+}
+
+bool SqlFeature::in_cell() {
+    const Doc* d = docs_.front_doc();
+    return d && !d->read_only && !sql_doc(d) && !cell_here(*d).address.empty();
+}
+
+// The tables of the database of the cell the cursor is in, asked for where
+// it is known none of them, or what is known is old (not as its address is
+// being typed: half of one is another's).
+void SqlFeature::list_tables(const Doc& d, const InCell& c) {
+    if (c.address.empty() || c.head || listing_) return;
+    const Where w = where(c.address, file_of(d.ed.path));
+    if (!w.kind || (!workspace_.config().sql_check && !chosen_.contains(w.address)) || !may_look(d, w)) return;
+    if (const auto it = schemas_.find(w.address); it != schemas_.end() && it->second.ns && now_ns() - it->second.ns <= kSchemaAgain) return;
+    listing_ = true;
+    tasks_.job([this, w](std::stop_token stop) -> std::function<void()> {
+        auto got = std::make_shared<SqlLook>(w.kind->look({w.address, w.password}, {}, {}, true, stop));
+        if (stop.stop_requested()) return {};
+        return [this, w, got] {
+            listing_ = false;
+            Schema& s = schemas_[w.address];
+            if (got->schema) s.tables = got->schema;
+            s.ns = now_ns();  // (one that could not be asked: not again at once)
+            status_.redraw();
+        };
+    });
 }
 
 // One statement's answer: its rows in a table, else what it did.
@@ -456,6 +598,8 @@ void SqlFeature::marks(FrameDesc& fd) {
             seen_doc_ = front->id, seen_revision_ = front->ed.revision();
         }
         if (due_ns_ && now >= due_ns_ && !looking_) look(*front);
+    } else if (front && !front->read_only) {
+        list_tables(*front, cell_here(*front));
     }
     if (looks_.empty()) return;
     std::erase_if(looks_, [&](const auto& l) { return !docs_.find_doc(l.first); });
@@ -520,25 +664,28 @@ int SqlFeature::wait_ms() const {
 
 bool SqlFeature::names(bool asked, u64* from, u32* tail, std::vector<CompletionItem>* out) {
     const Doc* d = docs_.front_doc();
-    if (!sql_doc(d) || d->read_only || d->ed.buf.size() > kTextMost) return false;
-    const Where w = where_of(*d);
-    const std::string text = d->ed.buf.text(0, d->ed.buf.size());
+    const bool file = sql_doc(d);
+    if (!d || d->read_only || d->ed.buf.size() > kTextMost || (!file && !in_cell())) return false;
+    const Where w = file ? where_of(*d) : where(in_cell_.address, file_of(d->ed.path));
+    const std::string text = file ? d->ed.buf.text(0, d->ed.buf.size()) : in_cell_.text;
+    const u64 before = file ? 0 : in_cell_.from;  // (of the file, above the cell's SQL)
+    if (d->ed.cursor() < before) return false;
     SqlSchema all;
     if (const auto it = schemas_.find(w.address); it != schemas_.end() && it->second.tables) all = *it->second.tables;
     for (SqlTableInfo& t : sql_tables_made(text, sql_statements(text)))  // (those the file makes, unless they are there)
         if (std::ranges::none_of(all.tables, [&](const SqlTableInfo& o) { return o.name == t.name; })) all.tables.push_back(std::move(t));
     static constexpr SqlDialect kAny;
     size_t start = 0;
-    const std::vector<SqlOffer> offers = sql_offers(text, d->ed.cursor(), all, w.kind ? w.kind->dialect : kAny, asked, &start);
+    const std::vector<SqlOffer> offers = sql_offers(text, d->ed.cursor() - before, all, w.kind ? w.kind->dialect : kAny, asked, &start);
     if (offers.empty()) return false;
-    *from = start, *tail = 0;
+    *from = before + start, *tail = 0;
     for (const SqlOffer& o : offers) {
         if (out->size() >= 500) break;
         CompletionItem it;
         it.label = it.filter = o.label;
         it.insert = o.insert;
         it.detail = o.detail;
-        it.replace_from = start;
+        it.replace_from = before + start;
         it.kind = o.kind == SqlOffer::kColumn ? 5 : o.kind == SqlOffer::kTable ? 7 : o.kind == SqlOffer::kSchema ? 9 : o.kind == SqlOffer::kAlias ? 6 : o.kind == SqlOffer::kFunction ? 3 : 14;  // (Field, Class, Module, Variable, Function, Keyword)
         out->push_back(std::move(it));
     }
@@ -547,8 +694,14 @@ bool SqlFeature::names(bool asked, u64* from, u32* tail, std::vector<CompletionI
 
 std::string SqlFeature::dump() {
     const Doc* d = docs_.front_doc();
-    if (!sql_doc(d)) return "sql: not a .sql file";
+    if (!sql_doc(d) && !in_cell()) return "sql: not a .sql file";
     frame_.frame_now();  // (it is looked at as a frame is drawn)
+    if (!sql_doc(d)) {
+        tasks_.settle_until([this] { return !listing_; }, 20'000);
+        const Where w = where(cell_here(*d).address, file_of(d->ed.path));
+        const auto it = schemas_.find(w.address);
+        return "sql cell: " + (w.kind ? std::string(w.kind->name) + " " + w.shown : "no database") + (it != schemas_.end() && it->second.tables ? " " + plural(it->second.tables->tables.size(), "table") : "");
+    }
     tasks_.settle_until([this] { return !looking_ && !due_ns_; }, 20'000);
     const Where w = where_of(*d);
     std::string out = "sql: " + (w.kind ? std::string(w.kind->name) + " " + w.shown : "no database");

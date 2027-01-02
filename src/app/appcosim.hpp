@@ -44,7 +44,7 @@ private:
     struct SetUp;
     std::string local_root();
     bool read(struct Cosims* all, std::string* root);
-    bool write(const std::string& root, const Cosims& all);
+    struct ConfigWords config_words();
     void prepare(std::function<void(const Ready&)> then);
     void make(std::shared_ptr<Ready> r, std::function<void(const Ready&)> then);
     void fresh(const Ready& r);

@@ -196,7 +196,10 @@ std::string FpgaUseFeature::task_chosen() {
 
 // ---------------------------------------------------------------- the modules
 
-void FpgaUseFeature::modules() {
+void FpgaUseFeature::modules(const std::string& kind) {
+    Read asked;
+    for (size_t k = 0; k < kUseKinds; ++k)
+        if (use_kind_name(static_cast<UseKind>(k)) == kind) asked.kind = static_cast<UseKind>(k), asked.kind_said = true;
     // (The report or netlist in front, as it is there.)
     Doc* d = docs_.front_doc();
     if (d && !d->term && !d->ed.path.empty() && fpga_results_file(d->ed.path)) {
@@ -217,8 +220,8 @@ void FpgaUseFeature::modules() {
     const std::string root = project();
     if (root.empty()) return status_.notify(kNothing, 1);
     status_.notify(kReading);
-    ask([this, root, task = task_chosen()](std::stop_token stop) -> Ui::Then {
-        Read r;
+    ask([this, root, task = task_chosen(), asked](std::stop_token stop) -> Ui::Then {
+        Read r = asked;
         r.dir = root;
         auto m = std::make_shared<ModuleUse>();
         FpgaRun run;

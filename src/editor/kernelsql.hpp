@@ -4,15 +4,22 @@
 // for it from what each said it holds (kerneldata.hpp's "frames"). A query
 // goes to the data: the kernel with most of what it names runs it, and only
 // frames of other kernels cross, each through a buffer both have mapped.
+// A cell that names a database (-- blit: query ADDRESS) is none of theirs: it
+// is read here for the SQL feature to run (appsql.hpp), and what it gave
+// written as the outputs a kernel would have sent.
 // Pure: nothing is asked or run here.
+#include <functional>
 #include <map>
+#include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common.hpp"
 #include "kernel.hpp"
+#include "sqldb.hpp"
 
 namespace blit {
 
@@ -47,5 +54,40 @@ struct SqlPlan {
 // there), -1 none; `otherwise`: the one to run it when nothing says where,
 // -1 none.
 SqlPlan sql_plan(std::span<const SqlHolder> kernels, const std::vector<std::string>& names, i64 last, i64 otherwise);
+
+// A cell on a database (sql_cell_database), read.
+struct DatabaseSql {
+    std::string address, code;
+    std::vector<SqlStatement> all;  // (their places in the code)
+    std::vector<std::string> statements;
+    size_t line(size_t at) const;   // the line of the cell a byte of it is in, from 1
+};
+// False, and why: nothing in it to run, or it has a name for its rows, which
+// a database's do not get.
+bool database_sql_read(std::string_view code, DatabaseSql* out, std::string* why);
+// What running it gave, as Jupyter's outputs: the last statement's first rows
+// and how many there are, or how many it changed; or why it failed. `shown`:
+// the database's short name; `write`: it was let write.
+std::vector<std::string> database_outputs(const DatabaseSql& q, std::string_view shown, const SqlRun& got, bool write);
+
+// What came of one asked to run.
+struct DatabaseSaid {
+    std::string why;                   // it was not run
+    bool ok = false;
+    std::vector<std::string> outputs;
+    std::shared_ptr<TableSource> rows; // all those kept (null: it gives none), and what a table of them is called
+    std::string title;
+    double ms = 0;
+};
+// One asked to run. `began` is told the database's short name once it is sent
+// there, `done` how it ended, both on the main thread, never before the call
+// that asks has returned; `done` once, however it ends (but as blit quits).
+struct DatabaseAsk {
+    std::string code;
+    std::string path;       // the file it is in: a database's path is from its folder
+    std::stop_source stop;  // (asked to: it ends, and says so)
+    std::function<void(const std::string& shown)> began;
+    std::function<void(const DatabaseSaid& said)> done;
+};
 
 }  // namespace blit

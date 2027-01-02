@@ -435,6 +435,10 @@ if(BLIT_DEV)
   add_executable(blit_heapmap_test tests/heapmap_test.cpp src/editor/heapmap.cpp src/editor/heapfile.cpp src/editor/heaptarget.cpp src/editor/heapdraw.cpp)
   target_link_libraries(blit_heapmap_test PRIVATE blit_core)
   add_test(NAME heapmaps COMMAND blit_heapmap_test)
+  # Its maps kept as files, and two compared by holder (tests/heapkept_test.cpp).
+  add_executable(blit_heapkept_test tests/heapkept_test.cpp src/editor/heapkept.cpp src/editor/heapmap.cpp)
+  target_link_libraries(blit_heapkept_test PRIVATE blit_core)
+  add_test(NAME heapkept COMMAND blit_heapkept_test)
   # The RP2040's and RP2350's PIO: instructions disassembled, state machines read, programs found (tests/pio_test.cpp).
   add_executable(blit_pio_test tests/pio_test.cpp)
   target_link_libraries(blit_pio_test PRIVATE blit_core)
@@ -531,6 +535,11 @@ if(BLIT_DEV)
   add_executable(blit_partslist_test tests/partslist_test.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_partslist_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME partslist COMMAND blit_partslist_test ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  # JSON somebody wrote, changed in one place with the rest left as it was (tests/jsonedit_test.cpp).
+  add_executable(blit_jsonedit_test tests/jsonedit_test.cpp)
+  target_link_libraries(blit_jsonedit_test PRIVATE blit_base)
+  add_test(NAME jsonedit COMMAND blit_jsonedit_test)
+
   # A hardware handoff read, the bare-metal project made from it, and a newer one laid over it (tests/handoff_test.cpp).
   add_executable(blit_handoff_test tests/handoff_test.cpp src/editor/handoff.cpp src/editor/handoffxsa.cpp src/editor/handofflitex.cpp src/editor/softcore.cpp src/editor/softproj.cpp src/editor/psinit.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/memmap.cpp src/editor/buildlist.cpp)
   target_include_directories(blit_handoff_test PRIVATE ${CMAKE_BINARY_DIR})  # (embed/)
@@ -968,6 +977,11 @@ if(BLIT_DEV)
     add_executable(blit_statedb_test tests/statedb_test.cpp)
     target_link_libraries(blit_statedb_test PRIVATE blit_core)
     add_test(NAME statedb COMMAND blit_statedb_test)
+    # Tabs as they were left: the store of their views, a table's and a
+    # trace's view written and read again for a changed file (tests/keptviews_test.cpp).
+    add_executable(blit_keptviews_test tests/keptviews_test.cpp src/editor/tablekept.cpp src/editor/tracekept.cpp src/editor/traceview.cpp src/editor/traceindex.cpp)
+    target_link_libraries(blit_keptviews_test PRIVATE blit_core)
+    add_test(NAME keptviews COMMAND blit_keptviews_test)
     # The notes' index: read, kept as the files change, searched by words,
     # tag: and path:, made again when lost (tests/notesdb_test.cpp).
     add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
@@ -1838,6 +1852,10 @@ if(BLIT_DEV)
   add_executable(blit_hops_test tests/hops_test.cpp src/editor/jobnodes.cpp)
   target_link_libraries(blit_hops_test PRIVATE blit_core)
   add_test(NAME hops COMMAND blit_hops_test)
+  # What Slurm's and HTCondor's programs print, read (tests/batchjobs_test.cpp).
+  add_executable(blit_batchjobs_test tests/batchjobs_test.cpp src/editor/slurm.cpp src/editor/condor.cpp)
+  target_link_libraries(blit_batchjobs_test PRIVATE blit_core)
+  add_test(NAME batchparse COMMAND blit_batchjobs_test)
   # The one list of machines: what each kind's own program lists, read, and the words where there are none (tests/machines_test.cpp).
   add_executable(blit_machines_test tests/machines_test.cpp src/editor/machines.cpp src/editor/containers.cpp src/editor/jobnodes.cpp src/editor/localenvs.cpp)
   target_link_libraries(blit_machines_test PRIVATE blit_core)
@@ -2280,6 +2298,10 @@ if(BLIT_DEV)
   add_executable(blit_gotests_test tests/gotests_test.cpp src/editor/cargotests.cpp src/editor/gotests.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/tests.cpp)
   target_link_libraries(blit_gotests_test PRIVATE blit_core)
   add_test(NAME gotests COMMAND blit_gotests_test)
+  # What Run does and where, in words, and the task a target's switch takes (tests/destination_test.cpp).
+  add_executable(blit_destination_test tests/destination_test.cpp src/editor/destination.cpp src/editor/fpgaresults.cpp src/editor/flash.cpp src/editor/probes.cpp src/editor/fpgaboards.cpp src/editor/fpgaboarddata.cpp src/editor/mcuboards.cpp src/editor/mcuboarddata.cpp src/editor/zephyrproj.cpp)
+  target_link_libraries(blit_destination_test PRIVATE blit_core)
+  add_test(NAME destinationwords COMMAND blit_destination_test)
   # CMake's and Meson's targets, those a file is built into, Meson's choices in its commands (tests/buildtargets_test.cpp).
   add_executable(blit_buildtargets_test tests/buildtargets_test.cpp src/editor/buildtargets.cpp)
   target_link_libraries(blit_buildtargets_test PRIVATE blit_core)
@@ -2405,6 +2427,15 @@ if(BLIT_DEV)
   add_executable(blit_svcov_test tests/svcov_test.cpp src/editor/svcov.cpp src/editor/svcovreport.cpp src/editor/covlines.cpp src/editor/covdb.cpp src/editor/xmltree.cpp src/editor/svmatrix.cpp src/editor/svchecks.cpp src/editor/svtrigger.cpp src/editor/svlog.cpp src/editor/svregress.cpp src/editor/hdltokens.cpp)
   target_link_libraries(blit_svcov_test PRIVATE blit_lsp)
   add_test(NAME svcov COMMAND blit_svcov_test)
+  # A project's named configurations: one in use, chosen without a change to the file (tests/namedconfigs_test.cpp).
+  add_executable(blit_namedconfigs_test tests/namedconfigs_test.cpp src/editor/svconfig.cpp src/editor/filelist.cpp)
+  target_link_libraries(blit_namedconfigs_test PRIVATE blit_lsp blit_core)
+  add_test(NAME namedconfigs COMMAND ${blit_test_home} $<TARGET_FILE:blit_namedconfigs_test>)
+  # Every file blit reads from .blit, listed and begun from its template (tests/projectfiles_test.cpp; the
+  # files' own readers come with blit_shared_lib, below).
+  add_executable(blit_projectfiles_test tests/projectfiles_test.cpp src/editor/projectfiles.cpp)
+  target_link_libraries(blit_projectfiles_test PRIVATE blit_lsp blit_core blit_lua)
+  add_test(NAME projectfileslist COMMAND ${blit_test_home} $<TARGET_FILE:blit_projectfiles_test>)
   # Firmware against the simulated RTL: what blit writes for a run (tests/cosim_test.cpp), and the runs
   # themselves with the simulators and compilers there are (tests/cosim_runs.py).
   add_executable(blit_cosim_test tests/cosim_test.cpp src/editor/cosim.cpp src/editor/svconfig.cpp src/editor/filelist.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/rtlwidth.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
@@ -2697,6 +2728,8 @@ if(BLIT_DEV)
     blit_drive_test(luaviews)
     blit_drive_test(start)
     blit_drive_test(targets)
+    # Where what Run runs takes place: the toolbar, a file from elsewhere, a machine out of reach (tests/drive/destination.py).
+    blit_drive_test(destination)
     blit_drive_test(toolwindows)
     blit_drive_test(session)
     # Terminals that outlive blit: through a quit, a crash and an update, and the list of them.
@@ -2780,6 +2813,7 @@ if(BLIT_DEV)
   blit_drive_test(hostlogicrun)
   # Firmware against the simulated design, set up and run in blit (the debugger's part is cosimdebug, below).
   blit_drive_test(cosim)
+  blit_drive_test(projectfiles)
   # A simulation with checkpoints and its restarts, with a stand-in for the simulator.
   blit_drive_test(checkpoint)
     blit_drive_test(debug PARTS 2)
@@ -2938,6 +2972,8 @@ if(BLIT_DEV)
     blit_drive_test(share)
     # Batch jobs on Slurm: sbatch, squeue and scontrol stand-ins, the Build tab's Jobs, an array's tasks folded, what Slurm prints parsed.
     blit_drive_test(slurm)
+    # Every batch job of the user's, the same on stand-ins for Slurm's programs and HTCondor's: submitted, listed, its log, its node, cancelled.
+    blit_drive_test(batchjobs)
     # The document library: PDFs indexed and searched, K on a register's name opening its page, DOCID#page=N links (skipped with no PDF text reader).
     blit_drive_test(library)
     # "Search the documentation…": docsets, man pages, PDFs, the project's documents and the notes in one list, here and on another machine.

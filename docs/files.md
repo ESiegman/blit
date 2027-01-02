@@ -711,6 +711,11 @@ Pandoc, no browser. What is in the tab is exported, saved or not. A PDF of
 that name that is not as blit wrote it is asked about first
 ([a name that is taken](editing.md#a-name-that-is-taken)).
 
+If the document has [export profiles](#export-profiles), a list offers them
+first, each made as a PDF, with **Plain PDF** to leave nothing out. That is
+how a handout's PDF goes out without the solutions. A profile for HTML makes a
+PDF too: without the same parts, and in its template if that is Markdown.
+
 - **Text** is black on white in the system's sans-serif, or the family
   `blit.opt.markdown.pdf_font` names, found and copied as
   text; code is in the editor's font, in colour.
@@ -732,6 +737,14 @@ that name that is not as blit wrote it is asked about first
 What could not be done (a picture that is not there, a diagram with a
 mistake, a link to nowhere, a key no file has) is said when it is written, and the
 rest is exported. Links to other files are left as they are written.
+
+### Export to HTML
+
+**Export to HTML** (`\N5`) writes the Markdown file or note in front as one
+page beside it, `NAME.html`, in one step. The document is neither changed nor
+saved: what is in the tab is exported. All of it is, whatever profiles the
+document has; **Export with a profile…** makes a page that leaves parts out.
+What is in the page is under [Export profiles](#export-profiles).
 
 ### Export profiles
 
@@ -1288,6 +1301,13 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
 | Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
 
+**A table opens as you left it**: what it is sorted by, its filters and the
+columns hidden are kept for the file (each table of a database, sheet of a
+workbook or array of a file has its own), on this machine, and there when it
+is opened again. They go by the columns' names: in a file whose columns are
+others since, what still fits comes back, and the bottom row says what was
+left out.
+
 The command "Show the CSV or TSV file as a table, or as text" opens the
 same file the other way, beside it.
 
@@ -1452,6 +1472,9 @@ Completion offers tables after `FROM` and `JOIN`, the columns of the tables
 a statement names (after an alias's dot, only that one's), functions and
 SQL's words, each table and column with its type. Return ends the line unless
 you went to one in the list; Tab takes it.
+
+The same line starts a SQL cell of [a note or a notebook](notes.md#sql-on-a-database)
+that runs on a database.
 
 A new kind of database is one file beside `src/editor/sqldb_sqlite.cpp`
 and `sqldb_postgres.cpp`.

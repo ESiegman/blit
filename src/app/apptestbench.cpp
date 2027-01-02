@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "apptestbench.hpp"
+#include "configpick.hpp"
 #include "doc.hpp"
 #include "filelist.hpp"
 #include "fsio.hpp"
@@ -223,11 +224,9 @@ void TestbenchFeature::write_uvm(const HdlModule& m) {
         return status_.notify(relative_to(pkg, d.root) + " is there already: opened");
     }
     // The configurations there are, and the simulator: the active one's, else one installed that runs UVM.
-    SimConfigs cs;
-    std::string text, why;
-    const std::string sim_json = d.root + "/.blit/sim.json";
-    if (fs_read(sim_json, &text) && !sim_configs_read(text, &cs, &why)) return status_.notify(".blit/sim.json: " + why + " (left as it is)", 1);
-    const SimConfig* active = sim_config_find(cs);
+    const NamedConfigs<SimConfigs> cs = named_load(kSimConfigs, d.root);
+    if (cs.state == FileIs::kBroken) return status_.notify(cs.why + " (left as it is)", 1);
+    const SimConfig* active = sim_config_find(cs.all);
     std::string tool = active && tb_uvm_tool(active->tool) ? active->tool : std::string();
     const std::string bin = tool.empty() ? std::string() : active->bin;
     bool found = !tool.empty();
@@ -252,24 +251,26 @@ void TestbenchFeature::write_uvm(const HdlModule& m) {
     if (!write_all("the UVM testbench", folder, files)) return;
 
     // Its configuration, chosen; the file list the project had, one to go back to.
-    if (std::string own; cs.configs.empty() && hdl_tools_.hdl_project_list(&own) && !own.empty()) {
+    std::vector<SimConfig> fresh;
+    if (std::string own; cs.all.configs.empty() && hdl_tools_.hdl_project_list(&own) && !own.empty()) {
         SimConfig c;
         c.name = "design", c.tool = tool, c.filelists = {relative_to(own, d.root)};
         if (parent_of(own) != d.root) {  // (one whose paths are from its own folder)
             c.filelists = {".blit/design.f"};
             if (!fs_write(d.root + "/.blit/design.f", "-F " + relative_to(own, d.root) + "\n", &err)) return status_.notify("Could not write .blit/design.f: " + err, 1);
         }
-        cs.configs.push_back(std::move(c));
+        fresh.push_back(std::move(c));
     }
     SimConfig c;
     c.name = name, c.tool = tool, c.top = name + "_tb";
     c.filelists = {"tb/" + name + "/" + name + ".f"};
     c.options = with.options, c.run_options = with.run_options;
     if (!bin.empty()) c.bin = bin;
-    std::erase_if(cs.configs, [&](const SimConfig& o) { return o.name == name; });
-    cs.configs.push_back(std::move(c));
-    cs.active = name;
-    if (!fs_write(sim_json, sim_configs_text(cs), &err)) return status_.notify("Could not write .blit/sim.json: " + err, 1);
+    fresh.push_back(std::move(c));
+    if (!config_change(status_, kSimConfigs, d.root, [&](SimConfigs& all) {
+            for (const SimConfig& f : fresh) all.active = named_put(all, f);
+        }))
+        return;
     docs_.open_file(pkg, true);
     std::string missing;
     if (!found) missing = "no simulator that runs UVM was found (Questa, Xcelium, VCS, xsim, Verilator): the configuration says Verilator";

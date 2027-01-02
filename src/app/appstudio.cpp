@@ -57,6 +57,7 @@ enum Hit : u16 {
     kHNone, kHProject, kHBranch, kHActivity, kHTask, kHTarget, kHBuild, kHRun, kHDebug, kHFlash, kHStop, kHSearch, kHPanel,
     kHBottom, kHSettings, kHStrip, kHHeadNew, kHHeadRefresh, kHHeadHide, kHMenuRow, kHMenuFoot, kHMenuBack, kHDockHide, kHDockNew, kHStripMore,
     kHNewWindow,  // the tab in front to a window of its own (appwindows.cpp)
+    kHSwitch,  // to the target the open file belongs to
     kHCommands,  // every command: the command menu, as a click opens it (appleader.cpp)
     kHScriptStrip, kHScriptAct, kHScriptButton  // a plugin's panel's button on a strip (arg: left i, or kRightPanels + i), its header's buttons, its toolbar button
 };
@@ -141,6 +142,7 @@ struct StudioFeature::Studio {
     // The targets found in the project, and the one chosen.
     std::vector<FoundTarget> targets;
     size_t target = 0;
+    RunPlace place;  // where what Run runs takes place
     UiChrome ink{};
     float shadow_bg[4] = {};
     std::vector<std::vector<u32>> cells;  // (ui_cells: the chrome popups' cells, their words taken out)
@@ -423,6 +425,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
     s.targets.clear();  // (the Targets tool window's: this machine alone until its folder has been looked through)
     for (const TargetChoice& t : build_.lab_choices()) s.targets.push_back({static_cast<Target>(t.kind), t.name, t.detail});
     s.target = std::min(build_.lab_selected(), s.targets.empty() ? size_t(0) : s.targets.size() - 1);
+    s.place = build_.run_place();
 
     // ------------------------------------------------ the toolbar
     ui.unclip();
@@ -578,32 +581,75 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         button(UiIcon::kPlay, kHRun, c.green, false, true, "Run  " + input_.command_keys_shown("Run the chosen task"), 15);
         button(UiIcon::kHammer, kHBuild, c.blue, running, true, "Build", 16);
         r -= frame_.pt(6);
-        // The run chooser: the task, then the target, as one field in two halves.
+        // The run chooser: what Run does and to what, then the machine it is
+        // done on (and what the Flash button does), as one field in two
+        // halves. Both are of what is chosen, whatever file is in front.
         {
-            const std::string chosen = build_.build_chosen();
-            std::string task = chosen.empty() ? std::string("No task") : chosen.substr(chosen.find('\t') + 1);
-            const std::string system = chosen.empty() ? std::string() : chosen.substr(0, chosen.find('\t'));
-            const std::string tname = s.target < s.targets.size() ? s.targets[s.target].name : std::string("My Mac");
-            const int tw1 = std::min(ui.text_w(task, title_pt), frame_.pt(150)), tw2 = std::min(ui.text_w(tname, title_pt), frame_.pt(130));
-            const int half1 = frame_.pt(10) + frame_.pt(14) + frame_.pt(7) + tw1 + frame_.pt(6) + frame_.pt(9) + frame_.pt(8), half2 = frame_.pt(10) + frame_.pt(14) + frame_.pt(7) + tw2 + frame_.pt(6) + frame_.pt(9) + frame_.pt(8);
-            const int x0 = r - half1 - half2;
-            if (x0 > left_end + frame_.pt(10)) {
+            const RunPlace& p = s.place;
+            const std::string chosen = build_.build_chosen(), system = chosen.substr(0, chosen.find('\t'));
+            const std::string action = !p.verb.empty() ? p.verb + (p.what.empty() ? "" : " " + p.what) : p.up ? "No task" : "Not connected";
+            // (A board beside the machine: what the Flash button does, shorter and then left out where there is no room.)
+            const std::string other = p.board.empty() || p.board_on.host == p.on.host ? std::string() : " on " + p.board_on.name;
+            const std::string kernels = tk == kHip ? " \xC2\xB7 " + s.targets[s.target].name : std::string();
+            const std::string wheres[] = {p.on.name + (p.board.empty() ? kernels : " \xC2\xB7 " + p.board + other), p.on.name + (p.board.empty() ? std::string() : " \xC2\xB7 " + s.targets[s.target].name), p.on.name};
+            const bool away = !p.on.host.empty(), elsewhere = !p.whose.empty();
+            const int side = frame_.pt(10) + frame_.pt(14) + frame_.pt(7), chevron = frame_.pt(6) + frame_.pt(9) + frame_.pt(8);
+            const int most1 = frame_.pt(170), most2 = frame_.pt(230);
+            const std::string to = "Switch to " + p.whose;
+            const int sw_icon = frame_.pt(8) + frame_.pt(14) + frame_.pt(8), sw_whole = sw_icon + std::min(ui.text_w(to, title_pt), frame_.pt(170)) + frame_.pt(4);
+            const int room = r - left_end - frame_.pt(10);
+            // (The longest of each that fits. The switch's words go first, then
+            // the board's, what the task is of, the chevrons, what Run
+            // does but its icon, and last the end of the machine's name: where a run takes place is shown in any
+            // window that has room for a few letters of it.)
+            struct Form {
+                std::string does, where;
+                int end, tail;  // the room after each half's words, and the switch's
+            };
+            std::vector<Form> forms;
+            for (const int tail : {sw_whole, sw_icon})
+                for (const std::string& words : wheres) forms.push_back({action, words, chevron, tail});
+            const std::string verb = p.verb.empty() ? action : p.verb;
+            forms.push_back({verb, p.on.name, chevron, sw_icon});
+            forms.push_back({verb, p.on.name, frame_.pt(10), sw_icon});
+            forms.push_back({{}, p.on.name, frame_.pt(10), sw_icon});
+            std::string does, where;
+            int tw1 = 0, tw2 = 0, end = 0, half1 = 0, half2 = 0, half3 = 0;
+            for (const Form& f : forms) {
+                does = f.does, where = f.where, end = f.end, half3 = elsewhere ? f.tail : 0;
+                tw1 = std::min(ui.text_w(does, title_pt), most1), tw2 = std::min(ui.text_w(where, title_pt), most2);
+                half1 = side + tw1 + end, half2 = side + tw2 + end;
+                if (half1 + half2 + half3 < room) break;
+            }
+            if (const int over = half1 + half2 + half3 - room + 1; over > 0) tw2 -= over, half2 -= over;
+            if (tw2 >= std::min(frame_.pt(40), ui.text_w(where, title_pt))) {
+                const int x0 = r - half1 - half2 - half3;
                 r = x0;
-                const int mid = x0 + half1;
-                ui.frame(x0, by, half1 + half2, bh, c.line, c.field, frame_.pt(7), std::max(1, frame_.pt(1)));
+                const int mid = x0 + half1, tail = mid + half2;
+                const int hair = std::max(1, frame_.pt(1));
+                ui.frame(x0, by, half1 + half2 + half3, bh, elsewhere || !p.held.empty() ? c.amber : c.line, c.field, frame_.pt(7), hair);
                 if (hovered(kHTask) || s.menu == 1) ui.rect(x0 + frame_.pt(1), by + frame_.pt(1), half1 - frame_.pt(1), bh - frame_.pt(2), c.hover, frame_.pt(6));
                 if (hovered(kHTarget) || s.menu == 2) ui.rect(mid, by + frame_.pt(1), half2 - frame_.pt(1), bh - frame_.pt(2), c.hover, frame_.pt(6));
-                ui.rect(mid, by + frame_.pt(6), std::max(1, frame_.pt(1)), bh - frame_.pt(12), c.line);
-                UiIcon ticon = UiIcon::kHammer;
-                if (system == "Run" || task.find("Test") != std::string::npos) ticon = task.find("Test") != std::string::npos ? UiIcon::kFlask : UiIcon::kPlay;
+                ui.rect(mid, by + frame_.pt(6), hair, bh - frame_.pt(12), c.line);
+                const UiIcon ticon = p.verb == "Test" ? UiIcon::kFlask : p.verb == "Flash" || p.verb == "Program" ? UiIcon::kBolt : p.verb == "Run" ? UiIcon::kPlay : UiIcon::kHammer;
                 ui.icon(ticon, x0 + frame_.pt(10), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), c.muted);
-                ui.text(x0 + frame_.pt(31), by, bh, task, title_pt, c.text, false, frame_.pt(150));
-                ui.icon(UiIcon::kChevronDown, x0 + frame_.pt(31) + tw1 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
-                ui.icon(target_icon(tk), mid + frame_.pt(10), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), target_ink(c, tk));
-                ui.text(mid + frame_.pt(31), by, bh, tname, title_pt, c.text, false, frame_.pt(130));
-                ui.icon(UiIcon::kChevronDown, mid + frame_.pt(31) + tw2 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
-                spot(x0, by, mid, by + bh, kHTask, 0, system.empty() ? std::string("The task Run runs") : "The " + system + " task Run runs");
-                spot(mid, by, mid + half2, by + bh, kHTarget, 0, "What it runs on");
+                ui.text(x0 + side, by, bh, does, title_pt, p.verb.empty() ? c.muted : c.text, false, tw1);
+                if (end == chevron) ui.icon(UiIcon::kChevronDown, x0 + side + tw1 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
+                // (Another machine: its server and its name, in its colour; a warning where nothing can be run on it.)
+                const float* const hue = p.on.tinted ? p.on.rgb : c.key;
+                ui.icon(!p.held.empty() ? UiIcon::kWarning : away ? UiIcon::kServer : target_icon(kHost), mid + frame_.pt(10), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), !p.held.empty() ? c.amber : away ? hue : target_ink(c, kHost));
+                ui.text(mid + side, by, bh, where, title_pt, c.text, false, tw2);
+                if (away && p.on.tinted) ui.rect(mid + side, by + bh - frame_.pt(4), std::min(tw2, ui.text_w(p.on.name, title_pt)), frame_.pt(2), hue, static_cast<float>(hair));
+                if (end == chevron) ui.icon(UiIcon::kChevronDown, mid + side + tw2 + frame_.pt(6), by + (bh - frame_.pt(9)) / 2, frame_.pt(9), c.muted);
+                spot(x0, by, mid, by + bh, kHTask, 0, p.verb.empty() ? std::string("The task Run runs") : "Run does \"" + action + "\" on " + p.on.name + " (" + system + ")");
+                spot(mid, by, tail, by + bh, kHTarget, 0, !p.held.empty() ? p.held : "Run runs on " + p.on.name + (p.board.empty() ? "" : "; the bolt: " + p.board + " from " + p.board_on.name));
+                if (elsewhere) {
+                    if (hovered(kHSwitch)) ui.rect(tail, by + frame_.pt(1), half3 - frame_.pt(1), bh - frame_.pt(2), c.hover, frame_.pt(6));
+                    ui.rect(tail, by + frame_.pt(6), hair, bh - frame_.pt(12), c.line);
+                    ui.icon(UiIcon::kWarning, tail + frame_.pt(8), by + (bh - frame_.pt(14)) / 2, frame_.pt(14), c.amber);
+                    if (half3 > sw_icon) ui.text(tail + sw_icon - frame_.pt(2), by, bh, to, title_pt, c.text, false, frame_.pt(170));
+                    spot(tail, by, tail + half3, by + bh, kHSwitch, 0, p.file + " belongs to " + p.whose + ". Run stays on " + p.on.name + " until you switch  " + input_.command_keys_shown("Switch to the open file's target"));
+                }
                 r -= frame_.pt(10);
             }
         }
@@ -619,7 +665,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
                     if (label.starts_with(lead)) label.erase(0, std::strlen(lead));
                 std::string what, how;
                 const size_t dot = label.find(" \xC2\xB7 ");
-                if (busy_now) what = "Running", how = label;
+                if (busy_now) what = s.place.last.host.empty() ? std::string("Running") : "Running on " + s.place.last.name, how = label;
                 else if (dot != std::string::npos) what = label.substr(0, dot), how = label.substr(dot + 4);
                 else what = label.empty() ? std::string("Ready") : label, how = label.empty() ? std::string() : "Ready";
                 bool failed_run = false;
@@ -825,6 +871,16 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
             act(UiIcon::kRefresh, kHHeadRefresh, "Refresh");
         }
         if (tab == 0) act(UiIcon::kPlus, kHHeadNew, "New file");
+        // Build's and Debug's machine, where it is another: its server and its name, in its colour.
+        if (const MachineShown& m = tab == 4 ? s.place.debug : s.place.on; (tab == 4 || tab == 5) && !m.host.empty()) {
+            const float* const hue = m.tinted ? m.rgb : c.muted;
+            const int nx = hx + frame_.pt(12) + ui.text_w(head, 12.5f, true) + frame_.pt(10), nw = ax - nx - frame_.pt(18);
+            if (nw > frame_.pt(20)) {
+                ui.icon(UiIcon::kServer, nx, hy + (hh - frame_.pt(13)) / 2, frame_.pt(13), hue);
+                const int got = ui.text(nx + frame_.pt(18), hy, hh, m.name, 12, c.text, false, nw);
+                if (m.tinted) ui.rect(nx, hy + hh - frame_.pt(4), frame_.pt(18) + got, frame_.pt(2), hue, static_cast<float>(frame_.pt(1)));
+            }
+        }
         ui.rect(hx, hy + hh - 1, pw - 1, 1, c.line);
     }
 
@@ -1143,9 +1199,11 @@ bool StudioFeature::studio_mouse_down(const SDL_MouseButtonEvent& b) {
         case kHTask: studio_chooser(1); break;
         case kHTarget: studio_chooser(2); break;
         case kHBuild:
-            if (!build_.build_run_named("Build")) build_.build_run(-1);
+            // (Its folder's tasks not read yet, or its machine out of reach: not waited for, build_run says so.)
+            if (!build_.built_for(workspace_.build_root()) || !build_.run_held("Build", RunWait::kNone).empty() || !build_.build_run_named("Build")) build_.build_run(-1);
             break;
         case kHRun: build_.build_run(-1); break;
+        case kHSwitch: build_.run_place_switch(); break;
         case kHDebug: input_.command_by_title("Start or continue debugging"); break;
         case kHFlash: {
             const Target tk = s.target < s.targets.size() ? s.targets[s.target].kind : kHost;
@@ -1220,7 +1278,16 @@ std::string StudioFeature::studio_dump() {
         if (sp.hit == kHTask) out += " | task@" + mid(sp);
         if (sp.hit == kHTarget) out += " | target@" + mid(sp);
         if (sp.hit == kHCommands) out += " | commands@" + mid(sp);
+        if (sp.hit == kHSwitch) out += " | switch@" + mid(sp);
+        if (sp.hit == kHBuild) out += " | build@" + mid(sp);
     }
+    const RunPlace& p = s.place;
+    out += " | action: " + (p.verb.empty() ? std::string("none") : p.verb + (p.what.empty() ? "" : " " + p.what)) + " on " + p.on.name + " | host: " + p.on.name;
+    if (!p.board.empty()) out += " | board: " + p.board + " from " + p.board_on.name;
+    if (!p.held.empty()) out += " | held: " + p.held;
+    if (!p.whose.empty()) out += " | elsewhere: " + p.file + " belongs to " + p.whose;
+    if (!p.last.host.empty()) out += " | last on: " + p.last.name;
+    if (!p.debug.host.empty()) out += " | debug on: " + p.debug.name;
     // (What is between the project's name or its branch and the buttons at the right: less than nothing, and they are over it.)
     int left = -1, right = -1;
     for (const Studio::Spot& sp : s.spots) {

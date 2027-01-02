@@ -657,6 +657,13 @@ std::string DiagramViewFeature::chosen(const Doc& d) const {
     return v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
 }
 
+std::string DiagramViewFeature::chosen_about() {
+    const Doc* const d = docs_.front_doc();
+    if (!d || !d->diagram) return {};
+    const DiagramView& v = *d->diagram;
+    return v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].about : std::string();
+}
+
 void DiagramViewFeature::choose_id(Doc& d, const std::string& id, bool show) {
     const DiagramView& v = *d.diagram;
     int node = -1;

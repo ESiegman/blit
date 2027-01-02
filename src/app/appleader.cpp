@@ -188,6 +188,7 @@ std::vector<Leaf> leader_tree() {
     group("fY", "settings' overrides / profiles");
     cmd("fYo", "overrides.conf", "Open the settings screen's overrides (overrides.conf)");
     cmd("fYp", "active profiles", "Show active profiles");
+    cmd("fYs", "save look as profile\xE2\x80\xA6", "Save this look as a profile\xE2\x80\xA6");
     cmd("fYm", "this machine's settings", "Open this machine's own settings (machines/NAME.lua)");
     cmd("fYt", "start temporary session", "Start a temporary session");
     cmd("fYe", "end temporary session", "End the temporary session");
@@ -203,6 +204,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f:d", "duplicate", "Duplicate the file");
     cmd("f:n", "rename\xE2\x80\xA6", "Rename the file\xE2\x80\xA6");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
+    cmd("f*", "project's settings files\xE2\x80\xA6", "Open a project settings file\xE2\x80\xA6");
     cmd("fT", "trust folder", "Trust this folder");
     cmd("fy", "stop trusting folder", "Stop trusting this folder");
     cmd("fa", "extract archive to\xE2\x80\xA6", "Extract the archive chosen in Files to\xE2\x80\xA6");
@@ -811,6 +813,7 @@ std::vector<Leaf> leader_tree() {
     cmd("NE", "edit the properties\xE2\x80\xA6", "Edit this note's properties\xE2\x80\xA6");
     cmd("NQ", "query of the notes\xE2\x80\xA6", "Insert a query of the notes\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
+    cmd("N5", "export to HTML", "Export to HTML");
     cmd("NX", "export as a notebook\xE2\x80\xA6", "Export the note as a Jupyter notebook\xE2\x80\xA6");
     cmd("NJ", "import a notebook\xE2\x80\xA6", "Import a Jupyter notebook as a note\xE2\x80\xA6");
     cmd("NW", "export with a profile\xE2\x80\xA6", "Export with a profile\xE2\x80\xA6");
@@ -1268,6 +1271,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvv", "VIO", "Show the VIO probes");
     cmd("hv<", "what the build reads", "Show what the build reads");
     cmd("hv>", "what constraints cover", "Show what the constraints cover");
+    cmd("hv+", "constrain a clock\xE2\x80\xA6", "Constrain a clock\xE2\x80\xA6");
     cmd("hvS", "trigger sequence\xE2\x80\xA6", "Trigger on one event after another\xE2\x80\xA6");
     cmd("hvj", "HLS C simulation", "Run the HLS C simulation");
     cmd("hvy", "HLS synthesis", "Run HLS synthesis");
@@ -1326,6 +1330,7 @@ std::vector<Leaf> leader_tree() {
     group("h&", "firmware + design");
     cmd("hT", "targets panel", "Show Targets");
     cmd("hN", "look for targets again", "Look for targets again");
+    cmd("h>", "switch to the file's target", "Switch to the open file's target");
     cmd("hX", "stop plotting", "Stop plotting the tab's numbers");
     cmd("hZ", "plot as CSV\xE2\x80\xA6", "Save the plot's numbers as CSV\xE2\x80\xA6");
     cmd("hJ", "stop RTT server", "Stop the board's RTT server");
@@ -1351,6 +1356,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hiq", "as a sequence", "Show the serial port as a sequence diagram");
     cmd("huc", "configuration\xE2\x80\xA6", "Choose the simulation configuration\xE2\x80\xA6");
     cmd("huC", "edit configurations", "Edit the simulation configurations");
+    cmd("huN", "new configuration\xE2\x80\xA6", "New simulation configuration\xE2\x80\xA6");
     cmd("hur", "run\xE2\x80\xA6", "Run the simulation\xE2\x80\xA6");
     cmd("huL", "debug line by line\xE2\x80\xA6", "Debug the simulation line by line\xE2\x80\xA6");
     cmd("huo", "profile (Verilator)", "Profile the simulation (Verilator)");
@@ -1616,6 +1622,7 @@ std::vector<Leaf> leader_tree() {
     cmd("pr", "record", "Record a profile of the Profile tab's program");
     cmd("pm", "memory", "Record a memory profile of the Profile tab's program");
     cmd("ph", "live heap map\xE2\x80\xA6", "Run the program with a live heap map\xE2\x80\xA6");
+    cmd("pd", "compare heap maps\xE2\x80\xA6", "Compare with another heap map\xE2\x80\xA6");
     cmd("pw", "waiting", "Record a profile of the Profile tab's program's waiting");
     cmd("pa", "attach\xE2\x80\xA6", "Attach the profiler to a running program\xE2\x80\xA6");
     cmd("pC", "causal (Coz)\xE2\x80\xA6", "Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6");
@@ -1751,6 +1758,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Rf", "fetch build", "Fetch the build's files from the project's machine");
     cmd("RF", "what is fetched", "Choose which files a remote build sends back");
     cmd("Ra", "salloc\xE2\x80\xA6", "Slurm: An interactive allocation\xE2\x80\xA6");
+    cmd("RJ", "submit HTCondor job", "HTCondor: Submit the file as a job");
+    cmd("Rj", "batch jobs", "Show the batch jobs");
     cmd("Rn", "job's node\xE2\x80\xA6", "Open a job's node\xE2\x80\xA6");
     cmd("RL", "WSL\xE2\x80\xA6", "Open a WSL distribution\xE2\x80\xA6");
     cmd("Rt", "keep a token\xE2\x80\xA6", "Keep a token in the keychain\xE2\x80\xA6");
@@ -1778,6 +1787,7 @@ std::vector<Leaf> leader_tree() {
     cmd("up", "presentation", "Presentation mode (on or off)");
     cmd("ub", "blame", "Show or hide who changed each line (git blame)");
     cmd("ut", "theme\xE2\x80\xA6", "Choose a theme\xE2\x80\xA6");
+    cmd("uY", "font\xE2\x80\xA6", "Choose a font\xE2\x80\xA6");
     cmd("ue", "side panel", "Show or hide the side panel");
     cmd("uv", "preview", "Preview beside the file (Markdown, a notebook, or an SVG's picture)");
     cmd("uV", "preview in place", "Preview in place of the file (on or off)");

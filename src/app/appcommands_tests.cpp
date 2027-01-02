@@ -111,6 +111,7 @@ BLIT_COMMANDS(Profile, 2150) {
     cmds.own("Show what a Python program's threads wait for (the interpreter lock)", {}, [this] { profiling().prof_python("waiting"); });
     cmds.own("Show what a Python program keeps, and its reference cycles", {}, [this] { profiling().prof_python("objects"); });
     cmds.own("Run the program with a live heap map\xE2\x80\xA6", {}, [this] { heap_map().run_ask(); });
+    cmds.own("Compare with another heap map\xE2\x80\xA6", {}, [this] { heap_map().compare(); });
     cmds.own("Attach the profiler to a running program\xE2\x80\xA6", {}, [this] { profiling().prof_attach_pick(); });
     cmds.own("Profile with Coz: which lines would speed the program up (causal profiling)\xE2\x80\xA6", {}, [this] { coz().profile(); });
     cmds.own("Benchmark commands\xE2\x80\xA6", {}, [this] { cmd_bench().ask(); });

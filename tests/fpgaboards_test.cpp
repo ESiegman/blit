@@ -168,6 +168,14 @@ static void test_named() {
     check("a longer name is another board's", board("tangnano") + ", " + board("icebreaker_bitsy") + ", " + board("Nexys-Video-Master") + ", " + board("Arty-S7-50-Master"), "Tang Nano, iCEBreaker Bitsy, Nexys Video, Arty S7-50");
     check("a size said in its comments", board("arty_a7", "## The Arty A7-100T (xc7a100tcsg324-1): the pins\n") + ", " + board("pins", "// The Tang Nano 20K\n") + ", " + board("top", "set x\n# iCEBreaker\n"),
           "Arty A7-100T, Tang Nano 20K, none");
+    const auto of = [](const std::string& run, const char* part, const std::vector<std::pair<std::string, std::string>>& files) {
+        const FpgaBoard* b = fpga_board_of(run, part, files);
+        return b ? b->name : std::string("none");
+    };
+    check("a project's: by its run configuration, its file's name, its comments; a part alone says none",
+          of("{\"chip\": \"xc7a35tcpg236-1\"}", "", {{"basys3", ""}}) + ", " + of("", "xc7a35tcpg236-1", {{"basys3", ""}}) + ", " + of("", "", {{"pins", "## The Basys 3\n"}}) + ", " + of("", "xc7a100tcsg324-1", {{"pins", "## The Basys 3\n"}}) + ", " +
+              of("", "xc7a35tcpg236-1", {{"top", ""}}),
+          "Basys 3, Basys 3, Basys 3, none, none");
     check("a word with a name in it is none", board("party") + ", " + board("counter"), "none, none");
 }
 

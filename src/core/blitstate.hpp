@@ -5,7 +5,8 @@
 // (appfiletx.cpp), how often commands are run and the answers given to
 // questions (appcmduse.cpp), the bookmarks (appbookmarks.cpp), the notes hidden
 // (appnoteshere.cpp), the files written out of notes (appliterate.cpp), how
-// each test went last (apptest.cpp). Each project's, state.db beside the project's other
+// each test went last (apptest.cpp), wave, table and trace tabs as they were
+// left (keptviews.hpp). Each project's, state.db beside the project's other
 // state (project_state): the runs kept for "Where did this file come
 // from?" (appprov.cpp), and the Recent Runs feed with the numbers kept at
 // each commit (runfeed.hpp; those of a project on another machine too). Their schemas (migrations, each moving in what was
@@ -24,7 +25,8 @@ namespace blit {
 // last 100,000 and 32 MB: testresults.hpp), 192 MB for the whole file; bookmarks (bookmarks.hpp) and
 // notes_hidden (noteshere.hpp), all of them; literate (literate.hpp: files
 // written out of notes, the last 5,000 and 32 MB) and note_ran (runs of
-// notes' cells that gave nothing, the last 20,000). The undo
+// notes' cells that gave nothing, the last 20,000); tab_views (tabs as they
+// were left, the last 5,000 and 64 MB: keptviews.hpp). The undo
 // files kept before in `old_undo_dir` (one a file, named by a hash of its
 // path) are moved in, and their folder taken away; so is `old_commands`, the
 // file that had the commands run lately.
@@ -36,7 +38,8 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
 // commit, the last 50,000 and 16 MB of their runs), runfeed.hpp's; compile_times (each file's
 // compile time at each commit, the last 200,000), compiletimes.hpp's;
 // fpga_runs (each FPGA build's numbers and modules, the last 1,000 and
-// 32 MB), fpgahistory.hpp's.
+// 32 MB), fpgahistory.hpp's; chosen (the configuration in use of each of the
+// project's files of them), namedconfigs.hpp's.
 StateSchema project_state_schema(const std::string& old_runs);
 
 // Where blit's own is (empty: none is kept, as in a run with no window),

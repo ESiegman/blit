@@ -28,7 +28,7 @@ static void check(const std::string& what, const std::string& got, const std::st
 static std::string said(const TimingPath& p) {
     char b[200];
     std::string out = p.group + ": ?";
-    if (p.requirement > 0) std::snprintf(b, sizeof b, "%.3f", p.requirement), out = p.group + ": " + b;
+    if (p.has_requirement) std::snprintf(b, sizeof b, "%.3f", p.requirement), out = p.group + ": " + b;
     std::snprintf(b, sizeof b, " - %.3f = ", p.delay);
     out += b;
     std::snprintf(b, sizeof b, "%+.3f", p.slack);
@@ -90,6 +90,29 @@ static void json_paths() {
     check("sorted: the known first, the worst of them at the top, the unknown after",
           all(report(path("posedge fast", "posedge clk", "1.0", "8.0") + ", " + path("posedge clk", "posedge clk", "1.0", "2.0") + ", " + path("posedge fast", "posedge fast", "1.0", "2.0"))),
           "fast: 2.500 - 3.000 = -0.500 | clk: 5.000 - 3.000 = +2.000 | fast \xE2\x86\x92 clk: ? - 9.000 = ?");
+}
+
+// What the Timing tab has beside a path's bar, and what a page's entry finds.
+static void vivado_paths() {
+    const auto block = [](const std::string& slack, const std::string& type, const std::string& requirement, const std::string& group) {
+        return "Slack" + slack + "\n  Source:                 a_reg/C\n  Destination:            b_reg/D\n  Path Group:             " + group + "\n  Path Type:              " + type + "\n" +
+               (requirement.empty() ? "" : "  Requirement:            " + requirement + "  (x)\n") + "  Data Path Delay:        2.500ns  (logic 1.750ns (70.000%)  route 0.750ns (30.000%))\n\n";
+    };
+    const std::vector<TimingPath> v = timing_paths(block(" (MET) :             7.416ns", "Setup (Max at Slow Process Corner)", "10.000ns", "sys_clk") + block(" (VIOLATED) :        -0.500ns", "Setup (Max at Slow Process Corner)", "2.000ns", "fast") +
+                                                   block(" (MET) :             0.280ns", "Hold (Min at Fast Process Corner)", "0.000ns", "sys_clk") + block(":                    inf", "Max at Slow Process Corner", "", "(none)"));
+    std::string got;
+    for (const TimingPath& p : v) {
+        char b[160], needs[32] = "-";
+        if (p.has_requirement) std::snprintf(needs, sizeof needs, "%.3f", p.requirement);
+        std::snprintf(b, sizeof b, "%s %.3f+%.3f=%.3f of %s | ", p.group.c_str(), p.logic, p.route, p.delay, needs);
+        got += b;
+    }
+    check("each path's logic, routing, delay and requirement: hold's is 0 and known, one with no constraint has none", got,
+          "fast 1.750+0.750=2.500 of 2.000 | sys_clk 1.750+0.750=2.500 of 10.000 | sys_clk 1.750+0.750=2.500 of 0.000 | (none) 1.750+0.750=2.500 of - | ");
+    const auto worst = [&](bool setup, const char* clock) { return std::to_string(timing_worst_of(v, setup, clock)); };
+    check("the design's worst, a clock's, hold's; a clock with none", worst(true, "") + " " + worst(true, "sys_clk") + " " + worst(false, "") + " " + worst(false, "sys_clk") + " " + worst(false, "fast") + " " + worst(true, "(none)"), "0 1 2 2 -1 -1");
+    const std::vector<TimingPath> n = timing_paths(report(path("negedge clk", "posedge clk", "1.0", "2.0") + ", " + path("posedge fast", "posedge clk", "1.0", "2.0")));
+    check("nextpnr's between a clock's opposite edges is that clock's, one between two clocks neither's", std::to_string(timing_worst_of(n, true, "clk")) + " " + std::to_string(timing_worst_of(n, true, "fast")), "0 -1");
 }
 
 static void log_paths() {
@@ -162,6 +185,7 @@ static void results() {
 
 int main() {
     json_paths();
+    vivado_paths();
     log_paths();
     results();
     if (!failed) std::puts("timingpaths_test: ok");

@@ -138,6 +138,10 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
                             " seconds REAL NOT NULL, fail_path TEXT NOT NULL, fail_line INTEGER NOT NULL, failure_output TEXT NOT NULL, failure_text TEXT NOT NULL,"
                             " waves TEXT NOT NULL, flaky INTEGER NOT NULL, stats TEXT NOT NULL, bytes INTEGER NOT NULL, at INTEGER NOT NULL, UNIQUE(root, key));",
                             {}});
+    // (A tab as it was left, by its file, the kind of tab and the part of the file it shows: keptviews.hpp.)
+    s.migrations.push_back({9,
+                            "CREATE TABLE tab_views(kind TEXT NOT NULL, file TEXT NOT NULL, part TEXT NOT NULL, view TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(kind, file, part));",
+                            {}});
     s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
     s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
     s.caps.push_back({"literate", "at", "length(text) + length(before)", 5000, 32u << 20});
@@ -146,6 +150,7 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
     s.caps.push_back({"item_use", "last", "length(title)", 2000, 0});
     s.caps.push_back({"ask_history", "at", "length(answer)", 2000, 1u << 20});
     s.caps.push_back({"test_results", "at", "bytes", 100'000, 32u << 20});
+    s.caps.push_back({"tab_views", "at", "length(view)", 5000, 64u << 20});
     s.file_bytes = 192u << 20;
     return s;
 }
@@ -191,6 +196,8 @@ StateSchema project_state_schema(const std::string& old_runs) {
                             "ALTER TABLE telemetry ADD COLUMN error REAL NOT NULL DEFAULT -1;"
                             "ALTER TABLE telemetry ADD COLUMN samples BLOB NOT NULL DEFAULT x'';",
                             {}});
+    // (The configuration chosen of each of the project's files of them: namedconfigs.hpp.)
+    s.migrations.push_back({7, "CREATE TABLE chosen(file TEXT PRIMARY KEY, name TEXT NOT NULL);", {}});
     s.caps.push_back({"runs", "id", "length(line)", 1000, 0});
     s.caps.push_back({"feed", "id", "length(log) + length(cmd) + length(ask)", 2000, 32u << 20, "pinned"});
     s.caps.push_back({"telemetry", "id", "length(samples)", 50000, 16u << 20});

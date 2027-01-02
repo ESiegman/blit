@@ -26,7 +26,7 @@ struct Profile;
 // One cell of the tab: its character, its ink, and its tone behind it.
 struct TraceGridCell {
     std::string ch = " ";  // ("": the second cell of the wide character before it)
-    u8 ink = 0;   // 0 the text's, 1 muted, 2 accent, 3 bold
+    u8 ink = 0;   // 0 the text's, 1 muted, 2 accent, 3 bold, 4 a marker's
     u8 tone = 0;  // 0 none; 1 to 6 a span's colour; 7 the cursor's or the span at it; 8 the selection's (the window on the minimap)
 };
 
@@ -58,7 +58,9 @@ struct TraceView {
     std::string find;
     TraceFound found;       // the spans it found, and how many
     u64 hits = 0;
-    double mark = -1;       // the ruler's mark (m), -1 none
+    double marks[26] = {};  // the lettered markers (m and a letter), as a wave tab's: their times,
+    u32 marked = 0;         // which are set (bit k: 'a' + k),
+    int last_mark = -1;     // and the last one set (M), -1 none
     double range0 = -1;     // a range's other end (v; the cursor the end that moves), -1 none
     bool details = false;   // K: the span's fields under the tracks
     std::vector<TraceLine> lines;
@@ -84,6 +86,9 @@ struct TraceView {
     double length() const;  // the trace's, at least what a view of it can be of
     double least() const { return about.unit.empty() ? 50 : 10; }  // the shortest stretch shown
     void fit();
+    bool whole() const;                          // all of it is in the window, as fit() shows it
+    void show_window(double a, double b);        // the window put there, as far as it may be
+    void set_mark(u32 letter, double ns) { marks[letter] = ns, marked |= 1u << letter, last_mark = static_cast<int>(letter); }  // (letter: from 0)
     void pan(double views);       // by a part of the window (the cursor goes with it)
     void zoom(double by);         // about the cursor (by < 1: in)
     void nudge(int cols);         // the cursor by columns

@@ -1404,9 +1404,20 @@ lights what it holds and dims the rest.
 | Colours by age: just handed out is bright, old is dark | `c` |
 | Another process the program started | `p` |
 | Every holder, not the first 40 | `a` |
+| Compared with another run's map | `d` |
 
 When the program ends, or crashes, the map stays as it was then: what is
 held is what was never freed.
+
+The map is then kept with its run in [Recent
+runs](build-and-test.md#recent-runs), one for each process (the 16 that
+held the most), and **o** there opens it again. If blit ends before the
+program does, the map is kept as the project is next opened. "Compare with
+another heap map…" (`\ p d`, or `d` in a map's tab) lists the others the
+project has and sets the earlier run against the later: each holder's bytes
+and blocks in both, and the change. Who keeps growing in the later run comes
+first, then who changed the most. A function whose line moved is still the
+same holder.
 
 - The program is run on this machine, on Linux or macOS. Building it with
   `-g` gives source lines, and `-fno-omit-frame-pointer` whole call stacks.
@@ -1846,8 +1857,13 @@ machine, the lines are those of that machine's programs outside `/usr` and
 `/lib`, and its files are opened.
 
 `/` finds functions by name, or by their arguments or source, `n` and `N` go
-through their calls. `m` marks a moment, from which the line with the
-cursor's time counts, and `M` goes back to it. `v` and then Enter makes a
+through their calls. `m` and a letter puts a marker at the cursor, and `'`
+and the letter goes to it, as in a [wave tab](hdl.md#waves): each marker in
+the window is under the ruler with how far it is from the cursor. `M` goes to
+the last one set, and the bottom line says how far that is, in the window or
+not. The window, the cursor, the groups folded, the tracks hidden and the
+markers are kept for the file, and there when it is opened again; of a trace
+recorded again, what is still in it. `v` and then Enter makes a
 profile of a range: each function's own time in it. Dragging the mouse over
 the tracks makes a range too (a click lets it go), and dragging over the map
 of the whole trace above them moves the window. A

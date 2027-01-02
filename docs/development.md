@@ -260,7 +260,9 @@ src/core/remote.*           another machine's files over ssh: the connection, st
 src/editor/remotetable.*    a CSV too large to fetch, read as a table by the agent there (kTable), its rows fetched as they are shown
 src/agentcore/sample.*          one look at a machine: CPUs, memory, swap, load, the busiest processes (built into the agent too: kSample)
 src/editor/slurm.*          a batch scheduler's calls (submit, list, cancel, signal, show), Slurm's: sbatch, squeue --json, scancel, scontrol, sacct
-src/app/appslurm.cpp        batch jobs submitted from blit, watched while they are in the queue, the Build tab's Jobs section and the status bar's word
+src/editor/condor.*         the same for HTCondor: condor_submit, condor_q -json, condor_rm, condor_history
+src/editor/jobrows.*        a batch job's row in the Build tab, and its keys
+src/app/appslurm.cpp        every batch job of the user's: submitted, listed in the Build tab, watched while it is in the queue, its log, cancel and node, and the status bar's word
 src/app/appremote.cpp       files from another machine in the editor: read on a thread, the tab there at once
 src/core/profile.*          profiles: recording with perf or xctrace (here or on another machine), reading what they record
 src/app/appprofile.cpp      the Profile tab, a profile's tab (flame graph, functions), inline performance labels
@@ -782,6 +784,7 @@ python3 tests/drive/run.py remote build-debug/blit  # another machine's files, g
 python3 tests/drive/run.py remotesaves build-debug/blit  # a save there whose file was changed, deleted or made read-only meanwhile, or whose connection went (BLIT_AGENT_LEVEL=19: with an agent that cannot look for itself)
 python3 tests/drive/run.py windowsmachine build-debug/blit  # a Windows machine (tests/fake-windows.py behind tests/fake-ssh.sh, a folder its C:), its PowerShell terminal, MSVC's errors, and its WSL distributions
 python3 tests/drive/run.py slurm build-debug/blit  # batch jobs against stand-ins for sbatch, squeue, scontrol, sacct and scancel: submitted, watched while queued, done, followed, cancelled, an array, #SBATCH too late, a refusal
+python3 tests/drive/run.py batchjobs build-debug/blit  # every batch job, the same tests on stand-ins for Slurm and for HTCondor: submitted, listed when submitted elsewhere, its log, cancel and node, several in one row, none to list
 python3 tests/drive/run.py agent build-debug/blit  # the agent outlives the connection: what it keeps running taken back, connecting again by itself (and its limits), when the agent ends
 python3 tests/drive/run.py profile build-debug/blit  # profiling tests/profile/spin.c here and through tests/fake-ssh.sh (skipped with no profiler)
 python3 tests/drive/run.py term build-debug/blit  # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;

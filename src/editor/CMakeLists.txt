@@ -91,6 +91,7 @@ target_sources(blit PRIVATE
   boards.cpp
   build.cpp
   builds.cpp
+  destination.cpp
   buildtargets.cpp
   buildkeep.cpp
   buildlist.cpp
@@ -152,6 +153,7 @@ target_sources(blit PRIVATE
   compiledb.cpp
   compute.cpp
     configsync.cpp
+  condor.cpp
   containers.cpp
   conflictread.cpp
   conread.cpp
@@ -343,6 +345,7 @@ target_sources(blit PRIVATE
   headermove.cpp
   heapdraw.cpp
   heapfile.cpp
+  heapkept.cpp
   heapmap.cpp
   heaptarget.cpp
   heaptrace.cpp
@@ -392,6 +395,7 @@ target_sources(blit PRIVATE
   itraceunit.cpp
   j1939.cpp
   jobnodes.cpp
+  jobrows.cpp
   localenvs.cpp
   machines.cpp
   throwaway.cpp
@@ -655,6 +659,7 @@ target_sources(blit PRIVATE
   profwrite.cpp
   proton.cpp
   project.cpp
+  projectfiles.cpp
   fpgaboards.cpp fpgaboarddata.cpp mcuboards.cpp mcuboarddata.cpp
   projenv.cpp
   provlog.cpp
@@ -807,6 +812,7 @@ target_sources(blit PRIVATE
   sysview.cpp
   syntaxtree.cpp
   systrace.cpp
+  tablekept.cpp
   tabletabs.cpp
   tclread.cpp
   tclsession.cpp
@@ -844,6 +850,7 @@ target_sources(blit PRIVATE
   tracensys.cpp
   traceotf2.cpp
   traceperfetto.cpp
+  tracekept.cpp
   traceprofile.cpp
   tracereaders.cpp
   gpuplace.cpp

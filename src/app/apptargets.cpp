@@ -82,6 +82,7 @@
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
 #include "debugger.hpp"
+#include "destination.hpp"
 #include "elf.hpp"
 #include "flash.hpp"
 #include "engine.hpp"
@@ -107,6 +108,7 @@
 #include "stackdepth.hpp"
 #include "tests.hpp"
 #include "todos.hpp"
+#include "treehost.hpp"
 #include "uipaint.hpp"
 #include "usb.hpp"
 #include "utf8.hpp"
@@ -155,6 +157,7 @@ struct LabTarget {
     // and offers to set it up, and its flash, program and debug are not offered.
     bool tool = true;
     std::string missing;  // what was not found ("arm-none-eabi-gcc")
+    bool found = true;    // something in the folder is for it (this machine is a target always)
 };
 
 #if defined(__APPLE__)
@@ -1181,6 +1184,7 @@ void App::lab_looked(LabFound& found) {
         t.name = u.root.empty() ? std::string("No project") : dir.substr(dir.find_last_of('/') + 1);
         std::string host, there;
         t.sub = split_remote(u.root, &host, &there) ? host : std::string(kThisMachine);
+        t.found = false;
         u.targets.insert(u.targets.begin(), std::move(t));
     }
     // The machines it runs on: those named in the settings, and those connected.
@@ -1345,18 +1349,161 @@ int App::lab_target_of(const std::string& file) const {
     return best;
 }
 
+// ---------------------------------------------------------------- where a run takes place
+
+namespace {
+
+#if defined(__APPLE__)
+constexpr const char* kHereShown = "My Mac";
+#else
+constexpr const char* kHereShown = "This machine";
+#endif
+
+// How a machine's connection is, looked at and never made.
+HostNow host_now(const std::string& host, std::string* why) {
+    if (host.empty()) return HostNow::kHere;
+    for (const std::shared_ptr<Remote>& r : Remote::all()) {
+        if (r->host() != host) continue;
+        if (r->state() == Remote::kReady) return HostNow::kUp;
+        if (r->state() != Remote::kFailed) return HostNow::kConnecting;
+        if (why) *why = r->error();
+        return HostNow::kDown;
+    }
+    return HostNow::kConnecting;
+}
+
+// A program's source: one that a build for this machine compiles.
+bool program_source(const std::string& file) {
+    static constexpr std::string_view kExt[] = {".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".m", ".mm", ".rs", ".go", ".zig", ".swift", ".f90", ".cs", ".java", ".kt"};
+    return std::ranges::find(kExt, str_lower(fs::path(file).extension().string())) != std::end(kExt);
+}
+
+TaskFor task_kind(LabTarget::Kind k) { return k == LabTarget::kFpga ? TaskFor::kFpga : k == LabTarget::kStm32 || k == LabTarget::kEsp32 ? TaskFor::kChip : TaskFor::kMachine; }
+
+}  // namespace
+
+// The file in front, where it belongs to another target than the one chosen
+// or is on another machine than the folder. Only said: what is chosen is
+// the user's to change (run_place_switch).
+App::FileElsewhere App::file_elsewhere() const {
+    FileElsewhere out;
+    if (!pane_ || !pane_->doc || pane_->doc->term || pane_->doc->ed.path.empty() || !pane_->doc->title.empty() || tree_address(pane_->doc->ed.path)) return out;
+    const std::string path = is_remote(pane_->doc->ed.path) ? pane_->doc->ed.path : full_path(pane_->doc->ed.path), root = build_root();
+    const std::string name = path.substr(path.rfind('/') + 1);
+    std::string on, of, there;
+    split_remote(path, &on, &there);
+    split_remote(root, &of, &there);
+    if (on != of) {
+        out.file = name, out.whose = on.empty() ? std::string(kHereShown) : hop_label(on), out.folder = path.substr(0, std::max<size_t>(path.rfind('/'), 1));
+        return out;
+    }
+    if (!lab_ || !lab_->scanned || lab_->root != root || lab_->sel >= lab_->targets.size() || !path.starts_with(root + "/")) return out;
+    const int at = lab_target_of(path);
+    if (at < 0 || static_cast<size_t>(at) == lab_->sel) return out;
+    const LabTarget &to = lab_->targets[static_cast<size_t>(at)], &now = lab_->targets[lab_->sel];
+    // (A GPU's kernels are built with the program; a machine chosen that the folder is not on is said by itself.)
+    if (to.kind == LabTarget::kGpu || now.kind == LabTarget::kGpu || now.kind == LabTarget::kRemote) return out;
+    // (This machine is the target of what it compiles; where nothing found
+    // says that the folder builds for it, a board's own source may lie
+    // outside its folder, but is no FPGA's.)
+    if (to.kind == LabTarget::kHost && (!program_source(path) || (!to.found && now.kind != LabTarget::kFpga))) return out;
+    if (kind_of(to.kind).owns) {
+        if (to.kind == now.kind) return out;
+    } else if (const std::string dir = now.dir.empty() ? root : root + "/" + now.dir; path.starts_with(dir + "/") && now.dir.size() >= to.dir.size() && !(kind_of(now.kind).owns && program_source(path))) {
+        return out;  // (the chosen one's folder holds it as well: an FPGA's, often the whole project, not a program's source)
+    }
+    out.file = name, out.whose = to.kind == LabTarget::kHost ? (of.empty() ? std::string(kHereShown) : hop_label(of)) : to.name, out.target = static_cast<size_t>(at);
+    return out;
+}
+
+// The switch to where the file in front belongs, asked for: another target
+// chosen, and with it the task that is for it where the one chosen is not;
+// for a file on another machine, the box to open its folder there.
+void App::run_place_switch() {
+    const FileElsewhere at = file_elsewhere();
+    if (at.whose.empty()) return notify("The open file belongs to what is chosen to run already");
+    if (!at.folder.empty()) return find_open(kFindFolder, at.folder);
+    lab_select(at.target);
+    const LabTarget& t = lab_->targets[at.target];
+    const std::vector<BuildTask> tasks = builds().build_tasks();
+    int current = -1;
+    if (const BuildTask* const c = builds().build_current())
+        for (size_t i = 0; i < tasks.size(); ++i)
+            if (tasks[i].system == c->system && tasks[i].name == c->name) current = static_cast<int>(i);
+    if (const int i = task_suiting(tasks, current, task_kind(t.kind), t.dir); i >= 0) builds().build_choose(tasks[static_cast<size_t>(i)].system + "\t" + tasks[static_cast<size_t>(i)].name);
+    const RunPlace p = run_place();
+    notify("Switched to " + at.whose + (p.verb.empty() ? std::string() : ": Run does \"" + RunWords{p.verb, p.what}.both() + "\" on " + p.on.name));
+}
+
+std::string App::machine_refuses(const std::string& what, const std::string& root, bool down_only) {
+    std::string host, there, why;
+    if (!split_remote(root, &host, &there) || tree_address(root)) return {};
+    const HostNow now = host_now(host, &why);
+    return down_only && now != HostNow::kDown ? std::string() : host_refuses(what, hop_label(host), now, why);
+}
+
+std::string App::run_elsewhere(const std::string& what) {
+    const std::string root = build_root();
+    // (blit was asked for a folder on a machine that could not be reached: the one it was started in is not built in its place.)
+    if (!panel_root())
+        if (const std::string host = remote().unreached(); !host.empty()) {
+            std::string why;
+            const HostNow now = host_now(host, &why);
+            return host_refuses(what, hop_label(host), now == HostNow::kUp ? HostNow::kConnecting : now, why);
+        }
+    if (!lab_ || lab_->sel >= lab_->targets.size() || lab_->targets[lab_->sel].kind != LabTarget::kRemote) return {};
+    std::string of, there;
+    split_remote(root, &of, &there);
+    const LabTarget& t = lab_->targets[lab_->sel];
+    if (t.host == of) return {};
+    return t.name + " is chosen to run on, but this folder is on " + (of.empty() ? std::string(kHereShown) : hop_label(of)) + (what.empty() ? std::string() : ": " + what + " did not start") + ". Open a folder on " + t.name + ", or choose another target";
+}
+
+RunPlace App::run_place() {
+    RunPlace p;
+    const auto shown = [&](const std::string& host) {
+        MachineShown m;
+        m.host = host;
+        m.name = host.empty() ? std::string(kHereShown) : host_words(hop_label(host), host_now(host, nullptr));
+        m.tinted = remote().host_rgb(host, m.rgb);
+        return m;
+    };
+    const auto host_of = [](const std::string& path) {
+        std::string host, there;
+        return split_remote(path, &host, &there) ? host : std::string();
+    };
+    std::string root = build_root();
+    std::string host = host_of(root);
+    if (const std::string asked = panel_root() ? std::string() : remote().unreached(); !asked.empty()) host = asked;
+    while (root.size() > 1 && root.ends_with('/')) root.pop_back();
+    if (const BuildTask* const t = builds().build_current(true); t && host == host_of(root)) {
+        const RunWords w = run_words(*t, root.substr(root.rfind('/') + 1));
+        p.verb = w.verb, p.what = w.what;
+    }
+    const LabTarget* const sel = lab_ && lab_->sel < lab_->targets.size() ? &lab_->targets[lab_->sel] : nullptr;
+    if (sel && sel->kind == LabTarget::kRemote) host = sel->host;  // (chosen, and not where the folder is: `held` says so)
+    p.on = shown(host);
+    const HostNow now = host_now(host, nullptr);
+    p.up = now == HostNow::kHere || now == HostNow::kUp;
+    p.held = run_elsewhere("Run");
+    if (p.held.empty() && !p.up) p.held = machine_refuses("Run", root, false);
+    if (sel && task_kind(sel->kind) != TaskFor::kMachine) {
+        p.board = !usable(*sel, lab_->usb) ? sel->name + " (not set up)" : (sel->kind == LabTarget::kFpga ? "Program " : "Flash ") + sel->name;
+        p.board_on = shown(host_of(builds().boards_root()));
+    }
+    const FileElsewhere at = file_elsewhere();
+    p.file = at.file, p.whose = at.whose;
+    if (const std::string ran = host_of(builds().build_ran_in()); !ran.empty()) p.last = shown(ran);
+    if (const std::string dbg_on = dbg().debug_running() ? host_of(dbg().debug_on_host() + "/") : std::string(); !dbg_on.empty()) p.debug = shown(dbg_on);
+    return p;
+}
+
 std::vector<App::TargetChoice> App::lab_choices() const {
     std::vector<TargetChoice> out;
     const auto host = [&](const std::string& detail) {
         // (A remote project's host is the machine it runs on, not this one.)
         std::string name, there;
-        if (!lab_ || !split_remote(lab_->root, &name, &there)) {
-#if defined(__APPLE__)
-            name = "My Mac";
-#else
-            name = "This machine";
-#endif
-        }
+        if (!lab_ || !split_remote(lab_->root, &name, &there)) name = kHereShown;
         out.push_back({static_cast<u8>(LabTarget::kHost), name, detail});
     };
     if (!lab_ || !lab_->scanned) return host("looking\xE2\x80\xA6"), out;  // (the machine is one whatever is found)
@@ -4217,6 +4364,7 @@ BLIT_COMMANDS(Targets, 1250) {
     cmds.own("Show Targets", {key(SDLK_G, kP | kA)}, [this] { panel_show_tab(7); });
     cmds.own("Show or hide the Inspector", {key(SDLK_I, kP | kA)}, [this] { lab_toggle_inspector(); }).state = [this] { return lab_inspector_on() ? 1 : 0; };
     cmds.own("Look for targets again", {}, [this] { lab_rescan(); });
+    cmds.own("Switch to the open file's target", {}, [this] { run_place_switch(); });
 }
 
 // The side panel's Targets tab: the cards, drawn in the UI face over the panel.

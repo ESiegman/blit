@@ -25,6 +25,10 @@ void FinishedRuns::end(const RunHandle& r) {
     if (on_end) on_end(r);
 }
 
+void FinishedRuns::over(const RunHandle& r) {
+    if (on_end) on_end(r);
+}
+
 const RunMaker* FinishedRuns::maker(const std::string& id) const {
     const auto it = makers_.find(id);
     return it == makers_.end() ? nullptr : &it->second;

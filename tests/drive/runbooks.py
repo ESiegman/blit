@@ -243,3 +243,69 @@ def test_a_new_profile(t):
     page = read(t.path("Notes/Deploy-web.html"))
     t.check("in the template", ("".join(page.split("\n")).startswith("<!doctype html><!-- Written by blit --><title>One</title><body class=mine><nav"), "Hello." in page, "int x" in page), (True, True, False))
     b.close()
+
+
+HANDOUT = """---
+export:
+  handout:
+    format: pdf
+    leave out: ["[!solution]"]
+  web:
+    format: html
+    leave out: [Draft]
+    template: site.html
+    to: site/lab3.html
+---
+
+# Measure
+
+See [the question](https://example.org/question).
+
+> [!solution]
+> See [the answer](https://example.org/answer).
+
+# Draft
+
+See [the draft](https://example.org/draft).
+""".replace("[Draft]", '["# Draft"]')
+
+
+def links(path):
+    """The pages a PDF has links to: what of the document is in it, without a reader of PDFs."""
+    return sorted(u.decode() for u in re.findall(rb"/URI \(https://example.org/([^)]*)\)", read(path, "rb")))
+
+
+def test_pdf_with_profiles(t):
+    # "Export to PDF" of a document that has profiles offers them, and the
+    # plain one; each makes a PDF, and none changes the document.
+    note = setup(t, HANDOUT)
+    b = t.blit(note, env=ENV)
+    rows = " ".join(b("frame;noteswait;command:Export to PDF;frame;finddump"))
+    t.check("the profiles, as PDFs, and the plain one", [w in rows for w in ("handout: PDF, without [!solution]", "web: PDF, without # Draft", "Plain PDF: all of it", "HTML", "New profile", "Every profile")], [True] * 3 + [False] * 3)
+    b("key:Escape;docwait;frame")
+    t.check("nothing written before one is chosen", [f for f in os.listdir(t.path("Notes")) if f.endswith(".pdf")], [])
+    b("command:Export to PDF;frame;text:handout;key:Return;docwait;messagewait:Exported Deploy-handout.pdf;frame")
+    t.check("the handout's leaves the solutions out", links(t.path("Notes/Deploy-handout.pdf")), ["draft", "question"])
+    b("open:%s;frame;command:Export to PDF;frame;text:web;key:Return;docwait;messagewait:Exported Deploy-web.pdf;frame" % note)
+    t.check("a page's profile leaves out of a PDF what it does of the page", links(t.path("Notes/Deploy-web.pdf")), ["answer", "question"])
+    b("open:%s;frame;command:Export to PDF;frame;text:Plain;key:Return;docwait;messagewait:Exported Deploy.pdf;frame" % note)
+    t.check("the plain one has all of it", links(t.path("Notes/Deploy.pdf")), ["answer", "draft", "question"])
+    t.check("no page made by the way", os.path.exists(t.path("Notes/site")), False)
+    b("open:%s;frame;command:Export to HTML;docwait;messagewait:Exported Deploy.html;frame" % note)
+    t.check("a page in one step, of all of it", [w in read(t.path("Notes/Deploy.html")) for w in ("example.org/question", "example.org/answer", "example.org/draft")], [True] * 3)
+    t.check("the document is as it was, to the byte", read(note, "rb"), HANDOUT.encode())
+    b.close()
+
+
+def test_pdf_with_a_profile_that_is_wrong(t):
+    # A profile that cannot be read is said, and a PDF with what it was to
+    # leave out is not made unasked.
+    note = setup(t, HANDOUT.replace("format: pdf", "format: docx").replace("format: html", "format: odt"))
+    b = t.blit(note, env=ENV)
+    out = b("frame;noteswait;command:Export to PDF;docwait;messagewait:is not pdf or html;frame;finddump")
+    t.check("said", any("nothing said" in l for l in out), False)
+    t.check("only the plain one is offered", ("Plain PDF: all of it" in " ".join(out), "handout:" in " ".join(out)), (True, False))
+    t.check("and not made yet", os.path.exists(t.path("Notes/Deploy.pdf")), False)
+    b("key:Return;docwait;messagewait:Exported Deploy.pdf;frame")
+    t.check("made once chosen", links(t.path("Notes/Deploy.pdf")), ["answer", "draft", "question"])
+    b.close()

@@ -65,7 +65,7 @@ std::string RunsFeature::root() {
 }
 
 void RunsFeature::over(const BuildRunOver& o, const std::vector<std::string>& env, const std::string& whose) {
-    if (o.dir.empty() || finished_runs().has_terminal(o.doc)) return;  // (kept by who ran it)
+    if (o.dir.empty() || finished_runs().has_terminal(o.doc) || finished_runs().take_line(o.line)) return;  // (kept by who ran it)
     const std::string proj = feed_root(o.dir, workspace_.open_folder());
     FeedRun r;
     r.kind = feed_kind(o.kind, o.name, o.cmd);

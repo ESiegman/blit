@@ -10,15 +10,25 @@
 // another window is focused, and at the next time one might start or stop
 // (a timer to that minute, not a look each frame). The matcher itself is
 // pure: profilematch.hpp.
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
+#include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include <SDL3/SDL.h>
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "applsp.hpp"
+#include "fsio.hpp"
+#include "paths.hpp"
 #include "profilematch.hpp"
 #include "scripthooks.hpp"
+#include "settingdocs.hpp"
 
 namespace blit {
 
@@ -64,7 +74,7 @@ bool App::profiles_check(bool apply) {
     if (!all.empty()) {
         const std::string display = profile_display();
         for (const size_t i : profiles_matching(all, display, now)) {
-            names.push_back(all[i].name);
+            if (std::ranges::find(names, all[i].name) == names.end()) names.push_back(all[i].name);  // (init.lua's and its section in overrides.conf: one)
             for (const ConfigSetting& s : all[i].set) sets.push_back({s.key, s.value, "profile " + all[i].name});
         }
     }
@@ -149,23 +159,108 @@ void App::profiles_show() {
     for (const SettingsProfile& p : all) {
         const bool on = profile_applies(p, display, now);
         out += std::string(on ? "* " : "  ") + p.name + (on ? "  (applies now)" : "") + "  " + p.where + "\n";
-        std::string when;
-        if (!p.monitor.empty()) when += "on a display matching \"" + p.monitor + "\"";
-        if (p.from >= 0 || p.to >= 0) when += std::string(when.empty() ? "" : ", ") + "from " + (p.from >= 0 ? clock_format(p.from) : "00:00") + " to " + (p.to >= 0 ? clock_format(p.to) : "24:00");
-        if (p.days) {
-            std::string d;
-            for (int i = 0; i < 7; ++i)
-                if (p.days >> i & 1u) d += (d.empty() ? "" : ", ") + std::string(kDays[i]).substr(0, 3);
-            when += std::string(when.empty() ? "" : ", ") + "on " + d;
-        }
-        out += "    " + (when.empty() ? std::string("always") : when) + "\n";
+        out += "    " + profile_when(p) + "\n";
         for (const ConfigSetting& s : p.set) out += "    " + s.key + " = " + s.value + "\n";
     }
+    if (!all.empty()) out += "\nIn Settings each is a row under the theme: Enter there opens the line that declares it.\n";
     text_tab("Profiles", out);
+}
+
+// The last that applies and sets it, which is the one that counts; none
+// where that is a project's or a session's, whose own files are over
+// overrides.conf's profiles.
+std::optional<SettingsProfile> App::profile_making(const std::string& key) {
+    if (std::ranges::none_of(profile_settings_, [&](const ConfigSetting& s) { return s.key == key || (s.key == "theme" && (key == "theme.dark" || key == "theme.light")); })) return {};
+    const std::vector<SettingsProfile> all = profiles_all();
+    size_t above = 0;
+    if (script_)
+        for (const ScriptUi::Setup& x : script_->setups)
+            if (x.kind != ScriptUi::Setup::kMachine) above += x.profiles.size();
+    std::optional<size_t> last;
+    for (const size_t i : profiles_matching(all, profile_display(), profile_clock()))
+        if (profile_sets(all[i], key)) last = i;
+    return last && *last < all.size() - above ? std::optional(all[*last]) : std::nullopt;
+}
+
+void App::profile_open(const SettingsProfile& p) {
+    if (p.line) return open_overrides_line(p.line);
+    // ("init.lua:12", a file beside it or in the project, or a path.)
+    const size_t colon = p.where.rfind(':');
+    const std::string file = p.where.substr(0, colon);
+    const int line = colon == std::string::npos ? 0 : std::atoi(p.where.c_str() + colon + 1);
+    for (const std::string& path : {file == "init.lua" ? init_path_ : from_tilde(file), parent_of(init_path_) + "/" + file, default_workdir() + "/" + file})
+        if (path.starts_with('/') && fs_kind(path) == 1) {
+            lsp().remember_place();
+            OpenAsk ask;
+            ask.path = path, ask.line = std::max(line, 1);
+            open_place(ask);
+            return;
+        }
+    notify("Profile " + p.name + " is declared in " + p.where + ", which is no file to open here", kWarn);
+}
+
+void App::profile_save_ask() {
+    const auto named = [this](const std::string& typed) -> std::string {
+        SettingsProfile p;
+        const size_t a = typed.find_first_not_of(' '), b = typed.find_last_not_of(' ');
+        if (a != std::string::npos) p.name = typed.substr(a, b + 1 - a);
+        if (const std::string no = profile_name_check(p.name); !no.empty()) return no;
+        for (const SettingsProfile& q : profiles_all())
+            if (q.name == p.name) return "there is a profile " + p.name + " already (" + q.where + ")";
+        const std::string display = profile_display();
+        std::vector<std::string> rows;
+        if (!display.empty()) rows.push_back("While the window is on this display (" + display + ")");
+        rows.push_back("Between two times of day\xE2\x80\xA6");
+        rows.push_back("Always");
+        find_choose_item("When does " + p.name + " apply", rows, [this, p, display, n = rows.size()](int i) mutable {
+            if (i < 0) return;
+            const size_t from_end = n - static_cast<size_t>(i);
+            if (from_end == 1) return profile_save(p);
+            if (from_end == 3) {
+                p.monitor = display;
+                return profile_save(p);
+            }
+            find_choose(kFindInput, "From and to, by the clock", "20:00 to 07:00", [this, p](const std::string& times) mutable -> std::string {
+                if (!times_parse(times, &p.from, &p.to)) return "two times of day, 20:00 to 07:00";
+                profile_save(p);
+                return {};
+            });
+        });
+        return {};
+    };
+    find_choose(kFindInput, "Save this look as a profile, called", "", named, false, AskKeep::kNever);
+}
+
+// The themes, the font and its size whatever they are, and the rest a
+// profile can set where it is not the default.
+void App::profile_save(const SettingsProfile& p) {
+    const Config plain = make_config();
+    std::vector<std::pair<std::string, ConfigValue>> look;
+    for (const SettingPart& part : setting_parts()) {  // (in the settings screen's order)
+        const char* const key = part.key;
+        if (part.kind != SettingPart::kSet || !profile_key_check(key).empty()) continue;
+        ConfigValue v = config_get(cfg_, key);
+        const std::string_view k = key;
+        if (k == "font.size") v.number = static_cast<double>(pt_);  // (as it is zoomed now)
+        if (v.kind == ConfigValue::kNumber) {  // (1.2, not the float nearest to it)
+            char digits[48];
+            std::snprintf(digits, sizeof digits, "%g", v.number);
+            v.number = std::strtod(digits, nullptr);
+        }
+        if (k == "theme.dark" || k == "theme.light" || k == "font.family" || k == "font.size" || config_literal(v) != config_literal(config_get(plain, key))) look.emplace_back(key, std::move(v));
+    }
+    if (!overrides_edit("the profile", [&](std::string text) {
+            for (const auto& [key, v] : look) text = overrides_set_profile(text, p, key, &v);
+            return text;
+        }))
+        return;
+    for (const SettingsProfile& q : override_profiles_)
+        if (profile_same(p, q)) notify("This look is saved as the profile " + p.name + " (" + q.where + "): it applies " + profile_when(p));
 }
 
 BLIT_COMMANDS(Profiles, 1710) {
     cmds.own("Show active profiles", {}, [this] { profiles_show(); });
+    cmds.own("Save this look as a profile\xE2\x80\xA6", {}, [this] { profile_save_ask(); });
 }
 
 }  // namespace blit

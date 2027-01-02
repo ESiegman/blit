@@ -158,7 +158,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NSs` | Start or continue the runbook |
 | | `\NSn` | Do the runbook's next step |
 | | `\NSk`, `\NSf` | Skip the runbook's step…, or mark it as failed… |
-| | `\Ne`, `\NW` | Export to PDF, or with a profile… |
+| | `\Ne`, `\N5`, `\NW` | Export to PDF, to HTML, or with a profile… |
 | | `\Nq` | Review the cards in notes |
 | | `\NC` | Check the notes for problems |
 | | `\Nc` | Capture a note… |
@@ -1353,7 +1353,7 @@ run](#several-folders-of-notes) they say so and do nothing.
 | `c`, `cpp` (`c++`, `cxx`) | A compiler you have, no interpreter needed: [C and C++ cells](#c-and-c-cells) |
 | `lua` | blit's own Lua, in a process of its own: [Lua cells](#lua-cells) |
 | `matlab`, `octave` | The [MATLAB or Octave](matlab.md#which-matlab) blit keeps running: [MATLAB cells](#matlab-cells) |
-| `sql`, `duckdb` | None of its own: DuckDB, in the Python or R that has the data ([below](#sql-cells)) |
+| `sql`, `duckdb` | None of its own: DuckDB, in the Python or R that has the data, or the database it names ([below](#sql-cells)) |
 | any other | [Jupyter's](python.md#a-jupyter-kernel) for that language, if it has one: R's IRkernel, Julia's IJulia. Of several versions, the latest |
 | data, markup and diagrams (`json`, `yaml`, `html`, `mermaid`) | None: not code to run |
 
@@ -1648,6 +1648,26 @@ for a program of your own that reads Arrow files.
 Data frames are pandas's, Polars's and pyarrow's in Python, and data frames,
 tibbles and data.tables in R. An array has to be made one first
 (`pd.DataFrame(a)`). A [notebook](python.md#sql-in-a-notebook) runs SQL too.
+
+#### SQL on a database
+
+A `sql` cell whose first line names a database, as
+[a SQL file's](files.md#sql-files) does, runs there, with no kernel:
+
+```` text
+```sql
+-- blit: query shop.db
+SELECT city, sum(amount) AS total FROM orders GROUP BY city
+```
+````
+
+A SQLite file's path is from the note's folder. The last statement's first
+20 rows stay under the cell, and "Show the value at the cursor" opens them
+all. What writes is asked about before it runs: if you cancel, nothing is
+done and what the cell gave before stays. Completion offers the database's
+tables and columns. Its rows are no data frame, so `-- blit: as NAME` is
+refused. A cell on a database is out of date when one above it that writes to
+the same database has changed.
 
 ## Jupyter notebooks as notes
 

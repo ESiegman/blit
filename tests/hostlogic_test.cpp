@@ -561,6 +561,30 @@ static void kinds(const std::string& from, const std::string& root) {
     (void)process_wait(board.pid, 5000);
 }
 
+// One thing changed in .blit/hostlogic.json by blit: the rest of its text as somebody wrote it.
+static void kept() {
+    const std::string had = R"({
+  "configs": [
+    /* The bench's. */
+    { "name": "a", "logic": { "sources": ["a.c"], "why": "ours" }, "hardware": { "headers": ["hal.h"] }, "link": "serial" }  // (the port is asked for)
+  ]
+}
+)";
+    HostLogics all;
+    std::string why, text = had;
+    check("comments", named_parse(kHostLogics, had, &all, &why) ? "read" : why, "read");
+    const std::string was = hostlogics_text(all);
+    all.configs.at(0).link = "serial:/dev/ttyACM0";
+    const auto again = [](const std::string& t, std::string* out, std::string* bad) {
+        HostLogics back;
+        return named_parse(kHostLogics, t, &back, bad) && (*out = hostlogics_text(back), true);
+    };
+    check("changed", named_change(kHostLogics.file, &text, was, hostlogics_text(all), again, &why) ? "done" : why, "done");
+    std::string want = had;
+    want.replace(want.find("\"serial\""), 8, "\"serial:/dev/ttyACM0\"");
+    check("that alone", text, want);
+}
+
 int main(int argc, char** argv) {
     if (argc >= 3 && !std::strcmp(argv[1], "board")) {
         HostLogics all;
@@ -576,6 +600,7 @@ int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     const std::string from = argc > 1 ? argv[1] : "tests/hostlogic";
     settings();
+    kept();
     words();
     if (!has_cc()) return std::printf("no cc: the builds are not tried\n"), failed != 0;
     const char* const tmp = std::getenv("TMPDIR");
